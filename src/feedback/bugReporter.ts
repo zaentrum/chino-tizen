@@ -51,10 +51,12 @@ const MAX_PENDING = 10;
 //   - AbortError             our own cancelled fetches (route changes)
 //   - Failed to fetch / NetworkError   the API is unreachable — it couldn't
 //     receive the report anyway
+//   - ServerUnreachableError   the same: a request that got no answer in time
+//     (@/lib/requests)
 const IGNORED_MESSAGE_RE = /ResizeObserver loop|Failed to fetch|NetworkError/i;
 
 function shouldIgnore(name: string, message: string): boolean {
-  if (name === 'AbortError') return true;
+  if (name === 'AbortError' || name === 'ServerUnreachableError') return true;
   if (message.trim() === 'Script error.') return true;
   return IGNORED_MESSAGE_RE.test(message);
 }

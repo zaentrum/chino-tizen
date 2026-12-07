@@ -14,6 +14,8 @@
 // Every answer but 200 leaves the account signed in. Pure: account.test.ts
 // runs it under node --test against a fake fetch.
 
+import { boundedFetch, type Fetch } from './requests.ts';
+
 export type AccountDeletion =
   | { kind: 'deleted' }
   | { kind: 'refused'; message: string }
@@ -85,12 +87,12 @@ export async function deleteAccount(opts: {
   token: string | null;
   /** A fresh token for the same account after a 401, or null. */
   renew?: () => Promise<string | null>;
-  /** For tests; the browser's fetch otherwise. */
-  fetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /** For tests; the browser's fetch otherwise. Either way within the time
+   *  limits of ./requests.ts. */
+  fetch?: Fetch;
 }): Promise<AccountDeletion> {
-  const doFetch = opts.fetch ?? ((input: string, init: RequestInit) => fetch(input, init));
   const send = (token: string) =>
-    doFetch(opts.url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    boundedFetch(opts.url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }, opts.fetch);
 
   let token = opts.token;
   if (!token && opts.renew) token = await opts.renew().catch(() => null);

@@ -18,6 +18,7 @@ import type {
 import { apiUrl, withStreamToken } from '@/lib/artwork';
 import { noticeListOf, type NoticeList } from '@/lib/notices';
 import { acceptLanguage } from '@/lib/people';
+import { boundedFetch } from '@/lib/requests';
 import { searchAsBefore, searchCatalog, type SearchRequest } from '@/lib/search';
 
 /**
@@ -39,6 +40,9 @@ import { searchAsBefore, searchCatalog, type SearchRequest } from '@/lib/search'
  * stream token as `?stream=` (artwork, HLS, subtitles, trickplay) per the
  * stream-token group in router.go, or `?token=` (OIDC) on the legacy
  * progressive /play route.
+ *
+ * Every request here gives up after 10 s without the answer's headers, or
+ * 20 s reading its body, with "Can't reach the server." (@/lib/requests).
  */
 export class ChinoClient {
   private readonly baseUrlFn: () => string;
@@ -67,7 +71,7 @@ export class ChinoClient {
 
   /** GET <base>/v1<path> with the bearer header, parsing JSON. */
   private async getJSON<T>(path: string, extraHeaders?: HeadersInit): Promise<T> {
-    const r = await fetch(`${this.base()}/v1${path}`, { headers: this.authHeaders(extraHeaders) });
+    const r = await boundedFetch(`${this.base()}/v1${path}`, { headers: this.authHeaders(extraHeaders) });
     if (!r.ok) throw new Error(`chino-api ${r.status}`);
     return (await r.json()) as T;
   }
@@ -84,7 +88,7 @@ export class ChinoClient {
    */
   static async getAppConfig(baseUrl: string): Promise<AppConfig> {
     const root = (baseUrl || '').replace(/\/+$/, '');
-    const r = await fetch(`${root}/config`, { headers: { Accept: 'application/json' } });
+    const r = await boundedFetch(`${root}/config`, { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error(`chino-api ${r.status}`);
     const j = (await r.json()) as {
       apiBase?: string;
@@ -288,7 +292,7 @@ export class ChinoClient {
    *  server decodes ints); 204 on success. It overwrites the one position the
    *  user has on every device, so callers post only what they played to. */
   async postProgress(id: string, positionSec: number, durationSec: number): Promise<void> {
-    const r = await fetch(`${this.base()}/v1/items/${encodeURIComponent(id)}/progress`, {
+    const r = await boundedFetch(`${this.base()}/v1/items/${encodeURIComponent(id)}/progress`, {
       method: 'POST',
       headers: this.authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ position_sec: positionSec, duration_sec: durationSec }),
@@ -308,7 +312,7 @@ export class ChinoClient {
   }
 
   private async watchedFlag(id: string, method: 'POST' | 'DELETE'): Promise<void> {
-    const r = await fetch(`${this.base()}/v1/me/items/${encodeURIComponent(id)}/watched`, {
+    const r = await boundedFetch(`${this.base()}/v1/me/items/${encodeURIComponent(id)}/watched`, {
       method,
       headers: this.authHeaders(),
     });
@@ -366,7 +370,7 @@ export class ChinoClient {
 
   /** POST /v1/me/watchlists — create a named list. Body { name }. */
   async createWatchlist(name: string): Promise<Watchlist> {
-    const r = await fetch(`${this.base()}/v1/me/watchlists`, {
+    const r = await boundedFetch(`${this.base()}/v1/me/watchlists`, {
       method: 'POST',
       headers: this.authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ name }),
@@ -377,7 +381,7 @@ export class ChinoClient {
 
   /** PATCH /v1/me/watchlists/{id} — rename. Body { name }. */
   async renameWatchlist(id: string, name: string): Promise<void> {
-    const r = await fetch(`${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}`, {
+    const r = await boundedFetch(`${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: this.authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ name }),
@@ -387,7 +391,7 @@ export class ChinoClient {
 
   /** DELETE /v1/me/watchlists/{id}. */
   async deleteWatchlist(id: string): Promise<void> {
-    const r = await fetch(`${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}`, {
+    const r = await boundedFetch(`${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: this.authHeaders(),
     });
@@ -396,7 +400,7 @@ export class ChinoClient {
 
   /** PUT /v1/me/watchlists/{listId}/items/{itemId} — add to list. */
   async addToWatchlist(id: string, itemId: string): Promise<void> {
-    const r = await fetch(
+    const r = await boundedFetch(
       `${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`,
       { method: 'PUT', headers: this.authHeaders() },
     );
@@ -405,7 +409,7 @@ export class ChinoClient {
 
   /** DELETE /v1/me/watchlists/{listId}/items/{itemId} — remove from list. */
   async removeFromWatchlist(id: string, itemId: string): Promise<void> {
-    const r = await fetch(
+    const r = await boundedFetch(
       `${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`,
       { method: 'DELETE', headers: this.authHeaders() },
     );
@@ -466,7 +470,7 @@ export class ChinoClient {
    * { stream_token, expires_at }.
    */
   async streamToken(): Promise<string> {
-    const r = await fetch(`${this.base()}/v1/me/stream-token`, {
+    const r = await boundedFetch(`${this.base()}/v1/me/stream-token`, {
       method: 'POST',
       headers: this.authHeaders(),
     });
@@ -595,7 +599,7 @@ export class ChinoClient {
    * either. Read by @/lib/notices; throws when no answer came.
    */
   async notices(): Promise<NoticeList> {
-    const r = await fetch(`${this.base()}/v1/notices`, { headers: this.authHeaders() });
+    const r = await boundedFetch(`${this.base()}/v1/notices`, { headers: this.authHeaders() });
     if (r.status === 404) return noticeListOf(null);
     if (!r.ok) throw new Error(`chino-api ${r.status}`);
     return noticeListOf(await r.json());
@@ -621,7 +625,7 @@ export class ChinoClient {
    *  a notice they do not have, 502 / 503 when portal-api did not make it
    *  (the app reads the list again, which shows the notice as it is). */
   private async changeNotices(path: string, method: 'POST' | 'DELETE'): Promise<void> {
-    const r = await fetch(`${this.base()}/v1${path}`, { method, headers: this.authHeaders() });
+    const r = await boundedFetch(`${this.base()}/v1${path}`, { method, headers: this.authHeaders() });
     if (!r.ok) throw new Error(`chino-api ${r.status}`);
   }
 
@@ -656,7 +660,7 @@ export class ChinoClient {
     }
     // No explicit Content-Type — fetch derives the multipart boundary from
     // the FormData body; setting it by hand would break the boundary.
-    const r = await fetch(`${this.base()}/v1/feedback`, {
+    const r = await boundedFetch(`${this.base()}/v1/feedback`, {
       method: 'POST',
       headers: this.authHeaders(),
       body: form,

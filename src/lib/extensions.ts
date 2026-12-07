@@ -16,6 +16,8 @@
 // (components/ExtensionSlot). Pure: extensions.test.ts runs it under
 // node --test, the action against a fake fetch.
 
+import { boundedFetch, type Fetch } from './requests.ts';
+
 /** A slot row as chino-api serves it (portal-api's model.Extension). Typed
  *  loosely on purpose: every field is checked before it is used. */
 export interface SlotRow {
@@ -187,17 +189,21 @@ export async function sendSlotAction(opts: {
   href: string;
   /** The viewer's access token; nothing is sent without one. */
   token: string | null;
-  /** For tests; the browser's fetch otherwise. */
-  fetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /** For tests; the browser's fetch otherwise. Either way within the time
+   *  limits of ./requests.ts. */
+  fetch?: Fetch;
 }): Promise<SlotActionResult> {
   if (!opts.token) return 'failed';
-  const doFetch = opts.fetch ?? ((input: string, init: RequestInit) => fetch(input, init));
   try {
-    const res = await doFetch(opts.href, {
-      method: 'POST',
-      redirect: 'error',
-      headers: { Authorization: `Bearer ${opts.token}` },
-    });
+    const res = await boundedFetch(
+      opts.href,
+      {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Authorization: `Bearer ${opts.token}` },
+      },
+      opts.fetch,
+    );
     return res.ok ? 'sent' : 'failed';
   } catch {
     return 'failed';

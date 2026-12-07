@@ -10,6 +10,7 @@
 // search.test.ts runs it under node --test against a fake fetch.
 
 import type { Item, Person, SearchResult } from '../api/types';
+import { boundedFetch, type Fetch } from './requests.ts';
 
 /**
  * The types of title the search asks for, ranked together: films and series.
@@ -76,11 +77,11 @@ export async function searchCatalog(opts: {
   headers?: HeadersInit;
   /** The search for a server without GET /api/v1/search. */
   asBefore: () => Promise<SearchResult>;
-  /** For tests; the browser's fetch otherwise. */
-  fetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /** For tests; the browser's fetch otherwise. Either way within the time
+   *  limits of ./requests.ts. */
+  fetch?: Fetch;
 }): Promise<SearchResult> {
-  const doFetch = opts.fetch ?? ((input: string, init: RequestInit) => fetch(input, init));
-  const res = await doFetch(searchUrl(opts.apiBase, opts.request), { headers: opts.headers });
+  const res = await boundedFetch(searchUrl(opts.apiBase, opts.request), { headers: opts.headers }, opts.fetch);
   if (res.status === 404) return opts.asBefore();
   if (!res.ok) throw new Error(`chino-api ${res.status}`);
   return searchResultOf(await res.json());
