@@ -41,8 +41,9 @@ import { searchAsBefore, searchCatalog, type SearchRequest } from '@/lib/search'
  * stream-token group in router.go, or `?token=` (OIDC) on the legacy
  * progressive /play route.
  *
- * Every request here gives up after 10 s without the answer's headers, or
- * 20 s reading its body, with "Can't reach the server." (@/lib/requests).
+ * Every request here gives up after 30 s without the answer's headers, or
+ * 20 s without a byte of its body, with "Can't reach the server."
+ * (@/lib/requests).
  */
 export class ChinoClient {
   private readonly baseUrlFn: () => string;

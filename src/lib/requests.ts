@@ -1,14 +1,17 @@
-// How long a request to the server may take: 10 seconds to connect and 20 to
-// read, as Android TV's chino-api client has them, and then the connection's
-// case, "Can't reach the server." (change 17.C2 of the specification).
+// How long a request to the server or its sign-in service may take: 10
+// seconds to connect and 20 to read, as Android TV's chino-api client has
+// them, and then the connection's case, "Can't reach the server." (change
+// 17.C2 of the specification).
 //
-// A browser's fetch shows neither the connection nor the reads from it, so
-// the two limits are counted where it can see them:
-//   - to connect: from the request until the answer's status and headers have
-//     come, 10 seconds. It holds the connection, the request going out and
-//     the server's wait before it answers.
-//   - to read: from when the answer's body is read (json(), text(), ...)
-//     until all of it has come, 20 seconds.
+// Android TV's limits are OkHttp's: to connect is the TCP connection, and to
+// read is the longest wait for the next byte, the wait for the answer's
+// headers included. A browser's fetch shows neither the connection nor the
+// bytes before the headers, so here:
+//   - the answer's status and headers come within 30 seconds of the request
+//     (HEADERS_LIMIT_MS: 10 to connect, then 20 to read the first of them);
+//   - its body is read with 20 seconds allowed without a byte
+//     (READ_LIMIT_MS), counted again from each part that comes, so a long
+//     body that keeps coming is read to its end.
 // Past either, the request is aborted where the engine has an
 // AbortController, and the promise rejects with ServerUnreachableError,
 // whose message is the sentence. An older TV engine without AbortController
@@ -16,10 +19,12 @@
 // Pure: requests.test.ts runs it under node --test against a fake fetch and
 // fake timers.
 
-/** From the request until the answer's headers have come. */
+/** OkHttp's connect limit, the TCP connection. */
 export const CONNECT_LIMIT_MS = 10000;
-/** From reading the answer's body until all of it has come. */
+/** OkHttp's read limit: the longest wait for the next byte. */
 export const READ_LIMIT_MS = 20000;
+/** From the request until the answer's headers have come. */
+export const HEADERS_LIMIT_MS = CONNECT_LIMIT_MS + READ_LIMIT_MS;
 
 /** The connection's case, in chapter 17's words. */
 export const CANT_REACH_SERVER = "Can't reach the server.";
@@ -32,13 +37,23 @@ export class ServerUnreachableError extends Error {
   }
 }
 
-export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+/**
+ * The line a screen shows today for what failed, followed by the error's
+ * text, with one full stop at its end: "Could not load this title: Can't
+ * reach the server." and not two where the error's text has its own.
+ */
+export function failedLine(words: string, error: string | null | undefined): string {
+  const line = error ? `${words}: ${error}` : words;
+  return line.endsWith('.') ? line : `${line}.`;
+}
 
-const BODY_READS = ['json', 'text', 'blob', 'arrayBuffer', 'formData'] as const;
+export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 /**
  * fetch(input, init), within the limits above. `doFetch` is for tests; the
  * browser's fetch otherwise. The request's own signal is this function's.
+ * The answer's json(), text(), arrayBuffer() and blob() are held to the read
+ * limit; the app reads no answer as form data.
  */
 export function boundedFetch(
   input: string,
@@ -48,25 +63,26 @@ export function boundedFetch(
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const abort = (): void => ctrl?.abort();
   const answer = doFetch(input, ctrl ? { ...init, signal: ctrl.signal } : init);
-  return within(CONNECT_LIMIT_MS, answer, abort).then((res) => readWithin(res, abort));
+  return headersWithin(answer, abort).then((res) => readWithin(res, abort));
 }
 
-/** `work`, or ServerUnreachableError once `ms` have passed without it. */
-function within<T>(ms: number, work: Promise<T>, abort: () => void): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
+/** The answer, or ServerUnreachableError once HEADERS_LIMIT_MS have passed
+ *  without it. */
+function headersWithin(answer: Promise<Response>, abort: () => void): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
       abort();
       reject(new ServerUnreachableError());
-    }, ms);
-    work.then(
-      (value) => {
+    }, HEADERS_LIMIT_MS);
+    answer.then(
+      (res) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve(value);
+        resolve(res);
       },
       (error: unknown) => {
         if (settled) return;
@@ -78,13 +94,81 @@ function within<T>(ms: number, work: Promise<T>, abort: () => void): Promise<T> 
   });
 }
 
-/** The answer, its body's reads each held to READ_LIMIT_MS. */
+/** The answer, its body's reads held to READ_LIMIT_MS without a byte. An
+ *  answer without a body (a 204) has nothing to wait for. */
 function readWithin(res: Response, abort: () => void): Response {
-  const body = res as unknown as Record<string, unknown>;
-  for (const name of BODY_READS) {
-    const read = body[name];
-    if (typeof read !== 'function') continue;
-    body[name] = () => within(READ_LIMIT_MS, (read as () => Promise<unknown>).call(res), abort);
-  }
+  const stream = res.body;
+  if (!stream || typeof stream.getReader !== 'function') return res;
+  const bytes = () => readBytes(stream, abort);
+  const text = () => bytes().then((b) => new TextDecoder().decode(b));
+  Object.assign(res, {
+    text,
+    json: () => text().then((t): unknown => JSON.parse(t)),
+    arrayBuffer: () => bytes().then((b) => b.buffer),
+    blob: () => bytes().then((b) => new Blob([b], { type: res.headers.get('Content-Type') ?? '' })),
+  });
   return res;
+}
+
+/** The whole body, or ServerUnreachableError once READ_LIMIT_MS have passed
+ *  without a part of it. */
+function readBytes(stream: ReadableStream<Uint8Array>, abort: () => void): Promise<Uint8Array<ArrayBuffer>> {
+  return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+    let reader: ReadableStreamDefaultReader<Uint8Array>;
+    try {
+      reader = stream.getReader();
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const parts: Uint8Array[] = [];
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waitForMore = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        abort();
+        reader.cancel().catch(() => undefined);
+        reject(new ServerUnreachableError());
+      }, READ_LIMIT_MS);
+    };
+    const next = (): void => {
+      reader.read().then(
+        ({ done, value }) => {
+          if (settled) return;
+          if (done) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(joined(parts));
+            return;
+          }
+          if (value) parts.push(value);
+          waitForMore();
+          next();
+        },
+        (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    };
+    waitForMore();
+    next();
+  });
+}
+
+function joined(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  let size = 0;
+  for (const part of parts) size += part.byteLength;
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.byteLength;
+  }
+  return all;
 }

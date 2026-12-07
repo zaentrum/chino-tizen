@@ -38,6 +38,7 @@ import { navigate, back } from '@/router';
 import { Spinner } from '@/components/Spinner';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { groupCredits } from '@/lib/credits';
+import { failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
 import { languageName } from '@/lib/subtitles';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
@@ -298,7 +299,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   if (error || !item) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-bg p-16 text-center text-red">
-        Could not load this title{error ? `: ${error}` : ''}.
+        {failedLine('Could not load this title', error)}
       </div>
     );
   }

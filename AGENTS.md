@@ -81,8 +81,9 @@ recorded answers to run the app against.
 
 - Everything outside `src/lib/`: the screens, the focus engine (`src/tv/`), the
   players (`src/player/`), the address probe and the device-code sign-in
-  (`src/auth/`), the API client (`src/api/`), the stores (`src/state/`) and the
-  bug reporter (`src/feedback/`).
+  (`src/auth/`; only its requests' time limits are tested, from
+  `src/lib/requests.test.ts`), the API client (`src/api/`), the stores
+  (`src/state/`) and the bug reporter (`src/feedback/`).
 - Nothing runs on a TV or the emulator: AVPlay, the TV's decoders and its
   `webapis` are never asked.
 - The test files are not type-checked: `tsconfig.json` leaves them out of

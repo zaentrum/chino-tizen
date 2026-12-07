@@ -8,8 +8,13 @@
 //   2) poll() — POST {tokenEndpoint} grant_type=device_code (replaying the
 //      PKCE code_verifier) every `interval` seconds until we get tokens, the
 //      user approves/denies, or the code expires.
+//
+// Every request to the sign-in service gives up as a request to the server
+// does, with "Can't reach the server." (../lib/requests.ts, change 17.C2):
+// the code, each poll, a renewal and the userinfo.
 
 import type { DeviceAuthorization, ServerConfig, Tokens } from './types';
+import { boundedFetch } from '../lib/requests.ts';
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const DEFAULT_SCOPE = 'openid profile email offline_access';
@@ -96,7 +101,7 @@ export async function startDeviceFlow(
     code_challenge: challenge,
     code_challenge_method: 'S256',
   });
-  const resp = await fetch(cfg.deviceAuthEndpoint, {
+  const resp = await boundedFetch(cfg.deviceAuthEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: startBody.toString(),
@@ -121,7 +126,7 @@ export async function startDeviceFlow(
         device_code: auth.device_code,
         code_verifier: verifier, // PKCE
       });
-      const r = await fetch(cfg.tokenEndpoint, {
+      const r = await boundedFetch(cfg.tokenEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: body.toString(),
@@ -184,7 +189,7 @@ export async function refreshTokens(
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     });
-    const r = await fetch(cfg.tokenEndpoint, {
+    const r = await boundedFetch(cfg.tokenEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
@@ -212,7 +217,7 @@ export async function fetchUserInfo(
   accessToken: string,
 ): Promise<import('./types').UserInfo | null> {
   try {
-    const r = await fetch(userinfoEndpoint, {
+    const r = await boundedFetch(userinfoEndpoint, {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
     });
