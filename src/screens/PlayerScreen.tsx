@@ -61,6 +61,7 @@ import {
 import { audioTrackFor, trackLanguage, withPlayInfo, type AudioWant } from '@/lib/audio';
 import { extraHeading, playPlan } from '@/lib/playMode';
 import { chosenQuality, qualityMenu } from '@/lib/qualities';
+import { holdOffScreenSaver, type AppCommon } from '@/lib/screenSaver';
 import { createSeekAccumulator, type SeekAccumulator } from '@/lib/seek';
 import {
   autoSubtitle,
@@ -474,6 +475,18 @@ function Player({
       body.style.overflow = prev.bodyOverflow;
     };
   }, []);
+
+  /* ── While the player is on the screen the TV's screen saver stays away
+     (section 11.12); it comes back when the player closes and while the app
+     is in the background (@/lib/screenSaver). ── */
+  useEffect(
+    () =>
+      holdOffScreenSaver({
+        appcommon: window.webapis?.appcommon as AppCommon | undefined,
+        document,
+      }),
+    [],
+  );
 
   /* ── Post the resume position. Used by the ~10s interval AND once on
      teardown / BACK. keepalive on the underlying fetch lets the unmount POST

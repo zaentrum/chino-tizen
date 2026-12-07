@@ -19,6 +19,7 @@ declare global {
     webapis?: {
       avplay?: unknown;
       productinfo?: unknown;
+      appcommon?: unknown;
     };
   }
 }
