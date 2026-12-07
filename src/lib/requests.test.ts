@@ -327,7 +327,11 @@ test("17.C2: the sign-in's code with no answer gives up after 30 seconds with â€
   const service = silentServer();
   t.mock.method(globalThis, 'fetch', service.fetch);
   const started = watch(startDeviceFlow(SERVER_CONFIG));
-  for (let i = 0; i < 100 && service.signals.length === 0; i++) await settle();
+  // The PKCE challenge is hashed off the main thread first: wait for the
+  // request by the real clock (performance.now is not faked), up to 5 s.
+  for (const end = performance.now() + 5_000; service.signals.length === 0 && performance.now() < end; ) {
+    await settle();
+  }
   assert.equal(service.signals.length, 1, 'the code was asked for');
   timers.tick(HEADERS_LIMIT_MS);
   await settle();
