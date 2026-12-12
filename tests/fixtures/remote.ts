@@ -3,7 +3,7 @@
 // BACK (10009) has no key on a keyboard, so it goes in as a raw key event
 // with its code, the way the TV's input sends it. A held key repeats its
 // keydown, as a TV's does, until it is let go.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export type RemoteKey = 'left' | 'up' | 'right' | 'down' | 'ok';
 
@@ -51,4 +51,13 @@ export async function focused(page: Page): Promise<string> {
     if (!el) return '';
     return (el.getAttribute('aria-label') ?? el.textContent ?? '').trim();
   });
+}
+
+/** Waits until the focus is on what is called `name`. A screen gives its first
+ *  item the focus in an effect, after it has drawn, so one look right after
+ *  the draw can come too early. */
+export async function expectFocused(page: Page, name: string | RegExp, message?: string): Promise<void> {
+  const at = expect.poll(() => focused(page), { message });
+  if (typeof name === 'string') await at.toBe(name);
+  else await at.toMatch(name);
 }

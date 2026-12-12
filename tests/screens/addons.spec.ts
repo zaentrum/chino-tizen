@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, held, LIST_PATH, recorded } from '../fixtures/addons';
 import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
-import { focused, press } from '../fixtures/remote';
+import { expectFocused, press } from '../fixtures/remote';
 
 /** Two days after the sample's titles were kept. */
 const NOW = Date.parse('2026-12-12T18:11:08Z');
@@ -35,6 +35,14 @@ async function said(page: Page): Promise<string> {
   return (await page.locator('[data-harness]').getAttribute('data-harness')) ?? '';
 }
 
+/** Waits until the harness was told `what`. */
+async function expectSaid(page: Page, what: string): Promise<void> {
+  await expect.poll(() => said(page)).toBe(what);
+}
+
+/** A name that starts with `text`. */
+const startingWith = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+
 const pictures = (seen: Seen[]) => seen.filter((s) => s.path.indexOf('/pictures/') >= 0);
 
 test('a group: the heading names the addon, its cards are moved through one by one, and OK opens what a card leads to', async ({ context, page, baseURL }) => {
@@ -43,14 +51,14 @@ test('a group: the heading names the addon, its cards are moved through one by o
   const cards = page.locator('[data-card]');
   await expect(cards).toHaveCount(3);
   await expect(page.locator('[data-picture="shown"]')).toHaveCount(3);
-  expect(await focused(page)).toBe('Elephants Dream, 2006');
+  await expectFocused(page, 'Elephants Dream, 2006');
   await press(page, 'right');
-  expect(await focused(page)).toBe('Sintel, 2010');
+  await expectFocused(page, 'Sintel, 2010');
   await press(page, 'right', 'right');
-  expect(await focused(page), 'the line ends at its last card').toBe('Tears of Steel, 2012');
+  await expectFocused(page, 'Tears of Steel, 2012', 'the line ends at its last card');
   await press(page, 'ok');
   const last = (recorded('find-el').body as { items: { open: unknown }[] }).items[2].open;
-  expect(await said(page)).toBe(`open ${JSON.stringify(last)}`);
+  await expectSaid(page, `open ${JSON.stringify(last)}`);
   await press(page, 'left', 'left');
   await expect(page).toHaveScreenshot('addons-cards-focused.png');
 
@@ -82,8 +90,9 @@ test('a card whose picture is not sealed for the addon draws the stand-in, and n
   await expect(page.locator('[data-picture="shown"]')).toHaveCount(1);
   expect(pictures(seen).length).toBe(1);
   expect(seen.some((s) => s.path.indexOf('elsewhere') >= 0)).toBe(false);
-  // A card without a line is as tall as one with.
-  const heights = await page.locator('[data-card]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+  // A card without a line is as tall as the ones with: the height it has in
+  // the layout, which the focused card's growth isn't part of.
+  const heights = await page.locator('[data-card]').evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
   expect(new Set(heights).size).toBe(1);
 });
 
@@ -130,39 +139,36 @@ test('a page of rows: the focus starts on the first card of the first row, DOWN 
   await expect(page.getByRole('heading', { name: 'Sample addon · discover' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'short films' })).toBeVisible();
   await expect(page.locator('[data-card]')).toHaveCount(8);
-  const first = await focused(page);
-  expect(first.startsWith((recorded('discover').body as any).rows[0].items[0].title)).toBe(true);
+  const rows = (recorded('discover').body as { rows: { items: { title: string }[] }[] }).rows;
+  await expectFocused(page, startingWith(rows[0].items[0].title));
   await expect(page).toHaveScreenshot('addons-rows-focused.png');
   await press(page, 'down');
-  expect((await focused(page)).startsWith((recorded('discover').body as any).rows[1].items[0].title)).toBe(true);
+  await expectFocused(page, startingWith(rows[1].items[0].title));
 });
 
 test("a page of a list: one row is one stop, said whole; OK opens what it leads to", async ({ context, page, baseURL }) => {
   await open(page, context, baseURL!, { [KEPT]: answerOf('kept') }, harness('kept', 'page'));
   await expect(page.locator('[data-row]')).toHaveCount(3);
-  const first = await focused(page);
-  expect(first.startsWith('Pioneer One, 2010, A capsule falls from the sky')).toBe(true);
-  expect(first.endsWith(', kept, 2d')).toBe(true);
+  await expectFocused(page, /^Pioneer One, 2010, A capsule falls from the sky.*, kept, 2d$/);
   await expect(page).toHaveScreenshot('addons-list-focused.png');
   await press(page, 'down');
-  expect((await focused(page)).startsWith('Tears of Steel, 2012, In a future Amsterdam')).toBe(true);
+  await expectFocused(page, startingWith('Tears of Steel, 2012, In a future Amsterdam'));
   await press(page, 'ok');
-  expect(await said(page)).toBe('open {"key":"title","with":{"id":"4","kind":"movie"}}');
+  await expectSaid(page, 'open {"key":"title","with":{"id":"4","kind":"movie"}}');
   await press(page, 'down', 'down');
-  expect((await focused(page)).startsWith('Sintel'), 'DOWN stays on the last row').toBe(true);
+  await expectFocused(page, startingWith('Sintel'), 'DOWN stays on the last row');
   await press(page, 'ok');
-  expect(await said(page)).toBe('open {"item":"demo-sintel"}');
+  await expectSaid(page, 'open {"item":"demo-sintel"}');
 });
 
 test('a page for one thing: its focus starts on its first action, and its sections follow', async ({ context, page, baseURL }) => {
   await open(page, context, baseURL!, { [TITLE]: answerOf('title-sintel') }, harness('title', 'page', { kind: 'movie', id: '3' }));
   await expect(page.getByRole('heading', { name: 'Sintel', exact: true })).toBeVisible();
-  expect(await focused(page)).toBe('keep');
+  await expectFocused(page, 'keep');
   await expect(page.locator('[data-look="emphasized"]')).toHaveCount(1);
   await expect(page.locator('[data-facts]')).toHaveText('2010 · film');
   await expect(page).toHaveScreenshot('addons-detail-focused.png');
   await press(page, 'down');
-  expect((await focused(page)).length).toBeGreaterThan(0);
   await expect(page.locator('[data-focused="true"][data-card]')).toHaveCount(1);
 });
 
@@ -195,7 +201,7 @@ test("a page that couldn't load says why, with try again focused; OK asks again"
   );
   await expect(page.getByText("couldn't load this page")).toBeVisible();
   await expect(page.getByText("Sample addon didn't answer.")).toBeVisible();
-  expect(await focused(page)).toBe('try again');
+  await expectFocused(page, 'try again');
   await expect(page).toHaveScreenshot('addons-failed.png');
   await press(page, 'ok');
   await expect(page.locator('[data-card]')).toHaveCount(8);
@@ -207,7 +213,7 @@ test('a page with nothing in it says "nothing here yet" and the addon\'s sentenc
   await expect(page.getByText('nothing here yet')).toBeVisible();
   await expect(page.getByText('Keep a title on its page, and it is listed here.')).toBeVisible();
   await page.goto(harness('discover', 'page'));
-  await expect.poll(() => said(page)).toBe('gone');
+  await expectSaid(page, 'gone');
 });
 
 test('a server that does not say features.extensions is asked nothing of its addons', async ({ context, page, baseURL }) => {

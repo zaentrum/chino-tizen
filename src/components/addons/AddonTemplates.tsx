@@ -126,8 +126,8 @@ export function cardSaid(card: Card): string {
  * the title on one line and the line under it, with the badge on a line of
  * its own. It takes the focus as every card of a line does; OK opens what it
  * leads to, where it leads anywhere. A card that leads nowhere takes the
- * focus and does nothing on OK. A card without a line is as tall as one
- * with.
+ * focus and does nothing on OK. The cards of one line are as tall as its
+ * tallest, with a line or a badge or without (CardLine's row stretches them).
  */
 export function AddonCard({
   card,
@@ -160,7 +160,7 @@ export function AddonCard({
       {picture(card.picture)}
       <div className="p-3">
         <h3 className="truncate font-medium text-text">{card.title}</h3>
-        <div className="mt-1 h-6 truncate text-sm leading-6 text-muted">{card.line}</div>
+        {card.line ? <div className="mt-1 truncate text-sm leading-6 text-muted">{card.line}</div> : null}
         {card.badge ? (
           <div className="mt-2">
             <AddonBadge badge={card.badge} />

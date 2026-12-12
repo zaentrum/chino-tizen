@@ -4,7 +4,7 @@
 // the app as a TV sends it, its keydown repeated until it is let go.
 import { expect, test } from '@playwright/test';
 import { serve } from '../fixtures/fakeServer';
-import { back, focused, hold, press } from '../fixtures/remote';
+import { back, expectFocused, hold, press } from '../fixtures/remote';
 
 test.beforeEach(async ({ context, page, baseURL }) => {
   await serve(context, page, baseURL!);
@@ -15,20 +15,18 @@ test.beforeEach(async ({ context, page, baseURL }) => {
 test('DOWN walks the rail from Home to Settings, one item at a time', async ({ page }) => {
   await press(page, 'left');
   await press(page, 'down');
-  expect(await focused(page)).toBe('Home');
-  const walked: string[] = [];
-  for (let i = 0; i < 5; i++) {
+  await expectFocused(page, 'Home');
+  for (const item of ['Movies', 'Series', 'Watchlist', 'Zap', 'Settings']) {
     await press(page, 'down');
-    walked.push(await focused(page));
+    await expectFocused(page, item);
   }
-  expect(walked).toEqual(['Movies', 'Series', 'Watchlist', 'Zap', 'Settings']);
   await press(page, 'down');
-  expect(await focused(page), 'nothing under Settings').toBe('Settings');
+  await expectFocused(page, 'Settings', 'nothing under Settings');
 });
 
 test('OK on a rail item opens its screen, and BACK comes back', async ({ page }) => {
   await press(page, 'left', 'down', 'down');
-  expect(await focused(page)).toBe('Movies');
+  await expectFocused(page, 'Movies');
   await press(page, 'ok');
   await expect(page).toHaveURL(/\/browse\/movie$/);
   await back(page);
