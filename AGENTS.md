@@ -42,6 +42,25 @@ npm test         # node --test src/lib/*.test.ts
 `.github/workflows/ci.yml` runs `npm ci`, `npm test` and `npm run build` on
 every pull request and on `main` (job `build`), beside its `neutrality-shared`
 job.
+
+The screen tests run the built app in Chromium at a TV's 1920 × 1080, driven
+by the remote's keys:
+
+```sh
+npx playwright install chromium   # once
+npm run build && npm run test:screens
+```
+
+`tests/fixtures/serve.mjs` serves `dist/`; `tests/fixtures/fakeServer.ts`
+answers chino-api and portal-api from what each test sets, refuses every
+request elsewhere, and starts the app with a server and one account signed
+in; `tests/fixtures/remote.ts` sends the remote's keys as real key events
+(BACK as a raw key event with its code, a held key as repeated keydowns). The
+workflow's `screens` job type-checks them (`npm run typecheck:tests`) and runs
+them on Linux, where the goldens are made: a golden is compared at 0.5 % of
+its pixels, a missing one is written and kept with the run's artifact, and a
+run on another system makes and compares only its own (they are not
+committed).
 Node runs the TypeScript itself, which takes Node 22.18 or later. The tests
 cover the modules in `src/lib/` and need no TV and no server: those that ask
 chino-api are handed a fake `fetch`, and `caps.test.ts` fakes what the TV
@@ -79,15 +98,18 @@ recorded answers to run the app against.
 
 ## What the tests leave unchecked
 
-- Everything outside `src/lib/`: the screens, the focus engine (`src/tv/`), the
-  players (`src/player/`), the address probe and the device-code sign-in
+- Everything outside `src/lib/` that the screen tests don't drive: the
+  screens, the focus engine (`src/tv/`) beyond the paths `tests/screens`
+  takes, the players (`src/player/`), the address probe and the device-code sign-in
   (`src/auth/`; only its requests' time limits are tested, from
   `src/lib/requests.test.ts`), the API client (`src/api/`), the stores
   (`src/state/`) and the bug reporter (`src/feedback/`).
 - Nothing runs on a TV or the emulator: AVPlay, the TV's decoders and its
   `webapis` are never asked.
-- The test files are not type-checked: `tsconfig.json` leaves them out of
-  `npm run build`, and Node only strips their types.
+- The unit tests' files are not type-checked: `tsconfig.json` leaves them
+  out of `npm run build`, and Node only strips their types. The screen tests
+  are (`tsconfig.tests.json`).
+- The screen tests run in Chromium, not in a TV's browser engine.
 - The `.wgt` and its signing: only on a push to `main` with the certificate
   secrets.
 

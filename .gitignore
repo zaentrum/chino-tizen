@@ -10,3 +10,7 @@ dist
 *.p12
 local.properties
 signing.properties
+test-results
+# Screen goldens are made on CI's Linux only.
+tests/screens/__screenshots__/**/*-darwin.png
+tests/screens/__screenshots__/**/*-win32.png

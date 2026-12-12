@@ -33,6 +33,42 @@ jobs:
           path: dist
           retention-days: 7
 
+  # The screen tests (tests/screens): the built app in Chromium at a TV's
+  # size, driven by the remote's keys against the fake server of
+  # tests/fixtures, with nothing outside the repository. Goldens are made
+  # here, on Linux: a missing one is written, passes, and is kept with the
+  # run's artifact to be committed.
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Type-check the screen tests
+        run: npm run typecheck:tests
+      - run: npm run build
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ steps.playwright.outputs.version }}
+      - name: Chromium and the libraries it needs
+        run: npx playwright install --with-deps chromium
+      - name: Screen tests
+        run: npm run test:screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-tests
+          path: |
+            test-results
+            tests/screens/__screenshots__
+          retention-days: 7
+
   # Secret presence as a job output (the `secrets` context is NOT allowed in a
   # job-level `if:`, so read it in a step and gate package-wgt on the output).
   check-secrets:

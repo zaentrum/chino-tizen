@@ -1,0 +1,11 @@
+{
+  // The screen tests and their fixtures, type-checked on their own: they run
+  // in Node under Playwright, not in the app's program (tsconfig.json).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["tests", "playwright.config.ts"],
+  "exclude": []
+}
