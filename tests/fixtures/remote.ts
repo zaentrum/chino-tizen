@@ -63,3 +63,24 @@ export async function expectFocused(page: Page, name: string | RegExp, message?:
   if (typeof name === 'string') await at.toBe(name);
   else await at.toMatch(name);
 }
+
+/** The on-screen keyboard's keys, row by row (src/components/KeyboardOverlay.tsx). */
+const KEY_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl@', 'zxcvbnm.-/', ':_~?#&=%+*'];
+
+/** Types `text` on the open on-screen keyboard: from the key that has the
+ *  focus to each letter's, arrow by arrow, and OK on it. */
+export async function type(page: Page, text: string): Promise<void> {
+  const at = (key: string): [number, number] => {
+    const row = KEY_ROWS.findIndex((r) => r.indexOf(key) >= 0);
+    if (key.length !== 1 || row < 0) throw new Error(`no key of the keyboard has the focus: "${key}"`);
+    return [row, KEY_ROWS[row].indexOf(key)];
+  };
+  for (const letter of text) {
+    const [row, col] = at(await focused(page));
+    const [toRow, toCol] = at(letter);
+    await press(page, ...Array<RemoteKey>(Math.abs(toRow - row)).fill(toRow > row ? 'down' : 'up'));
+    await press(page, ...Array<RemoteKey>(Math.abs(toCol - col)).fill(toCol > col ? 'right' : 'left'));
+    await expectFocused(page, letter);
+    await press(page, 'ok');
+  }
+}

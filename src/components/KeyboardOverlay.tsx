@@ -37,7 +37,9 @@ const ROWS: string[][] = [
 /**
  * Full-screen modal QWERTY. The value preview is fixed at the top; the key
  * grid fills the rest. Submitting / closing is the host's responsibility (this
- * component only edits `value` and signals intent). BACK closes.
+ * component only edits `value` and signals intent). BACK closes. While it is
+ * open the focus stays on its keys (a layer, @/tv/focus); where it goes as it
+ * closes is the host's.
  */
 export default function KeyboardOverlay({
   value,
@@ -54,7 +56,7 @@ export default function KeyboardOverlay({
   const space = (): void => onChange(`${value} `);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-bg/95 px-16 py-12">
+    <div data-focus-layer="" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-bg/95 px-16 py-12">
       {title ? <h2 className="text-2xl font-semibold text-text">{title}</h2> : null}
 
       {/* Value preview — large, room-readable, with a blinking-free caret bar. */}
@@ -114,6 +116,7 @@ function KeyButton({ label, onEnter, icon, wide, primary, autoFocus }: KeyButton
     <button
       ref={ref}
       type="button"
+      aria-label={label}
       data-focused={focused}
       // Single-char keys are square; control keys span wider. The focus ring
       // is driven by [data-focused] per the design-token CSS, so we only set

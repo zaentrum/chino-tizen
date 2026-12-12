@@ -24,6 +24,11 @@
 //     result card);
 //   - focus restoration on re-entry is just autoFocus on the element a screen
 //     wants to land on (hero Play, search field, …).
+//
+// What covers the screen - the on-screen keyboard - is a layer: while an
+// element with `data-focus-layer` is in the page, only what is in it takes the
+// focus, whoever asks for it. An arrow at its edge stays in it, and what
+// arrives behind it waits until it closes.
 
 import {
   createContext,
@@ -71,6 +76,8 @@ interface FocusEngine {
   subscribe(el: HTMLElement, cb: (focused: boolean) => void): () => void;
   subscribeRemote(sub: RemoteSub): () => void;
   current(): HTMLElement | null;
+  /** How often an arrow moved the focus. */
+  moves(): number;
 }
 
 /* ───────────────────────────  Geometry helpers  ─────────────────────────── */
@@ -102,6 +109,17 @@ function isVisible(el: HTMLElement): boolean {
   if (!el.isConnected) return false;
   const r = el.getBoundingClientRect();
   return r.width > 0 || r.height > 0;
+}
+
+/** The uppermost layer: the last one in the page; null for none. */
+function topLayer(): Element | null {
+  const layers = document.querySelectorAll('[data-focus-layer]');
+  return layers.length > 0 ? layers[layers.length - 1] : null;
+}
+
+/** Whether `el` may take the focus: anything may, except behind a layer. */
+function inReach(el: HTMLElement, layer: Element | null = topLayer()): boolean {
+  return layer === null || layer.contains(el);
 }
 
 const isNavCode = (code: number): boolean =>
@@ -174,6 +192,7 @@ function createDriver(): FocusDriver {
   // (player / overlay) gets first refusal over the underlying screen.
   const remoteSubs: RemoteSub[] = [];
   let currentEl: HTMLElement | null = null;
+  let moves = 0;
 
   const notify = (el: HTMLElement, focused: boolean) => {
     const set = watchers.get(el);
@@ -206,8 +225,9 @@ function createDriver(): FocusDriver {
 
   const candidates = (): Focusable[] => {
     const out: Focusable[] = [];
+    const layer = topLayer();
     for (const f of registry.values()) {
-      if (f.disabled || !isVisible(f.el)) continue;
+      if (f.disabled || !inReach(f.el, layer) || !isVisible(f.el)) continue;
       out.push(f);
     }
     return out;
@@ -232,11 +252,12 @@ function createDriver(): FocusDriver {
     const list = candidates();
     if (list.length === 0) return false;
 
-    // Nothing focused (or the focused node went away) → engage the first
-    // focusable so a stray arrow always lands somewhere.
-    if (!currentEl || !registry.has(currentEl) || !isVisible(currentEl)) {
+    // Nothing focused (or the focused node went away, or a layer covers it) →
+    // engage the first focusable so a stray arrow always lands somewhere.
+    if (!currentEl || !registry.has(currentEl) || !isVisible(currentEl) || !inReach(currentEl)) {
       const first = pickFirst(list);
       if (first) {
+        moves++;
         setCurrent(first.el, true);
         return true;
       }
@@ -255,6 +276,7 @@ function createDriver(): FocusDriver {
       }
     }
     if (best && bestScore < Infinity) {
+      moves++;
       setCurrent(best, true);
       return true;
     }
@@ -278,12 +300,12 @@ function createDriver(): FocusDriver {
       if (entry) Object.assign(entry, patch);
     },
     focus(el, opts) {
-      if (el && (!registry.has(el) || registry.get(el)!.disabled)) return;
+      if (el && (!registry.has(el) || registry.get(el)!.disabled || !inReach(el))) return;
       setCurrent(el, opts?.scroll ?? true);
     },
     focusKey(key) {
       for (const f of registry.values()) {
-        if (f.focusKey === key && !f.disabled && isVisible(f.el)) {
+        if (f.focusKey === key && !f.disabled && isVisible(f.el) && inReach(f.el)) {
           setCurrent(f.el, true);
           return true;
         }
@@ -317,6 +339,7 @@ function createDriver(): FocusDriver {
       };
     },
     current: () => currentEl,
+    moves: () => moves,
   };
 
   const handleKey = (e: KeyboardEvent) => {
@@ -394,7 +417,9 @@ export function FocusProvider({ children }: { children: ReactNode }): JSX.Elemen
   if (!driverRef.current) driverRef.current = createDriver();
   const driver = driverRef.current;
 
-  useEffect(() => {
+  // A layout effect: the helpers work from the first effect of a screen on,
+  // which runs before this one's would.
+  useLayoutEffect(() => {
     activeEngine = driver.engine;
     const onKey = (e: KeyboardEvent) => driver.handleKey(e);
     // capture:true so we see the key before any element's own listeners and can
@@ -555,4 +580,15 @@ export function focusKey(key: string): boolean {
  *  container. Handy for "DOWN into the first result" after a screen loads. */
 export function focusFirst(within?: HTMLElement): boolean {
   return activeEngine?.focusFirst(within) ?? false;
+}
+
+/** What has the focus; null for nothing. */
+export function focusedElement(): HTMLElement | null {
+  return activeEngine?.current() ?? null;
+}
+
+/** How often the person moved the focus with an arrow: unchanged since a
+ *  screen put the focus somewhere, the person has left it there. */
+export function focusMoves(): number {
+  return activeEngine?.moves() ?? 0;
 }

@@ -3,9 +3,14 @@
 // bar: activating it opens the on-screen QWERTY (@/components/KeyboardOverlay),
 // and every edit re-runs a debounced search. Results are a "Cast & crew" people
 // row above one title grid, like chino-androidtv ui/search/SearchScreen.kt and
-// chino-web's single results grid. DOWN from the search field lands on the
-// first focusable result (first person chip when there are people, else the
-// first title card) via autoFocus.
+// chino-web's single results grid.
+//
+// The focus: while the keyboard is open it stays on the keyboard, whatever the
+// search finds behind it. As the keyboard closes - done, or BACK - it goes to
+// the first result (the first person chip when there are people, else the
+// first title card), or back to the field where there is none yet. Results
+// that come later take it from the field, but only where the person has left
+// it since: a focus they moved stays where it is.
 //
 // One call per search, api.search (GET /api/v1/search, @/lib/search): the
 // titles of SEARCH_TYPES — films and series — ranked together by the server,
@@ -34,7 +39,7 @@ import Spinner from '@/components/Spinner';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { PersonAvatar } from '@/components/PersonAvatar';
-import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusFirst, focusKey, focusMoves, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
 
@@ -74,14 +79,7 @@ export default function SearchScreen(): JSX.Element {
   // their placeholder if it never arrives.
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
 
-  // The keyboard closes. With no results to land on (nothing found, nothing
-  // typed, a failed search) focus goes back to the field that opened it, so
-  // DOWN reaches what the screen offers — the no-match state's addon buttons.
-  // Results take it themselves (the first card or chip's autoFocus).
-  const closeKeyboard = (): void => {
-    setEditing(false);
-    if (state.kind !== 'results') focusKey(SEARCH_FIELD_KEY);
-  };
+  const closeKeyboard = (): void => setEditing(false);
 
   // BACK: close the keyboard if it's open, otherwise pop the route.
   useRemoteKey(TVKey.BACK, () => {
@@ -91,6 +89,24 @@ export default function SearchScreen(): JSX.Element {
     }
     back();
   });
+
+  // The screen puts the focus where nothing has it - the keyboard closed, the
+  // screen opened, the results it was on went: on the first result, else on
+  // the field, so that DOWN reaches what the screen offers (the no-match
+  // state's addon buttons). Results that come while the field holds it take
+  // it, where the person hasn't moved it since the screen put it there.
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const putOnField = useRef<number | null>(null);
+  useEffect(() => {
+    if (editing) return;
+    const nothing = focusedElement() === null;
+    if (!nothing && putOnField.current !== focusMoves()) return;
+    if (resultsRef.current && focusFirst(resultsRef.current)) {
+      putOnField.current = null;
+    } else if (nothing && focusKey(SEARCH_FIELD_KEY)) {
+      putOnField.current = focusMoves();
+    }
+  }, [editing, state]);
 
   useEffect(() => {
     let alive = true;
@@ -186,7 +202,9 @@ export default function SearchScreen(): JSX.Element {
               <SearchMessage headline="Search failed" hint={state.message} isError />
             ) : null}
             {state.kind === 'results' ? (
-              <Results query={query} items={state.items} people={state.people} streamToken={streamToken} />
+              <div ref={resultsRef}>
+                <Results query={query} items={state.items} people={state.people} streamToken={streamToken} />
+              </div>
             ) : null}
           </div>
         </div>
@@ -196,9 +214,9 @@ export default function SearchScreen(): JSX.Element {
         <KeyboardOverlay
           value={query}
           onChange={onQueryChange}
-          // "Done" closes the keyboard; focus then settles on the first result
-          // (autoFocus on the first card/chip), which is the "done typing →
-          // browse" handoff the androidtv IME search action performs.
+          // "Done" closes the keyboard, and the focus goes to the first result:
+          // the "done typing → browse" handoff the androidtv IME search action
+          // performs.
           onSubmit={closeKeyboard}
           onClose={closeKeyboard}
           title="Search"
@@ -212,11 +230,7 @@ export default function SearchScreen(): JSX.Element {
 /** Read-only display of the live query; activating it opens the keyboard. The
  *  leading magnifier + placeholder mirror the top-bar / mobile / web search. */
 function SearchField({ value, onEnter }: { value: string; onEnter: () => void }): JSX.Element {
-  const { ref, focused } = useFocusable({
-    onEnter,
-    autoFocus: value.trim() === '',
-    focusKey: SEARCH_FIELD_KEY,
-  });
+  const { ref, focused } = useFocusable({ onEnter, focusKey: SEARCH_FIELD_KEY });
   return (
     <button
       ref={ref}
@@ -245,9 +259,8 @@ interface ResultsProps {
 
 /**
  * Results view: the "Cast & crew" people row (when any matched) above the title
- * grid, both in the server's order. The first focusable below the search field
- * gets autoFocus so DOWN from the input lands there: the first person chip when
- * there are people, else the first title card.
+ * grid, both in the server's order. They take no focus by themselves: the
+ * keyboard may still be open over them.
  */
 function Results({ query, items, people, streamToken }: ResultsProps): JSX.Element {
   const hasPeople = people.length > 0;
@@ -260,12 +273,11 @@ function Results({ query, items, people, streamToken }: ResultsProps): JSX.Eleme
         <section>
           <h2 className="mb-4 text-2xl font-semibold text-text">Cast &amp; crew</h2>
           <div className="flex gap-4 overflow-x-hidden py-2">
-            {people.map((person, i) => (
+            {people.map((person) => (
               <PersonChip
                 key={person.id}
                 person={person}
                 streamToken={streamToken}
-                autoFocus={i === 0}
                 onEnter={() => navigate(`/person/${person.id}`)}
               />
             ))}
@@ -282,14 +294,11 @@ function Results({ query, items, people, streamToken }: ResultsProps): JSX.Eleme
           // up/down/left/right between cards geometrically. gap + py give the
           // focused card's scale-105 room to grow without clipping.
           <div className="flex flex-wrap gap-4 py-2">
-            {items.map((item, i) => (
+            {items.map((item) => (
               <FocusableCard
                 key={item.id}
                 item={item}
                 streamToken={streamToken}
-                // First title card takes the DOWN-from-input focus only when no
-                // people row sits above it to receive it first.
-                autoFocus={!hasPeople && i === 0}
                 onEnter={() => navigate(`/detail/${item.id}`)}
               />
             ))}
@@ -310,14 +319,12 @@ function PersonChip({
   person,
   streamToken,
   onEnter,
-  autoFocus,
 }: {
   person: Person;
   streamToken?: string;
   onEnter: () => void;
-  autoFocus?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus });
+  const { ref, focused } = useFocusable({ onEnter });
   const credits = person.credits ?? 0;
   // The portrait is served like a poster (stream-token group): only once the
   // token is there.
