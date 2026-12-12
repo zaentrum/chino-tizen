@@ -8,6 +8,7 @@
 //
 // `now` fixes the time a list's row says how long ago from. What a card or a
 // row opens, and a page gone, are written into [data-harness] for the test.
+// window.accounts chooses or removes an account, as who's watching does.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@/index.css';
@@ -60,6 +61,11 @@ function Harness() {
     </div>
   );
 }
+
+(window as unknown as { accounts: unknown }).accounts = {
+  choose: (sub: string) => authStore.setActive(sub),
+  remove: (sub: string) => authStore.remove(sub),
+};
 
 const root = document.getElementById('root');
 if (root) {

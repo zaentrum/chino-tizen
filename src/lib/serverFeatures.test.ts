@@ -97,10 +97,20 @@ test('19.C17: another server connected knows nothing of the one before, and an a
   pending.get('https://two.example.org/api')!.resolve({ features: { extensions: true } });
   await second;
   assert.equal(f.extensions(), null);
+  // The one before answers last: what the one connected said holds.
+  base = 'https://one.example.org/api';
+  const restarted = f.learn();
+  base = 'https://three.example.org/api';
+  const third = f.learn();
+  pending.get('https://three.example.org/api')!.resolve({ features: { extensions: true } });
+  await third;
+  pending.get('https://one.example.org/api')!.resolve({ features: {} });
+  await restarted;
+  assert.equal(f.extensions(), true);
   base = null;
   assert.equal(f.extensions(), null);
   await f.learn();
-  assert.equal(pending.size, 2, 'no server: nothing asked');
+  assert.equal(pending.size, 3, 'no server: nothing asked');
   const throwing = new ServerFeatures(
     () => {
       throw new Error('config unreadable');

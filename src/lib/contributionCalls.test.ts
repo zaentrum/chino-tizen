@@ -251,7 +251,7 @@ test('19.C17: a picture is asked without a bearer, a cookie, a referrer or the c
 
 test("19.C17: a picture that isn't sealed, isn't there, isn't one, or doesn't come is the stand-in, and asks nothing where it isn't sealed", async () => {
   const toUrl = () => 'blob:x';
-  for (const path of ['', 'https://elsewhere.example/a.png', '/api/v1/items/1/poster', '/api/portal/contributions/chino/../x']) {
+  for (const path of ['', 'https://elsewhere.example/a.png', '/api/v1/items/1/poster', '/api/portal/contributions/chino/../x', '/api/portal/contributions/chino?schema=1']) {
     const { asked, doFetch } = fake([png()]);
     assert.equal(await loadPicture(API, path, toUrl, doFetch), null, path);
     assert.equal(asked.length, 0, path);

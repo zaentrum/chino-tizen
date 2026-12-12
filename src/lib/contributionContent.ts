@@ -17,7 +17,7 @@
 // server's own origin. Any other a content names - another host, another
 // path, a data: or javascript: address - is no picture, and the card draws
 // the stand-in for a title without artwork, as it does for one that doesn't
-// load (@/lib/addonPictures).
+// load (@/lib/contributionCalls loadPicture).
 //
 // Read as chino-web reads it (src/lib/contributionContent.ts). Pure:
 // contributionContent.test.ts runs it under node --test, on answers recorded

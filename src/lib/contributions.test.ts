@@ -357,6 +357,7 @@ test("19.C17: another account's list never shows: choosing it drops the copy of 
   t.state.account = 'viewer';
   t.store.accountChanged();
   assert.deepEqual(t.keys(), []);
+  assert.equal(t.store.view().known.kind, 'waiting', 'that it was answered went with its list');
   t.answers(async () => ({ status: 200, tag: TAG, body: LIST.body }));
   await t.store.read();
   assert.deepEqual(t.asked[2], { account: 'viewer', tag: null });

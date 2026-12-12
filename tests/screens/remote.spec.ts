@@ -40,10 +40,8 @@ test('a held key reaches the app as a TV sends it: one first keydown, then repea
     window.addEventListener('keydown', (e) => w.keysSeen.push(e.repeat ? 'repeat' : 'down'), true);
     window.addEventListener('keyup', () => w.keysSeen.push('up'), true);
   });
-  await hold(page, 'down', 900);
+  const repeats = await hold(page, 'down', 900);
   const seen = await page.evaluate(() => (window as unknown as { keysSeen: string[] }).keysSeen);
-  expect(seen[0]).toBe('down');
-  expect(seen.at(-1)).toBe('up');
-  expect(seen.filter((k) => k === 'repeat').length).toBeGreaterThan(3);
-  expect(seen.filter((k) => k === 'down')).toHaveLength(1);
+  expect(repeats).toBe(9);
+  expect(seen).toEqual(['down', ...Array<string>(repeats).fill('repeat'), 'up']);
 });

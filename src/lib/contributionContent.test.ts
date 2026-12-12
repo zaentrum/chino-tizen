@@ -284,6 +284,8 @@ test('19.C17: a picture comes from the address portal-api sealed for the addon a
     'data:image/png;base64,AAAA',
     'javascript:alert(1)',
     '/api/portal/contributions/chino/other/pictures/s1.abc',
+    // Another addon's, its key as long as this one's.
+    '/api/portal/contributions/chino/simple/pictures/s1.abc',
     '/api/portal/contributions/chino/sample/pictures/../find',
     '/api/portal/contributions/chino/sample/pictures/s1.',
     '/api/portal/contributions/chino/sample/pictures/s0.abc',
@@ -469,7 +471,8 @@ test('19.C17: a page in its place: nothing for 0.4 s, then its blocks, then what
   reads[1].answer.resolve(answered(content(DISCOVER, 'discover')));
   await settled();
   assert.equal(p.shown().shows, 'content');
-  // Answered before 0.4 s: no blocks after.
+  // Answered before 0.4 s: the blocks' timer is stopped, and no blocks after.
+  assert.equal(clock.pending(), 0);
   clock.advance(BLOCKS_AFTER_MS);
   assert.equal(p.shown().shows, 'content');
   assert.equal(clock.pending(), 0);
@@ -541,6 +544,8 @@ test('19.C17: an answer after the place went, after it asked again, or once anot
   left.reads[0].answer.resolve(null);
   await settled();
   assert.deepEqual(left.p.shown(), { shows: 'nothing' }, 'not a failure');
+  left.clock.advance(BLOCKS_AFTER_MS);
+  assert.deepEqual(left.p.shown(), { shows: 'nothing' }, 'nor a page that loads');
 });
 
 test('19.C17: with nobody active nothing is asked, and an account look that throws is nobody', () => {

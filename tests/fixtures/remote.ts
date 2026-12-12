@@ -20,19 +20,21 @@ export async function press(page: Page, ...keys: RemoteKey[]): Promise<void> {
   for (const key of keys) await page.keyboard.press(KEYS[key]);
 }
 
-/** A key held for [ms], repeating every [every] ms as a TV's does (its
- *  first repeat after [delay] ms), then let go. */
-export async function hold(page: Page, key: RemoteKey, ms: number, delay = 500, every = 50): Promise<void> {
+/** A key held for at least `ms`, then let go. It repeats as a TV's does: the
+ *  first time after `delay` ms, then every `every` ms - as often on a slow
+ *  machine, which only takes longer over it. Gives how often it repeated. */
+export async function hold(page: Page, key: RemoteKey, ms: number, delay = 500, every = 50): Promise<number> {
   const k = KEYS[key];
+  const repeats = ms < delay ? 0 : 1 + Math.floor((ms - delay) / every);
   await page.keyboard.down(k);
-  const start = Date.now();
   await page.waitForTimeout(Math.min(delay, ms));
-  while (Date.now() - start < ms) {
+  for (let i = 0; i < repeats; i++) {
     // A second down for a key already down is a repeat (KeyboardEvent.repeat).
     await page.keyboard.down(k);
-    await page.waitForTimeout(every);
+    if (i < repeats - 1) await page.waitForTimeout(every);
   }
   await page.keyboard.up(k);
+  return repeats;
 }
 
 /** The remote's BACK. */

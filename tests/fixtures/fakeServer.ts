@@ -21,8 +21,16 @@ export interface Answer {
  *  gives undefined for a 404. */
 export type Answers = Record<string, Answer | ((route: Route) => Answer | undefined | Promise<Answer | undefined>)>;
 
+/** An account on the TV. */
+export interface TestAccount {
+  sub: string;
+  name: string;
+  accessToken: string;
+  refreshToken?: string;
+}
+
 /** The account signed in on the TV. */
-export const ACCOUNT = { sub: 'viewer', name: 'Viewer', accessToken: 'token-viewer' };
+export const ACCOUNT: TestAccount = { sub: 'viewer', name: 'Viewer', accessToken: 'token-viewer', refreshToken: 'refresh-viewer' };
 
 /** What a server with nothing in it answers: an empty library, no notices. */
 export const EMPTY: Answers = {
@@ -45,9 +53,16 @@ export interface Seen {
 
 /**
  * Starts the app's page on a TV with a server and one account, answering
- * [answers] over [EMPTY]. Returns the requests seen, newest last.
+ * [answers] over [EMPTY]; `others` are on the TV too, not active. Returns the
+ * requests seen, newest last.
  */
-export async function serve(context: BrowserContext, page: Page, baseURL: string, answers: Answers = {}): Promise<Seen[]> {
+export async function serve(
+  context: BrowserContext,
+  page: Page,
+  baseURL: string,
+  answers: Answers = {},
+  others: TestAccount[] = [],
+): Promise<Seen[]> {
   const seen: Seen[] = [];
   const all: Answers = { ...EMPTY, ...answers };
   const origin = new URL(baseURL).origin;
@@ -77,7 +92,7 @@ export async function serve(context: BrowserContext, page: Page, baseURL: string
   });
 
   await page.addInitScript(
-    ({ apiBase, account }) => {
+    ({ apiBase, accounts }) => {
       if (sessionStorage.getItem('test:seeded')) return;
       sessionStorage.setItem('test:seeded', '1');
       localStorage.clear();
@@ -94,12 +109,12 @@ export async function serve(context: BrowserContext, page: Page, baseURL: string
       localStorage.setItem(
         'chino.auth.accounts.v1',
         JSON.stringify({
-          accounts: [{ ...account, expiresAt: Date.now() + 365 * 24 * 3600 * 1000 }],
-          activeSub: account.sub,
+          accounts: accounts.map((a) => ({ ...a, expiresAt: Date.now() + 365 * 24 * 3600 * 1000 })),
+          activeSub: accounts[0].sub,
         }),
       );
     },
-    { apiBase: `${origin}/api`, account: ACCOUNT },
+    { apiBase: `${origin}/api`, accounts: [ACCOUNT, ...others] },
   );
   return seen;
 }
