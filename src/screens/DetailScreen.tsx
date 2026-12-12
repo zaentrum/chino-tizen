@@ -43,6 +43,7 @@ import { navigate, back } from '@/router';
 import { Spinner } from '@/components/Spinner';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { TitleSections } from '@/components/addons/TitleSections';
+import { CARD_LINE, CARD_TITLE } from '@/components/cardFaces';
 import { groupCredits } from '@/lib/credits';
 import { failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
@@ -932,8 +933,8 @@ function SimilarCard({ item, streamToken }: { item: Item; streamToken: string })
         )}
       </div>
       <div className="p-3">
-        <h3 className="truncate font-medium text-text">{item.title}</h3>
-        <div className="mt-1 flex items-center gap-2 text-sm text-muted">
+        <h3 className={CARD_TITLE}>{item.title}</h3>
+        <div className={`mt-1 flex items-center gap-2 ${CARD_LINE}`}>
           {item.year ? <span>{item.year}</span> : null}
           {item.rating != null ? (
             <>

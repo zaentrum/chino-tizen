@@ -85,7 +85,8 @@ export async function still(page: Page): Promise<void> {
 }
 
 /** Whether `of` is on the screen from top to bottom: in what scrolls it, so
- *  not behind the bar above that. */
+ *  not behind the bar above that. Within a pixel: a screen scrolls by whole
+ *  pixels, and its boxes are laid out in fractions of one. */
 export function inView(of: Locator): Promise<boolean> {
   return of.evaluate((el) => {
     let top = 0;
@@ -97,7 +98,7 @@ export function inView(of: Locator): Promise<boolean> {
       bottom = Math.min(bottom, box.bottom);
     }
     const r = el.getBoundingClientRect();
-    return r.height > 0 && r.top >= top && r.bottom <= bottom;
+    return r.height > 0 && r.top > top - 1 && r.bottom < bottom + 1;
   });
 }
 

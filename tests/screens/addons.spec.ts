@@ -238,9 +238,14 @@ test('a page for one thing without an action starts on its first card; a warning
 });
 
 for (const [what, key, values, shape] of [
-  ['rows: two titles and two lines of posters', 'discover', {}, 14],
-  ['a list: five rows', 'kept', {}, 5],
-  ['one thing: a poster and three lines', 'title', { kind: 'movie', id: '3' }, 4],
+  // Two titles; two lines of eight posters, running past the screen's edge,
+  // each with a bar for its title and one for its line.
+  ['rows: two titles and two lines of posters, each with its title and its line', 'discover', {}, 2 + 2 * 8 * 3],
+  // Four tiles, each with its picture and three lines.
+  ['a list: four rows, each with its picture and three lines', 'kept', {}, 4 * 4],
+  // A poster, its title, a line, two lines of text and a button; a row's
+  // title and a line of posters.
+  ['one thing: a poster and its lines, a button, then a row', 'title', { kind: 'movie', id: '3' }, 6 + 1 + 8 * 3],
 ] as [string, string, Record<string, string>, number][]) {
   test(`the grey blocks have the shape of what loads - ${what}`, async ({ context, page, baseURL }) => {
     await open(page, context, baseURL!, { [`/api/portal/contributions/chino/sample/${key}`]: () => held<Answer>().promise }, harness(key, 'page', values));

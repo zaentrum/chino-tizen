@@ -9,6 +9,7 @@ import { Check, Image as ImageIcon } from 'lucide-react';
 import type { ContinueWatchingItem, Item } from '@/api/types';
 import { api } from '@/api/instance';
 import { useFocusable } from '@/tv/focus';
+import { CARD_LINE, CARD_TITLE } from './cardFaces';
 
 interface FocusableCardProps {
   /** A catalogue item, or a continue-watching row (which carries a position). */
@@ -102,7 +103,7 @@ export function FocusableCard({
       </div>
 
       <div className="p-3">
-        <h3 className="truncate font-medium text-text">{item.title}</h3>
+        <h3 className={CARD_TITLE}>{item.title}</h3>
         {isEpisode &&
         item.season_number != null &&
         item.episode_number != null ? (
@@ -113,7 +114,7 @@ export function FocusableCard({
             </span>
           </div>
         ) : (
-          <div className="mt-1 flex items-center gap-2 text-sm text-muted">
+          <div className={`mt-1 flex items-center gap-2 ${CARD_LINE}`}>
             {item.year ? <span>{item.year}</span> : null}
             {ratingLabel ? (
               <>

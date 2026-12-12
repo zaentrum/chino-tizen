@@ -18,6 +18,7 @@
 import type { ReactNode } from 'react';
 import { Check, Circle, CircleX, Info, TriangleAlert } from 'lucide-react';
 import { useFocusable } from '@/tv/focus';
+import { CARD_LINE, CARD_TITLE, ROW_TITLE } from '@/components/cardFaces';
 import {
   agoText,
   dayText,
@@ -164,8 +165,9 @@ export function AddonCard({
     >
       {picture(card.picture)}
       <div className="p-3">
-        <h3 className="truncate font-medium text-text">{card.title}</h3>
-        {card.line ? <div className="mt-1 truncate text-sm leading-6 text-muted">{card.line}</div> : null}
+        {/* In the faces of the library's cards (19.6), their classes. */}
+        <h3 className={CARD_TITLE}>{card.title}</h3>
+        {card.line ? <div className={`mt-1 truncate ${CARD_LINE}`}>{card.line}</div> : null}
         {card.badge ? (
           <div className="mt-2">
             <AddonBadge badge={card.badge} />
@@ -253,8 +255,10 @@ export function TitledRow({
   picture: (path: string) => ReactNode;
 }) {
   return (
-    <section className="mb-6">
-      {row.title ? <h3 className="mb-1 text-xl font-semibold text-text">{row.title}</h3> : null}
+    // Chino's own row (MediaRow): its title's face, and the same room from the
+    // title to the cards and from the cards to the next row's title.
+    <section className="mb-[1.75rem]">
+      {row.title ? <h3 className={`mb-3 ${ROW_TITLE}`}>{row.title}</h3> : null}
       <CardLine items={row.items} onOpen={onOpen} focusFirst={focusFirst} keyPrefix={keyPrefix} picture={picture} />
     </section>
   );
@@ -329,9 +333,9 @@ export function ListRow({
       data-row=""
       role={open ? 'link' : 'group'}
       aria-label={rowSaid(item, ago)}
-      className={`flex cursor-default select-none items-center border-b border-border px-4 py-3 ${focused ? 'bg-surface-2' : 'bg-transparent'}`}
+      className={`mb-[16px] flex cursor-default select-none items-center px-4 py-3 last:mb-0 ${focused ? 'bg-surface-2' : 'bg-surface'}`}
     >
-      <div className="mr-6 w-16 shrink-0">{picture(item.picture)}</div>
+      <div className="mr-6 w-[80px] shrink-0">{picture(item.picture)}</div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-xl font-medium text-fg">{item.title}</div>
         {item.line ? <div className="truncate text-base text-muted">{item.line}</div> : null}
@@ -492,11 +496,11 @@ export function DetailTemplate({
       <div className="mb-2 font-mono text-base text-muted">{addonTitle}</div>
       {notice}
       <div className="flex">
-        <div className="mr-10 w-56 shrink-0">{picture(detail.picture)}</div>
+        <div className="mr-10 w-[240px] shrink-0">{picture(detail.picture)}</div>
         <div className="min-w-0 max-w-4xl flex-1">
           {detail.title ? <h1 className="text-4xl font-bold text-fg">{detail.title}</h1> : null}
           {facts ? (
-            <div className="mt-3 text-xl text-muted" aria-label={factsSaid(detail.facts, now)} data-facts="">
+            <div className="mt-3 font-mono text-lg text-muted" aria-label={factsSaid(detail.facts, now)} data-facts="">
               {facts}
             </div>
           ) : null}
