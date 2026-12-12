@@ -474,11 +474,11 @@ export const LOADING: ContentRead = Object.freeze({ phase: 'loading' });
  * still the one active - where it isn't, nothing is asked, and the read is
  * null. `fetch` asks the server for a path under that account, with its
  * bearer, renewed where it ran out. A read nothing answered is failed without
- * a status: no answer, or no bearer because the sign-in service didn't answer
- * its renewal; an answer that isn't 200, or whose body isn't a content of the
- * contribution's template, is failed with its status (0 for a body the TV
- * can't read or draw). Never rejects: whatever throws on the way - the look
- * at who is active included - is inside it.
+ * a status; an answer that isn't 200 - a 401 the sign-in service didn't renew
+ * among them - or whose body isn't a content of the contribution's template,
+ * is failed with its status (0 for a body the TV can't read or draw). Never
+ * rejects: whatever throws on the way - the look at who is active included -
+ * is inside it.
  */
 export async function readContent(
   signedIn: () => boolean,
@@ -808,9 +808,6 @@ function sameShown(a: Shown, b: Shown): boolean {
 }
 
 // ─── times ───────────────────────────────────────────────────────────────────
-
-/** From a week on, a time is said as its day. */
-export const AGE_AS_DAY_FROM_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * How long ago, short, as the bell has it (@/lib/notices ageText): now, 5m,

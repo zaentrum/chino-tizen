@@ -408,6 +408,33 @@ test('19.C17: an answer that comes once another account is chosen, or the server
   }
 });
 
+test('19.C17: the server before that says too late that it has no answer marks nothing on the one connected since', async () => {
+  // Asked what it offers, the server doesn't answer before another is
+  // connected, whose own read is still out.
+  const t = tv({ offered: null });
+  const answered = later<void>();
+  t.parts.learnOffered = () => answered.promise;
+  t.store.accountChanged();
+  const reading = t.store.read();
+  t.state.server = OTHER_SERVER;
+  t.store.accountChanged();
+  answered.resolve();
+  await reading;
+  assert.equal(t.store.view().known.kind, 'waiting');
+  // Where it is still the one connected, it can't be reached - for another
+  // account chosen meanwhile too.
+  const u = tv({ offered: null });
+  const failed = later<void>();
+  u.parts.learnOffered = () => failed.promise;
+  u.store.accountChanged();
+  const asked = u.store.read();
+  u.state.account = 'other';
+  u.store.accountChanged();
+  failed.resolve();
+  await asked;
+  assert.equal(u.store.view().known.kind, 'unreachable');
+});
+
 test('19.C17: the answer of the read asked last is the one kept, whichever comes first', async () => {
   const t = tv();
   t.store.accountChanged();

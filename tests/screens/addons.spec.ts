@@ -4,10 +4,10 @@
 // answered with the sample addon installed. The app's own wiring: the list
 // read where the server offers it, a content asked in its place with the
 // account's bearer, the pictures without it, the focus engine.
-import { expect, test, type Page } from '@playwright/test';
-import { addonServer, answerOf, held, LIST_PATH, recorded } from '../fixtures/addons';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { addonServer, answerOf, cardsOf, held, LIST_PATH, recorded } from '../fixtures/addons';
 import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
-import { expectFocused, press } from '../fixtures/remote';
+import { expectFocused, focused, press, type RemoteKey } from '../fixtures/remote';
 
 /** Two days after the sample's titles were kept. */
 const NOW = Date.parse('2026-12-12T18:11:08Z');
@@ -51,6 +51,7 @@ test('a group: the heading names the addon, its cards are moved through one by o
   const cards = page.locator('[data-card]');
   await expect(cards).toHaveCount(3);
   await expect(page.locator('[data-picture="shown"]')).toHaveCount(3);
+  await expect(page.getByRole('link')).toHaveCount(3);
   await expectFocused(page, 'Elephants Dream, 2006');
   await press(page, 'right');
   await expectFocused(page, 'Sintel, 2010');
@@ -79,11 +80,39 @@ test('a group: the heading names the addon, its cards are moved through one by o
   }
 });
 
+test("a focused card's ring is whole: at both ends of a long line, and in the middle of it", async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [FIND_EL]: cardsOf('find-el', 12) }, harness('find', 'group', { words: 'el' }));
+  await expectFocused(page, startingWith('Open title 1,'));
+  const cut = () =>
+    page.locator('[data-focused="true"]').evaluate((el) => {
+      const style = getComputedStyle(el);
+      const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      const card = el.getBoundingClientRect();
+      const line = el.parentElement!.getBoundingClientRect();
+      return [line.left - (card.left - ring), card.right + ring - line.right, line.top - (card.top - ring), card.bottom + ring - line.bottom]
+        .map((by) => Math.round(by))
+        .filter((by) => by > 0);
+    });
+  for (const key of [...Array<RemoteKey>(11).fill('right'), ...Array<RemoteKey>(11).fill('left')]) {
+    await page.waitForTimeout(200);
+    expect(await cut(), await focused(page)).toEqual([]);
+    await press(page, key);
+  }
+  await expectFocused(page, startingWith('Open title 1,'));
+  await page.waitForTimeout(200);
+  expect(await cut(), 'back at the first').toEqual([]);
+  // A card that hasn't grown starts where the heading does.
+  await press(page, 'right');
+  const left = (of: Locator) => of.evaluate((el) => Math.round(el.getBoundingClientRect().x));
+  await expect.poll(() => left(page.locator('[data-card]').first())).toBe(await left(page.getByRole('heading', { level: 2 })));
+});
+
 test('a card whose picture is not sealed for the addon draws the stand-in, and nothing is asked for it', async ({ context, page, baseURL }) => {
   const body = JSON.parse(JSON.stringify(recorded('find-el').body));
   body.items[0].picture = 'https://elsewhere.example/poster.png';
   delete body.items[1].picture;
   body.items[2].line = '';
+  delete body.items[2].open;
   const seen = await open(page, context, baseURL!, { [FIND_EL]: { body } }, harness('find', 'group', { words: 'el' }));
   await expect(page.locator('[data-card]')).toHaveCount(3);
   await expect(page.locator('[data-picture="stand-in"]')).toHaveCount(2);
@@ -94,6 +123,13 @@ test('a card whose picture is not sealed for the addon draws the stand-in, and n
   // the layout, which the focused card's growth isn't part of.
   const heights = await page.locator('[data-card]').evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
   expect(new Set(heights).size).toBe(1);
+  // A card that leads nowhere is no link, takes the focus, and opens nothing.
+  await expect(page.getByRole('link')).toHaveCount(2);
+  await press(page, 'right', 'right');
+  await expectFocused(page, 'Tears of Steel');
+  await press(page, 'ok');
+  await page.waitForTimeout(100);
+  expect(await said(page)).toBe('');
 });
 
 test('a section of facts takes no focus, and each fact is said as its label and its value', async ({ context, page, baseURL }) => {
@@ -106,6 +142,8 @@ test('a section of facts takes no focus, and each fact is said as its label and 
     'kind: film',
     'kept: 10 Dec',
   ]);
+  // As the addon wrote them, on the screen too.
+  expect(await facts.locator('dt').allInnerTexts()).toEqual(['year', 'kind', 'kept']);
   await press(page, 'down', 'right');
   await expect(page.locator('[data-focused="true"]')).toHaveCount(0);
 });
@@ -172,6 +210,43 @@ test('a page for one thing: its focus starts on its first action, and its sectio
   await expect(page.locator('[data-focused="true"][data-card]')).toHaveCount(1);
 });
 
+test('a page for one thing: a status and an action that is marked dangerous look so, and its facts are said whole', async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [TITLE]: answerOf('title-sintel-kept') }, harness('title', 'page', { kind: 'movie', id: '3' }));
+  await expectFocused(page, 'let go');
+  await expect(page.locator('[data-look]')).toHaveCount(1);
+  await expect(page.locator('[data-look="danger"]')).toHaveText('let go');
+  await expect(page.locator('[data-state="success"]')).toHaveText('kept');
+  await expect(page.locator('[data-state="success"]')).toHaveAttribute('aria-label', 'kept');
+  const facts = await page.locator('[data-facts]').getAttribute('aria-label');
+  expect(facts).toMatch(/^year: 2010, kind: film/);
+});
+
+test('a page for one thing without an action starts on its first card; a warning and a badge are said', async ({ context, page, baseURL }) => {
+  const body = JSON.parse(JSON.stringify(recorded('title-sintel').body));
+  body.actions = [];
+  body.status = { text: 'waiting', state: 'warning' };
+  body.sections[0].items[0].badge = { text: 'asked for', tone: 'amber' };
+  await open(page, context, baseURL!, { [TITLE]: { body } }, harness('title', 'page', { kind: 'movie', id: '3' }));
+  const first = body.sections[0].items[0] as { title: string; line: string };
+  await expectFocused(page, `${first.title}, ${first.line}, asked for`);
+  await expect(page.locator('[data-card]').first().locator('[data-tone="amber"]')).toHaveText('asked for');
+  await expect(page.locator('[data-state="warning"]')).toHaveAttribute('aria-label', 'warning: waiting');
+  await expect(page.locator('[data-state="warning"]')).toHaveText('waiting');
+  await expect(page.locator('[data-look]')).toHaveCount(0);
+});
+
+for (const [what, key, values, shape] of [
+  ['rows: two titles and two lines of posters', 'discover', {}, 14],
+  ['a list: five rows', 'kept', {}, 5],
+  ['one thing: a poster and three lines', 'title', { kind: 'movie', id: '3' }, 4],
+] as [string, string, Record<string, string>, number][]) {
+  test(`the grey blocks have the shape of what loads - ${what}`, async ({ context, page, baseURL }) => {
+    await open(page, context, baseURL!, { [`/api/portal/contributions/chino/sample/${key}`]: () => held<Answer>().promise }, harness(key, 'page', values));
+    await expect(page.locator('[data-state="blocks"]')).toHaveCount(1);
+    await expect(page.locator('[data-state="blocks"] div:not(:has(*))')).toHaveCount(shape);
+  });
+}
+
 test('a page: nothing for 0.4 s, then grey blocks, then its content', async ({ context, page, baseURL }) => {
   // The page's clock stands still but where the test moves it.
   await page.clock.install({ time: NOW });
@@ -214,6 +289,8 @@ test('a page with nothing in it says "nothing here yet" and the addon\'s sentenc
   await expect(page.getByText('Keep a title on its page, and it is listed here.')).toBeVisible();
   await page.goto(harness('discover', 'page'));
   await expectSaid(page, 'gone');
+  await page.waitForTimeout(200);
+  await expect(page.locator('[data-gone="1"]'), 'one step back, not two').toHaveCount(1);
 });
 
 test('a server that does not say features.extensions is asked nothing of its addons', async ({ context, page, baseURL }) => {

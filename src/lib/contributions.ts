@@ -489,6 +489,7 @@ export class ContributionsStore {
    * rejects.
    */
   async read(): Promise<void> {
+    const before = this.subject();
     if (this.offered() === null) {
       try {
         await this.parts.learnOffered();
@@ -507,6 +508,9 @@ export class ContributionsStore {
       return;
     }
     if (offered === null) {
+      // Another server connected meanwhile: it was the one before that didn't
+      // answer, and this one's own read asks it.
+      if (me && (!before || before.server !== me.server)) return;
       this.unreachable = true;
       this.publish();
       return;

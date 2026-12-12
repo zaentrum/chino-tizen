@@ -148,10 +148,14 @@ test('19.C17: a 401 is renewed once for the account asked, and sent again; refus
   assert.deepEqual(refused.renewed, []);
 });
 
-test("19.C17: a renewal the sign-in service doesn't give, or doesn't answer, is a read nothing answered", async () => {
-  const none = calls([json(401, {})], bearers({ renewTo: null }));
-  await assert.rejects(none.c.list('viewer', null));
-  assert.equal(none.asked.length, 1);
+test('19.C17: where the sign-in service renews nothing, the 401 is the answer: portal-api was reached', async () => {
+  const list = calls([json(401, {})], bearers({ renewTo: null }));
+  assert.deepEqual(await list.c.list('viewer', null), { status: 401 });
+  assert.deepEqual(list.renewed, ['viewer']);
+  assert.equal(list.asked.length, 1, 'not sent again without a bearer');
+  const content = calls([json(401, {})], bearers({ renewTo: null }));
+  assert.deepEqual(await content.c.content('/api/portal/contributions/chino/sample/kept', 'viewer'), { status: 401, body: null });
+  // A renewal that throws is a read nothing answered, as any throw on the way.
   const down = calls([json(401, {})], bearers({ renewThrows: true }));
   await assert.rejects(down.c.content('/api/portal/contributions/chino/sample/kept', 'viewer'));
 });
@@ -213,7 +217,7 @@ test("19.C17: nothing but portal-api's contribution routes on the server's own o
     assert.equal(contributionAddress(API, path), ORIGIN + path, path);
   }
   // The server's origin alone, whatever its API base's path.
-  assert.equal(contributionAddress('http://10.0.0.1:8080/api/', '/api/portal/contributions/chino'), 'http://10.0.0.1:8080/api/portal/contributions/chino');
+  assert.equal(contributionAddress('http://192.0.2.1:8080/api/', '/api/portal/contributions/chino'), 'http://192.0.2.1:8080/api/portal/contributions/chino');
   assert.equal(contributionAddress('ftp://media.example.org/api', '/api/portal/contributions/chino'), null);
   assert.equal(contributionAddress('not an address', '/api/portal/contributions/chino'), null);
   assert.equal(contributionAddress(null, '/api/portal/contributions/chino'), null);

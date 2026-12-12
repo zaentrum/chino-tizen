@@ -45,8 +45,15 @@ h6 {
 }
 
 /* Visible focus ring for spatial navigation — chino-web sets
-   focus:outline-none nearly everywhere, so the Tizen shell re-asserts it. */
-[data-focused='true'],
+   focus:outline-none nearly everywhere, so the Tizen shell re-asserts it.
+   Two rules: a TV's engine that doesn't know :focus-visible drops the whole
+   rule that names it, and the ring would go with it. */
+[data-focused='true'] {
+  outline: 3px solid #58a6ff;
+  outline-offset: 2px;
+  border-radius: 0;
+}
+
 :focus-visible {
   outline: 3px solid #58a6ff;
   outline-offset: 2px;

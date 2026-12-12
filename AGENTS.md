@@ -60,12 +60,15 @@ starts the app with a server and one account signed in;
 `tests/fixtures/addons.ts` answers what portal-api answered with the sample
 addon installed (`tests/fixtures/recorded/`, recorded for chino-web);
 `tests/fixtures/remote.ts` sends the remote's keys as real key events (BACK as
-a raw key event with its code, a held key as repeated keydowns). The
-workflow's `screens` job type-checks them (`npm run typecheck:tests`) and runs
-them on Linux, where the goldens are made: a golden is compared at 0.5 % of
-its pixels, and a missing one is written and kept with the run's artifact.
-The goldens committed are those CI's Linux made; a run on another system
-makes and compares only its own, which are not committed.
+a raw key event with its code, a held key as repeated keydowns);
+`tests/fixtures/oldEngine.ts` hands the page the app's stylesheets without
+what the engines of older TVs don't know. The workflow's `screens` job
+type-checks them (`npm run typecheck:tests`) and runs them on Linux, where the
+goldens are made: one may differ from what is drawn by 20 pixels, fewer than
+the shortest label takes, and a missing one fails, with what was drawn kept in
+the run's artifact (`test-results/`, `...-actual.png`) to be looked at and
+committed. The goldens committed are those CI's Linux made; a run on another
+system makes and compares only its own, which are not committed.
 Node runs the TypeScript itself, which takes Node 22.18 or later. The tests
 cover the modules in `src/lib/` and need no TV and no server: those that ask
 chino-api or portal-api are handed a fake `fetch`, and `caps.test.ts` fakes
@@ -115,7 +118,9 @@ under the screen tests, whose fake server answers it.
 - The unit tests' files are not type-checked: `tsconfig.json` leaves them
   out of `npm run build`, and Node only strips their types. The screen tests
   are (`tsconfig.tests.json`).
-- The screen tests run in Chromium, not in a TV's browser engine.
+- The screen tests run in a current Chromium, not in a TV's browser engine.
+  What an older engine makes of a stylesheet is tested for the addons'
+  templates alone, and what it makes of the app's JavaScript not at all.
 - What the server's addons add is drawn in the templates' harness only: no
   screen of the app places it yet. A read of a contribution that its place
   stopped is ignored, not aborted, and an older TV engine that knows no

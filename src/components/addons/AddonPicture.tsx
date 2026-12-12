@@ -5,7 +5,8 @@
 // (@/lib/contributionCalls loadPicture). Anything else - no picture, one
 // that doesn't load - is the stand-in for a title without artwork, as the
 // library's cards draw it. It says nothing to a screen reader: the title
-// beside it names the thing.
+// beside it names the thing. Its shape is a padding, which a percentage
+// measures by the width: older engines know no `aspect-ratio`.
 import { useEffect, useState } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import { authStore } from '@/auth/session';
@@ -33,11 +34,11 @@ export function AddonPicture({ picture, className = '' }: { picture: string; cla
     };
   }, [picture]);
   return (
-    <div className={`relative aspect-[2/3] overflow-hidden bg-surface-2 ${className}`} aria-hidden="true">
+    <div className={`relative overflow-hidden bg-surface-2 pt-[150%] ${className}`} aria-hidden="true">
       {url ? (
-        <img src={url} alt="" className="h-full w-full object-cover" data-picture="shown" />
+        <img src={url} alt="" className="absolute left-0 top-0 h-full w-full object-cover" data-picture="shown" />
       ) : (
-        <div className="flex h-full w-full items-center justify-center text-border-2" data-picture="stand-in">
+        <div className="absolute left-0 top-0 flex h-full w-full items-center justify-center text-border-2" data-picture="stand-in">
           <ImageIcon className="h-8 w-8" />
         </div>
       )}

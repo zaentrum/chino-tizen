@@ -50,6 +50,18 @@ export function addonServer(more: Answers = {}): Answers {
   return { ...answers, ...more };
 }
 
+/** The recorded content `name` with `n` of its cards, each opening what
+ *  `open` says for its place in the line, or what it opened. */
+export function cardsOf(name: string, n: number, open?: (i: number) => unknown): Answer {
+  const r = recorded(name);
+  const body = r.body as { items: { title: string; open?: unknown }[] };
+  const items = Array.from({ length: n }, (_, i) => {
+    const card = { ...body.items[i % body.items.length], title: `Open title ${i + 1}` };
+    return open ? { ...card, open: open(i) } : card;
+  });
+  return { status: 200, body: { ...body, items } };
+}
+
 /** A promise the test settles by hand: an answer held until it says. */
 export function held<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
   let resolve!: (v: T) => void;

@@ -11,6 +11,10 @@
 // starts is the slot's to say (`focusFirst`): the first card of the first
 // row of a page, the first row of a list, the first action of a page for one
 // thing, else its first card.
+//
+// The space between things is margins, and a poster's shape a padding or a
+// height: the engines of older TVs know neither `gap` in a flex box nor
+// `aspect-ratio`.
 import type { ReactNode } from 'react';
 import { Check, Circle, CircleX, Info, TriangleAlert } from 'lucide-react';
 import { useFocusable } from '@/tv/focus';
@@ -102,9 +106,9 @@ export function AddonStatus({ status }: { status: Status }) {
     <span
       data-state={status.state}
       aria-label={statusSaid(status)}
-      className={`inline-flex shrink-0 items-center gap-2 border px-2 font-mono text-sm leading-6 ${STATE[status.state]}`}
+      className={`inline-flex shrink-0 items-center border px-2 font-mono text-sm leading-6 ${STATE[status.state]}`}
     >
-      {GLYPH[status.state]({ className: 'h-4 w-4' })}
+      {GLYPH[status.state]({ className: 'mr-2 h-4 w-4' })}
       {status.text}
     </span>
   );
@@ -128,6 +132,7 @@ export function cardSaid(card: Card): string {
  * leads to, where it leads anywhere. A card that leads nowhere takes the
  * focus and does nothing on OK. The cards of one line are as tall as its
  * tallest, with a line or a badge or without (CardLine's row stretches them).
+ * Scrolled into view, it comes with the room its ring takes around it.
  */
 export function AddonCard({
   card,
@@ -155,7 +160,7 @@ export function AddonCard({
       data-card=""
       role={open ? 'link' : 'group'}
       aria-label={cardSaid(card)}
-      className={`w-44 shrink-0 cursor-default select-none bg-surface transition-transform ${focused ? 'scale-105' : ''}`}
+      className={`mr-4 w-44 shrink-0 cursor-default select-none scroll-m-3 bg-surface transition-transform last:mr-0 ${focused ? 'scale-105' : ''}`}
     >
       {picture(card.picture)}
       <div className="p-3">
@@ -186,8 +191,10 @@ export function CardLine({
   keyPrefix: string;
   picture: (path: string) => ReactNode;
 }) {
+  // The room at the sides is a focused card's, which grows and has its ring
+  // around it, and it is taken back: the cards start where their heading does.
   return (
-    <div className="flex gap-4 overflow-x-hidden px-1 py-3">
+    <div className="-mx-3 flex overflow-x-hidden p-3">
       {items.map((card, i) => (
         <AddonCard
           key={`${i}:${card.title}`}
@@ -219,10 +226,10 @@ export function CardsTemplate(props: {
  *  each as "label: value". */
 export function FactsTemplate({ facts, now }: { facts: Fact[]; now: number }) {
   return (
-    <dl className="flex flex-wrap gap-x-12 gap-y-4 py-2">
+    <dl className="-mb-4 -mr-12 flex flex-wrap py-2">
       {facts.map((fact, i) => (
-        <div key={`${i}:${fact.label}`} aria-label={`${fact.label}: ${factValue(fact, now)}`} data-fact="">
-          <dt className="text-sm uppercase tracking-wide text-muted">{fact.label}</dt>
+        <div key={`${i}:${fact.label}`} aria-label={`${fact.label}: ${factValue(fact, now)}`} className="mb-4 mr-12" data-fact="">
+          <dt className="text-sm text-muted">{fact.label}</dt>
           <dd className="mt-1 text-xl text-fg">{factValue(fact, now)}</dd>
         </div>
       ))}
@@ -321,18 +328,22 @@ export function ListRow({
       data-row=""
       role={open ? 'link' : 'group'}
       aria-label={rowSaid(item, ago)}
-      className={`flex cursor-default select-none items-center gap-6 border-b border-border px-4 py-3 ${focused ? 'bg-surface-2' : 'bg-transparent'}`}
+      className={`flex cursor-default select-none items-center border-b border-border px-4 py-3 ${focused ? 'bg-surface-2' : 'bg-transparent'}`}
     >
-      <div className="w-16 shrink-0">{picture(item.picture)}</div>
+      <div className="mr-6 w-16 shrink-0">{picture(item.picture)}</div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-xl font-medium text-fg">{item.title}</div>
         {item.line ? <div className="truncate text-base text-muted">{item.line}</div> : null}
         {item.note ? <div className="mt-1 line-clamp-2 text-base text-text">{item.note}</div> : null}
       </div>
       {item.status || ago ? (
-        <div className="flex shrink-0 items-center gap-4">
-          {item.status ? <AddonStatus status={item.status} /> : null}
-          {ago ? <span className="font-mono text-sm text-dim">{ago}</span> : null}
+        <div className="ml-2 flex shrink-0 items-center">
+          {item.status ? (
+            <div className="ml-4">
+              <AddonStatus status={item.status} />
+            </div>
+          ) : null}
+          {ago ? <span className="ml-4 font-mono text-sm text-dim">{ago}</span> : null}
         </div>
       ) : null}
     </div>
@@ -422,10 +433,10 @@ export function AddonActionButton({
       role="button"
       aria-label={action.label}
       aria-busy={busy}
-      className={`inline-flex cursor-default select-none items-center gap-3 border px-6 py-3 font-mono text-xl ${LOOK[look]} ${busy ? 'opacity-60' : ''}`}
+      className={`inline-flex cursor-default select-none items-center border px-6 py-3 font-mono text-xl ${LOOK[look]} ${busy ? 'opacity-60' : ''}`}
     >
       {busy ? (
-        <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+        <span className="mr-3 inline-block h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
       ) : null}
       {action.label}
     </div>
@@ -479,8 +490,8 @@ export function DetailTemplate({
     <div>
       <div className="mb-2 font-mono text-base text-muted">{addonTitle}</div>
       {notice}
-      <div className="flex gap-10">
-        <div className="w-56 shrink-0">{picture(detail.picture)}</div>
+      <div className="flex">
+        <div className="mr-10 w-56 shrink-0">{picture(detail.picture)}</div>
         <div className="min-w-0 max-w-4xl flex-1">
           {detail.title ? <h1 className="text-4xl font-bold text-fg">{detail.title}</h1> : null}
           {facts ? (
@@ -495,17 +506,18 @@ export function DetailTemplate({
             </div>
           ) : null}
           {detail.actions.length > 0 ? (
-            <div className="mt-6 flex flex-wrap gap-4">
+            <div className="-mb-4 -mr-4 mt-6 flex flex-wrap">
               {detail.actions.map((action, i) => (
-                <AddonActionButton
-                  key={action.key}
-                  action={action}
-                  look={buttonLook(action, i === 0)}
-                  onAction={onAction}
-                  busy={busy === action.key}
-                  autoFocus={focusFirst && i === 0}
-                  focusKey={`action/${action.key}`}
-                />
+                <div key={action.key} className="mb-4 mr-4">
+                  <AddonActionButton
+                    action={action}
+                    look={buttonLook(action, i === 0)}
+                    onAction={onAction}
+                    busy={busy === action.key}
+                    autoFocus={focusFirst && i === 0}
+                    focusKey={`action/${action.key}`}
+                  />
+                </div>
               ))}
             </div>
           ) : null}

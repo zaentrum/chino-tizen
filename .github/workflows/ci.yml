@@ -36,8 +36,8 @@ jobs:
   # The screen tests (tests/screens): the built app in Chromium at a TV's
   # size, driven by the remote's keys against the fake server of
   # tests/fixtures, with nothing outside the repository. Goldens are made
-  # here, on Linux: a missing one is written, passes, and is kept with the
-  # run's artifact to be committed.
+  # here, on Linux: one that is missing fails, and what was drawn in its place
+  # is kept with the run's artifact, to be looked at and committed.
   screens:
     runs-on: ubuntu-latest
     steps:

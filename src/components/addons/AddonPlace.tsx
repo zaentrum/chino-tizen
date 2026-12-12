@@ -10,7 +10,7 @@
 // The read is the account's it was asked for: chosen another, the place asks
 // again for it, and an answer for the one before shows nowhere. A place that
 // went settles nothing with what comes after it.
-import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { CloudOff, Inbox, RotateCw } from 'lucide-react';
 import { useAuth } from '@/auth/session';
 import { useFocusable } from '@/tv/focus';
@@ -80,42 +80,43 @@ export function useContentPlace(
 /** The picture of a template: the addon's, through AddonPicture. */
 export const addonPicture = (path: string): ReactNode => <AddonPicture picture={path} />;
 
-/** Grey blocks in the shape of what loads, for a page after 0.4 seconds. */
+/** Grey blocks in the shape of what loads, for a page after 0.4 seconds. A
+ *  poster's is two wide and three high. */
 export function AddonBlocks({ template }: { template: Template }) {
   const block = 'bg-surface-2';
   const cards = (n: number) => (
-    <div className="flex gap-4 py-3">
+    <div className="flex py-3">
       {Array.from({ length: n }, (_, i) => (
-        <div key={i} className={`aspect-[2/3] w-44 shrink-0 ${block}`} />
+        <div key={i} className={`mr-4 h-[16.5rem] w-44 shrink-0 last:mr-0 ${block}`} />
       ))}
     </div>
   );
   let shape: ReactNode;
   if (template === 'list') {
     shape = (
-      <div className="flex flex-col gap-3">
+      <div>
         {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className={`h-24 w-full ${block}`} />
+          <div key={i} className={`mb-3 h-24 w-full last:mb-0 ${block}`} />
         ))}
       </div>
     );
   } else if (template === 'detail') {
     shape = (
-      <div className="flex gap-10">
-        <div className={`aspect-[2/3] w-56 shrink-0 ${block}`} />
-        <div className="flex flex-1 flex-col gap-4">
-          <div className={`h-12 w-2/3 ${block}`} />
-          <div className={`h-6 w-1/3 ${block}`} />
+      <div className="flex">
+        <div className={`mr-10 h-[21rem] w-56 shrink-0 ${block}`} />
+        <div className="flex-1">
+          <div className={`mb-4 h-12 w-2/3 ${block}`} />
+          <div className={`mb-4 h-6 w-1/3 ${block}`} />
           <div className={`h-24 w-full ${block}`} />
         </div>
       </div>
     );
   } else {
     shape = (
-      <div className="flex flex-col gap-6">
-        <div className={`h-7 w-64 ${block}`} />
+      <div>
+        <div className={`mb-6 h-7 w-64 ${block}`} />
         {cards(6)}
-        <div className={`h-7 w-64 ${block}`} />
+        <div className={`mb-6 mt-6 h-7 w-64 ${block}`} />
         {cards(6)}
       </div>
     );
@@ -148,9 +149,9 @@ function TryAgain({ onRetry }: { onRetry: () => void }) {
       data-focused={focused}
       role="button"
       aria-label={TRY_AGAIN}
-      className="mt-6 inline-flex cursor-default select-none items-center gap-3 border border-border-2 bg-surface-2 px-6 py-3 font-mono text-xl text-text data-[focused=true]:bg-border-2"
+      className="mt-6 inline-flex cursor-default select-none items-center border border-border-2 bg-surface-2 px-6 py-3 font-mono text-xl text-text data-[focused=true]:bg-border-2"
     >
-      <RotateCw className="h-5 w-5" aria-hidden="true" />
+      <RotateCw className="mr-3 h-5 w-5" aria-hidden="true" />
       {TRY_AGAIN}
     </div>
   );
@@ -230,7 +231,8 @@ export function AddonContent({
 }
 
 /** What a page shows: its blocks, its content, its empty state, or that it
- *  couldn't load. `onGone` is the slot's: the page goes back one step. */
+ *  couldn't load. `onGone` is the slot's: the page goes back one step, told
+ *  once however often the slot draws. */
 export function PageShown({
   c,
   shown,
@@ -249,9 +251,12 @@ export function PageShown({
   busy?: string | null;
   notice?: ReactNode;
 }) {
+  const goBack = useRef(onGone);
+  goBack.current = onGone;
+  const gone = shown.shows === 'gone';
   useEffect(() => {
-    if (shown.shows === 'gone' && onGone) onGone();
-  }, [shown, onGone]);
+    if (gone && goBack.current) goBack.current();
+  }, [gone]);
   switch (shown.shows) {
     case 'nothing':
     case 'gone':

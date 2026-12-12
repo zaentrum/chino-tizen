@@ -8,12 +8,11 @@
 // A call follows no redirect: a 3xx is an answer like any other refusal (the
 // browser hands it over without its status, as 0), so the bearer never goes
 // to an address the TV didn't build. A 401 is renewed once and sent again;
-// refused again, the read fails and nobody is sent to sign in - portal-api
-// isn't chino-api. A renewal the sign-in service doesn't answer fails the
-// read as one nothing answered. Whatever goes wrong on the way - the
-// bearer's look-up, the renewal, the answer's body - comes back as a
-// rejected promise, never as an exception thrown at the caller. No cookie
-// goes with a call, and none is kept from it.
+// refused again, or not renewed, the 401 is the answer and nobody is sent to
+// sign in - portal-api isn't chino-api, and it was reached: a list that shows
+// stays. Whatever goes wrong on the way - the bearer's look-up, the renewal,
+// the answer's body - comes back as a rejected promise, never as an exception
+// thrown at the caller. No cookie goes with a call, and none is kept from it.
 //
 // A picture goes without the bearer, without a stream token and without a
 // cookie, from the sealed address only, and is kept nowhere: not in the
@@ -135,7 +134,7 @@ export function contributionCalls(parts: CallParts): ContributionCalls {
   }
 
   /** `path` sent under `account`, once more with a renewed bearer where it
-   *  was a 401. */
+   *  was a 401 and the sign-in service renews it. */
   async function send(path: string, account: string, extra: Record<string, string>): Promise<Response> {
     const url = contributionAddress(parts.apiBase(), path);
     if (!url) throw new Error('not a contribution route of the server');
@@ -150,8 +149,7 @@ export function contributionCalls(parts: CallParts): ContributionCalls {
     const first = await once(bearer);
     if (first.status !== 401) return first;
     const renewed = await parts.bearers.renew(account);
-    if (!renewed) throw new Error('the sign-in was not renewed');
-    return once(renewed);
+    return renewed ? once(renewed) : first;
   }
 
   return {
