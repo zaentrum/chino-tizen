@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { authStore, useAuth } from '@/auth/session';
 import type { Account } from '@/auth/types';
+import { AccountAvatar } from '@/components/AccountAvatar';
 import { FocusButton } from './shared';
 import { useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
@@ -85,7 +86,7 @@ function AccountTile({ account, autoFocus, onSelect, onRemove }: AccountTileProp
       data-focused={focused}
       className="flex w-40 flex-col items-center gap-3 rounded-2xl p-2 outline-none"
     >
-      <Avatar name={account.name} email={account.email} />
+      <AccountAvatar name={account.name} email={account.email} size={8} />
       <span className="max-w-full truncate text-lg font-medium text-text">{account.name}</span>
     </button>
   );
@@ -108,30 +109,6 @@ function AddAccountTile({ onSelect }: { onSelect: () => void }): JSX.Element {
   );
 }
 
-/** Initial-on-coloured-circle avatar. We don't fetch a gravatar over the open
- *  internet on TV; the deterministic colour keeps tiles distinguishable.
- *  Mirrors the fallback in androidtv ui/auth/Avatar.kt. */
-function Avatar({ name, email }: { name: string; email?: string }): JSX.Element {
-  const seed = (email ?? name) || '?';
-  const initial = name.trim().charAt(0).toUpperCase() || '?';
-  const hue = hashHue(seed);
-  return (
-    <div
-      className="flex h-32 w-32 items-center justify-center rounded-full text-5xl font-semibold text-white"
-      style={{ backgroundColor: `hsl(${hue}, 45%, 38%)` }}
-    >
-      {initial}
-    </div>
-  );
-}
-
-/** Stable 0-359 hue from a string — same input always yields the same colour. */
-function hashHue(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return h % 360;
-}
-
 interface ConfirmRemoveDialogProps {
   account: Account;
   onConfirm: () => void;
@@ -142,7 +119,7 @@ function ConfirmRemoveDialog({ account, onConfirm, onDismiss }: ConfirmRemoveDia
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
       <div className="flex w-[26rem] flex-col items-center gap-4 rounded-2xl border border-border-2 bg-surface p-6">
-        <Avatar name={account.name} email={account.email} />
+        <AccountAvatar name={account.name} email={account.email} size={8} />
         <h2 className="text-center text-xl font-semibold text-text">
           Remove {account.name}?
         </h2>

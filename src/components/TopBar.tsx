@@ -3,7 +3,7 @@
 // pushes the dedicated /search screen, since D-pad typing inside a slim pill is
 // impractical), then the notices bell, then the account avatar on the far
 // right. The bar carries a bottom divider that meets the rail's logo-cell
-// divider at the corner. Account name/initial come from useAuth().
+// divider at the corner. The account comes from useAuth().
 //
 // The bell is what addons told the signed-in person (@/state/notices): the
 // unread counted on it, ENTER opens the Notices screen. It shows only while
@@ -17,6 +17,7 @@ import { useAuth } from '@/auth/session';
 import { useNotices } from '@/state/notices';
 import { badgeText, bellLabel } from '@/lib/notices';
 import { QuietBoundary } from '@/components/QuietBoundary';
+import { AccountAvatar } from '@/components/AccountAvatar';
 
 /** The bell's focusKey: the Notices screen hands focus back to it. */
 export const NOTICES_BELL_KEY = 'notices-bell';
@@ -75,9 +76,6 @@ export function TopBar() {
   const search = useFocusable({ onEnter: () => navigate('/search') });
   const avatar = useFocusable({ onEnter: () => navigate('/settings') });
 
-  // First initial for the avatar circle when we have an account name.
-  const initial = account?.name?.trim()?.[0]?.toUpperCase();
-
   return (
     <div className="flex h-16 w-full shrink-0 items-center gap-6 border-b border-border-2 bg-bg px-4">
       {/* Cosmetic search field — ENTER opens /search. Capped width so it reads
@@ -108,13 +106,13 @@ export function TopBar() {
             avatar.focused ? 'bg-surface-2' : ''
           }`}
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-bg">
-            {initial ? (
-              <span className="text-lg font-semibold">{initial}</span>
-            ) : (
+          {account ? (
+            <AccountAvatar name={account.name} email={account.email} size={2.25} />
+          ) : (
+            <div className="flex h-9 w-9 items-center justify-center bg-accent text-bg">
               <User className="h-5 w-5" />
-            )}
-          </div>
+            </div>
+          )}
           {account?.name ? (
             <span className="hidden max-w-[12rem] truncate text-text md:inline">
               {account.name}
