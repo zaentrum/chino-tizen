@@ -17,30 +17,10 @@
 // an action. The slot is its own error boundary.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Boxes,
-  Clapperboard,
-  Database,
-  FileText,
-  Gauge,
-  Globe,
-  Image,
-  LayoutGrid,
-  Library,
-  ListVideo,
-  Music,
-  Puzzle,
-  Radar,
-  Server,
-  Settings,
-  Tv,
-  Users,
-  Wrench,
-  type LucideIcon,
-} from 'lucide-react';
 import { api } from '@/api/instance';
 import { authStore } from '@/auth/session';
 import { Button } from '@/components/Button';
+import { SLOT_ICONS } from '@/components/slotIcons';
 import { QuietBoundary } from '@/components/QuietBoundary';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
@@ -49,31 +29,8 @@ import {
   serverOrigin,
   slotButtons,
   type SlotButton,
-  type SlotIconName,
 } from '@/lib/extensions';
 
-// The palette, glyph by glyph (@/lib/extensions names them). Named imports
-// keep the bundle to these.
-const SLOT_ICONS: Record<SlotIconName, LucideIcon> = {
-  library: Library,
-  radar: Radar,
-  tv: Tv,
-  music: Music,
-  clapperboard: Clapperboard,
-  settings: Settings,
-  'layout-grid': LayoutGrid,
-  server: Server,
-  boxes: Boxes,
-  globe: Globe,
-  wrench: Wrench,
-  'file-text': FileText,
-  image: Image,
-  'list-video': ListVideo,
-  users: Users,
-  gauge: Gauge,
-  database: Database,
-  puzzle: Puzzle,
-};
 
 interface ExtensionSlotProps {
   /** The slot's name, e.g. search.empty. */

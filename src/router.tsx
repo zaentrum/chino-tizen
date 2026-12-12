@@ -18,6 +18,8 @@
 //   /zap             full-screen channel-surf
 //   /player/:id      full-screen player
 //   /trailer/:itemId/:extraId  a title's trailer, in the player's extra mode
+//   /more            the pages of the server's addons, behind the rail's item
+//   /addon/:addon/:key  an addon's page; ?<values> for a page for one thing
 import { useEffect, useState } from 'react';
 
 /** A matched route: a stable `name` (used by the App.tsx screen switch) plus
@@ -36,7 +38,9 @@ export interface RouteMatch {
     | 'notices'
     | 'zap'
     | 'player'
-    | 'trailer';
+    | 'trailer'
+    | 'more'
+    | 'addon';
   params: Record<string, string>;
 }
 
@@ -55,6 +59,8 @@ const ROUTES: { name: RouteMatch['name']; re: RegExp; keys: string[] }[] = [
   { name: 'deleteAccount', re: /^\/settings\/delete-account\/?$/, keys: [] },
   { name: 'notices', re: /^\/notices\/?$/, keys: [] },
   { name: 'zap', re: /^\/zap\/?$/, keys: [] },
+  { name: 'more', re: /^\/more\/?$/, keys: [] },
+  { name: 'addon', re: /^\/addon\/([^/]+)\/([^/]+)\/?$/, keys: ['addon', 'key'] },
 ];
 
 /**

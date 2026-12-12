@@ -502,9 +502,11 @@ export function FocusProvider({ children }: { children: ReactNode }): JSX.Elemen
   const driverRef = useRef<FocusDriver | null>(null);
   if (!driverRef.current) driverRef.current = createDriver();
   const driver = driverRef.current;
+  // The helpers work from a screen's first layout effect on: those of the
+  // children run before this provider's own, so the engine is known from its
+  // render on - the app started on a screen that puts the focus at once.
+  activeEngine = driver.engine;
 
-  // A layout effect: the helpers work from the first effect of a screen on,
-  // which runs before this one's would.
   useLayoutEffect(() => {
     activeEngine = driver.engine;
     const onKey = (e: KeyboardEvent) => driver.handleKey(e);

@@ -310,12 +310,16 @@ export function PageShown({
   shown,
   retry,
   onGone,
+  focusFirst = true,
   ...rest
 }: {
   c: Pick<Contribution, 'addonTitle' | 'template'>;
   shown: Shown;
   retry: () => void;
   onGone?: () => void;
+  /** Whether the content puts the focus where its template's starts, as it is
+   *  drawn (the default); a screen that places the focus itself says no. */
+  focusFirst?: boolean;
   now: number;
   onOpen?: OnOpen;
   onAction?: OnAction;
@@ -340,6 +344,6 @@ export function PageShown({
     case 'failed':
       return <AddonFailed reason={shown.reason} onRetry={retry} />;
     case 'content':
-      return <AddonContent content={shown.content} addonTitle={c.addonTitle} keyPrefix="page" focusFirst {...rest} />;
+      return <AddonContent content={shown.content} addonTitle={c.addonTitle} keyPrefix="page" focusFirst={focusFirst} {...rest} />;
   }
 }

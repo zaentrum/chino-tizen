@@ -32,6 +32,8 @@ import DeleteAccountScreen from './screens/DeleteAccountScreen';
 import NoticesScreen from './screens/NoticesScreen';
 import ZapScreen from './screens/ZapScreen';
 import PlayerScreen from './screens/PlayerScreen';
+import MoreScreen from './screens/MoreScreen';
+import AddonPageScreen from './screens/AddonPageScreen';
 
 /** Picks the screen for the current route. Detail and the player take their
  *  ids as props; the other id/param screens read useRoute() themselves. */
@@ -67,6 +69,11 @@ function MainApp(): JSX.Element {
       return <NoticesScreen />;
     case 'zap':
       return <ZapScreen />;
+    case 'more':
+      return <MoreScreen />;
+    case 'addon':
+      // Keyed by the page and what opened it: another page is a fresh one.
+      return <AddonPageScreen key={path} />;
     case 'player':
       // Keyed by the item: the next episode (auto-play, "Next episode") is a
       // fresh player, not the last one's refs — its resume position, watched
