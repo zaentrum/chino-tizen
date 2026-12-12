@@ -18,6 +18,7 @@
 import type { ReactNode } from 'react';
 import { Check, Circle, CircleX, Info, TriangleAlert } from 'lucide-react';
 import { useFocusable } from '@/tv/focus';
+import { OWN_PLACES, cardFace, cardPlaces, type CardPlaces } from '@/lib/addonCards';
 import { CARD_LINE, CARD_TITLE, ROW_TITLE } from '@/components/cardFaces';
 import {
   agoText,
@@ -131,9 +132,13 @@ export function cardSaid(card: Card): string {
  * the title on one line and the line under it, with the badge on a line of
  * its own. It takes the focus as every card of a line does; OK opens what it
  * leads to, where it leads anywhere. A card that leads nowhere takes the
- * focus and does nothing on OK. The cards of one line are as tall as its
- * tallest, with a line or a badge or without (CardLine's row stretches them).
- * Scrolled into view, it comes with the room its ring takes around it.
+ * focus and does nothing on OK. Scrolled into view, it comes with the room
+ * its ring takes around it.
+ *
+ * The cards of one content are one size (19.C20): a card keeps its line's
+ * place when it has no line, and a badge's place where another card of the
+ * content has a badge (`places`). Without badges a card is as high as the
+ * library's. The places are fixed heights: older engines lay out no `gap`.
  */
 export function AddonCard({
   card,
@@ -141,14 +146,17 @@ export function AddonCard({
   autoFocus,
   focusKey,
   picture,
+  places = OWN_PLACES,
 }: {
   card: Card;
   onOpen?: OnOpen;
   autoFocus?: boolean;
   focusKey?: string;
   picture: (path: string) => ReactNode;
+  places?: CardPlaces;
 }) {
   const open = card.open;
+  const face = cardFace(card, places);
   const { ref, focused } = useFocusable({
     onEnter: open && onOpen ? () => onOpen(open) : undefined,
     autoFocus,
@@ -167,12 +175,14 @@ export function AddonCard({
       <div className="p-3">
         {/* In the faces of the library's cards (19.6), their classes. */}
         <h3 className={CARD_TITLE}>{card.title}</h3>
-        {card.line ? <div className={`mt-1 truncate ${CARD_LINE}`}>{card.line}</div> : null}
-        {card.badge ? (
-          <div className="mt-2">
-            <AddonBadge badge={card.badge} />
+        <div className={`mt-1 h-5 truncate ${CARD_LINE}`} data-card-line="">
+          {face.line}
+        </div>
+        {face.badge === 'none' ? null : (
+          <div className="mt-2 h-[35px]" data-card-badge={face.badge}>
+            {card.badge ? <AddonBadge badge={card.badge} /> : null}
           </div>
-        ) : null}
+        )}
       </div>
     </div>
   );
@@ -186,12 +196,15 @@ export function CardLine({
   focusFirst,
   keyPrefix,
   picture,
+  places,
 }: {
   items: Card[];
   onOpen?: OnOpen;
   focusFirst?: boolean;
   keyPrefix: string;
   picture: (path: string) => ReactNode;
+  /** What every card of the content keeps a place for (19.C20). */
+  places: CardPlaces;
 }) {
   // The room around the cards is the focused one's, which grows and has its
   // ring around it: more above and below, where a card is longer. At the sides
@@ -206,6 +219,7 @@ export function CardLine({
           autoFocus={focusFirst && i === 0}
           focusKey={`${keyPrefix}:${i}`}
           picture={picture}
+          places={places}
         />
       ))}
     </div>
@@ -221,7 +235,7 @@ export function CardsTemplate(props: {
   keyPrefix: string;
   picture: (path: string) => ReactNode;
 }) {
-  return <CardLine {...props} />;
+  return <CardLine {...props} places={cardPlaces([props.items])} />;
 }
 
 /** `facts`: a label and its value under it, fact beside fact, on to the next
@@ -247,19 +261,22 @@ export function TitledRow({
   focusFirst,
   keyPrefix,
   picture,
+  places,
 }: {
   row: CardRow;
   onOpen?: OnOpen;
   focusFirst?: boolean;
   keyPrefix: string;
   picture: (path: string) => ReactNode;
+  /** The places of the whole page's cards, all its rows together (19.C20). */
+  places: CardPlaces;
 }) {
   return (
     // Chino's own row (MediaRow): its title's face, and the same room from the
     // title to the cards and from the cards to the next row's title.
     <section className="mb-[1.75rem]">
       {row.title ? <h3 className={`mb-3 ${ROW_TITLE}`}>{row.title}</h3> : null}
-      <CardLine items={row.items} onOpen={onOpen} focusFirst={focusFirst} keyPrefix={keyPrefix} picture={picture} />
+      <CardLine items={row.items} onOpen={onOpen} focusFirst={focusFirst} keyPrefix={keyPrefix} picture={picture} places={places} />
     </section>
   );
 }
@@ -277,6 +294,8 @@ export function RowsTemplate({
   focusFirst?: boolean;
   picture: (path: string) => ReactNode;
 }) {
+  // A page counts as one content: all its rows together.
+  const places = cardPlaces(rows.map((row) => row.items));
   return (
     <div>
       {rows.map((row, i) => (
@@ -287,6 +306,7 @@ export function RowsTemplate({
           focusFirst={focusFirst && i === 0}
           keyPrefix={`row/${i}`}
           picture={picture}
+          places={places}
         />
       ))}
     </div>
@@ -491,6 +511,8 @@ export function DetailTemplate({
   picture: (path: string) => ReactNode;
 }) {
   const facts = factsLine(detail.facts, now);
+  // The sections of a page for one thing count as one content (19.C20).
+  const sectionPlaces = cardPlaces(detail.sections.map((row) => row.items));
   return (
     <div>
       <div className="mb-2 font-mono text-base text-muted">{addonTitle}</div>
@@ -538,6 +560,7 @@ export function DetailTemplate({
               focusFirst={focusFirst && detail.actions.length === 0 && i === 0}
               keyPrefix={`section/${i}`}
               picture={picture}
+              places={sectionPlaces}
             />
           ))}
         </div>

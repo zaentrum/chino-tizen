@@ -46,6 +46,14 @@ test("a group stands after the library's results: DOWN moves from them into it a
     ),
   );
   expect(card).toEqual(poster);
+  // Without a badge among them, the group's cards are as high as the
+  // library's (19.C20).
+  const heights = await Promise.all(
+    [page.locator('[data-focus-lines] .w-44:not([data-card])').first(), group(page).locator('[data-card]').nth(1)].map((l) =>
+      l.evaluate((el) => (el as HTMLElement).offsetHeight),
+    ),
+  );
+  expect(heights[1]).toBe(heights[0]);
   await press(page, 'right');
   await expectFocused(page, 'Sintel, 2010');
   await press(page, 'down');
