@@ -317,6 +317,8 @@ test('a section that takes its time to show again still gives the focus back, ho
   await press(page, 'down', 'down', 'ok');
   await expect(page).toHaveURL(/\/detail\/film-5$/);
   await expectFocused(page, 'Play');
+  // Longer on the other title than a section may take.
+  await page.clock.runFor(5000);
   await back(page);
   await expect.poll(() => loads).toBe(2);
   await page.clock.runFor(5000);
