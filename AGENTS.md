@@ -33,6 +33,18 @@ The workflow's `package-wgt` job runs it through `tools/ci-package-wgt.sh`,
 which installs the CLI and writes the profile, on a push to `main` and only
 with an author certificate and its password held as repository secrets.
 
+The app's two typefaces are in its bundle (`src/fonts/`, declared in
+`src/index.css`), and the app asks no other host for anything: Inter for
+text, JetBrains Mono for headings, the faces and versions Android TV bundles.
+Inter 4.001 is Android TV's variable file, cut into static faces at the four
+weights it draws (400, 500, 600 and 700, optical size 14) with fontTools'
+instancer; JetBrains Mono 2.305 is Android TV's four static faces (400, 500,
+700 and 800) as they are. All eight are WOFF2, which TVs read since Chromium
+36. Their licences, the SIL Open Font License, are in `public/licenses/` and
+go into the package with the build. A weight the app uses that no face has
+is drawn in the nearest heavier one: a semibold heading in JetBrains Mono's
+700, as on Android TV.
+
 ## Test
 
 ```sh
