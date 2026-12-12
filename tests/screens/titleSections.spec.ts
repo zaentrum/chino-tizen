@@ -3,7 +3,7 @@
 // own screen, against what portal-api answered with the sample addon
 // installed.
 import { expect, test, type Page } from '@playwright/test';
-import { addonServer, answerOf, cardsOf, held, listOf, LIST_PATH } from '../fixtures/addons';
+import { addonServer, answerOf, cardsOf, held, listOf, LIST_PATH, recorded } from '../fixtures/addons';
 import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
 import { films, title } from '../fixtures/library';
 import { back, expectFocused, focused, inView, press, stopClock } from '../fixtures/remote';
@@ -125,6 +125,37 @@ test('facts after the last row come into view with the focus on the row', async 
   expect(await inView(section(page).nth(1)), 'the facts under it are in view').toBe(true);
   expect(await inView(page.locator('[data-focused="true"]'))).toBe(true);
 });
+
+/** The list with `keys` and, last, a second row of cards like `more`. */
+function withAgain(...keys: string[]): Answers {
+  const list = listOf(...keys, 'more').body as { contributions: object[] };
+  list.contributions.push({ ...list.contributions.pop(), key: 'again', title: 'again' });
+  return {
+    [LIST_PATH]: { status: 200, body: list },
+    [MORE.replace(/more$/, 'again')]: { status: 200, body: { ...(recorded('more-sintel').body as object), key: 'again' } },
+  };
+}
+
+for (const [what, keys] of [
+  ['its heading', ['more']],
+  ['its heading and the facts before it', ['about', 'more']],
+] as const) {
+  test(`UP into a row from the one under it brings ${what} into view`, async ({ context, page, baseURL }) => {
+    await serve(context, page, baseURL!, sintel(withAgain(...keys)));
+    await page.goto('/detail/demo-sintel');
+    await expect(section(page)).toHaveCount(keys.length + 1);
+    await press(page, 'down', 'left', 'down', 'down');
+    await expect(section(page).last().locator('[data-focused="true"]')).toBeVisible();
+    expect(await inView(section(page).first()), 'it starts out of view').toBe(false);
+    await press(page, 'up');
+    await expectFocused(page, 'Big Buck Bunny, 2008');
+    await expect(section(page).nth(keys.length - 1).locator('[data-focused="true"]')).toBeVisible();
+    for (let i = 0; i < keys.length; i++) expect(await inView(section(page).nth(i)), keys[i]).toBe(true);
+    await press(page, 'up');
+    await expectFocused(page, /^Film 1/);
+    expect(await inView(page.getByRole('heading', { name: 'More like this' })), "and so the library's own line").toBe(true);
+  });
+}
 
 test('facts alone come into view with DOWN, though nothing under the actions takes the focus', async ({ context, page, baseURL }) => {
   const long = { ...SINTEL, description: Array.from({ length: 14 }, (_, i) => `Line ${i + 1}.`).join('\n') };

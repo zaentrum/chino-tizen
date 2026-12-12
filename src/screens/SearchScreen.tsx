@@ -123,7 +123,11 @@ export default function SearchScreen(): JSX.Element {
   const resultsRef = useRef<HTMLDivElement | null>(null);
   const putOnField = useRef<number | null>(null);
   useEffect(() => {
-    if (editing) return;
+    if (editing) {
+      // The person types on: no card of the words before has the focus back.
+      keepHere({ focus: undefined });
+      return;
+    }
     const toCard = giveBack(leftHere().focus?.startsWith('group/') ? !groupsOver : searchedFor === null);
     if (toCard !== 'none') return;
     const nothing = focusedElement() === null;

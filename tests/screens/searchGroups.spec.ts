@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, cardsOf, held, listOf, LIST_PATH } from '../fixtures/addons';
 import { ACCOUNT, serve, type Answer, type Answers, type Seen, type TestAccount } from '../fixtures/fakeServer';
 import { films, found, people, title } from '../fixtures/library';
-import { back, expectFocused, focused, inView, press, stopClock, type } from '../fixtures/remote';
+import { back, expectFocused, focused, inView, press, still, stopClock, type } from '../fixtures/remote';
 
 const SEARCH = '/api/v1/search';
 const FIND = '/api/portal/contributions/chino/sample/find';
@@ -151,6 +151,58 @@ test('typing asks for the last words alone, a quarter of a second after the last
   expect(wordsOf(seen)).toHaveLength(2);
 });
 
+test("a screen reader hears the next words' group only once the library is done with those words", async ({ context, page, baseURL }) => {
+  const slow = held<Answer>();
+  await serve(
+    context,
+    page,
+    baseURL!,
+    addonServer({
+      [SEARCH]: (route) => (/[?&]q=el(&|$)/.test(route.request().url()) ? found(films(2)) : slow.promise),
+      [FIND]: answerOf('find-el'),
+    }),
+  );
+  await page.goto('/search?q=el');
+  await expect(said(page)).toHaveText('Sample addon · open titles, 3 results');
+  await press(page, 'up');
+  await expectFocused(page, 'el');
+  await press(page, 'ok');
+  await expectFocused(page, '1');
+  await press(page, 'ok');
+  await expect(page.getByText('Searching for “el1”…')).toBeVisible();
+  await expect(group(page)).toBeVisible();
+  await expect(said(page)).toHaveText('');
+  slow.resolve(found(films(1)));
+  await expect(page.getByText('1 result for “el1”')).toBeVisible();
+  await expect(said(page)).toHaveText('Sample addon · open titles, 3 results');
+});
+
+test('a message shares the room with a group, and stands in the middle again once the next words have none', async ({ context, page, baseURL }) => {
+  await serve(
+    context,
+    page,
+    baseURL!,
+    addonServer({ [SEARCH]: found(), [FIND]: (route) => answerOf(/words=el$/.test(route.request().url()) ? 'find-el' : 'find-none') }),
+  );
+  await page.goto('/search');
+  await press(page, 'ok');
+  await expectFocused(page, '1');
+  await type(page, 'el');
+  const under = async (words: string) => {
+    const [message, field] = await Promise.all([
+      page.getByText(`No results for “${words}”`).boundingBox(),
+      page.locator('[data-focus-lines] button').first().boundingBox(),
+    ]);
+    return message!.y - field!.y - field!.height;
+  };
+  await expect(group(page)).toBeVisible();
+  const beside = await under('el');
+  await type(page, 'x');
+  await expect(page.getByText('No results for “elx”')).toBeVisible();
+  await expect(group(page)).toHaveCount(0);
+  await expect.poll(() => under('elx')).toBeGreaterThan(beside + 100);
+});
+
 test("a group answered before the library shows under its search, and keeps the focus as the library's results come above it", async ({ context, page, baseURL }) => {
   const library = held<Answer>();
   await serve(context, page, baseURL!, addonServer({ [SEARCH]: () => library.promise, [FIND]: answerOf('find-el') }));
@@ -259,6 +311,93 @@ for (const [what, moves, lands] of [
     await expectFocused(page, lands);
   });
 }
+
+test('BACK to a card whose group shows once the person moved the focus: it stays where they moved it', async ({ context, page, baseURL }) => {
+  const groups: Answer[] = [cardsOf('find-el', 1, () => ({ item: 'film-5' }))];
+  const slow = held<Answer>();
+  await serve(
+    context,
+    page,
+    baseURL!,
+    addonServer({
+      [SEARCH]: found(films(3)),
+      [FIND]: () => groups.shift() ?? slow.promise,
+      ...title({ id: 'film-5', type: 'movie', title: 'Film 5' }),
+    }),
+  );
+  await page.goto('/search?q=el');
+  await expectFocused(page, /^Film 1/);
+  await expect(group(page)).toBeVisible();
+  await press(page, 'down', 'ok');
+  await expect(page).toHaveURL(/\/detail\/film-5$/);
+  await back(page);
+  await expect(page.getByRole('heading', { name: '3 results for “el”' })).toBeVisible();
+  expect(await focused(page)).toBe('');
+  await press(page, 'down');
+  const moved = await focused(page);
+  expect(moved).not.toBe('');
+  slow.resolve(cardsOf('find-el', 1, () => ({ item: 'film-5' })));
+  await expect(group(page)).toBeVisible();
+  await still(page);
+  expect(await focused(page)).toBe(moved);
+});
+
+test('the focus is given back once: left by the rail after that, search comes back to its first result', async ({ context, page, baseURL }) => {
+  await serve(
+    context,
+    page,
+    baseURL!,
+    addonServer({ [SEARCH]: found(films(3)), [FIND]: answerOf('find-el'), ...title({ id: 'film-3', type: 'movie', title: 'Film 3' }) }),
+  );
+  await page.goto('/search?q=el');
+  await expectFocused(page, /^Film 1/);
+  await press(page, 'right', 'right', 'ok');
+  await expect(page).toHaveURL(/\/detail\/film-3$/);
+  await back(page);
+  await expectFocused(page, /^Film 3/);
+  await press(page, 'left', 'left', 'left');
+  await expect.poll(() => page.evaluate(() => document.querySelector('nav [data-focused="true"]') !== null), 'on the rail').toBe(true);
+  await press(page, 'ok');
+  await expect(page).not.toHaveURL(/\/search/);
+  await back(page);
+  await expect(page).toHaveURL(/\/search\?q=el$/);
+  await expectFocused(page, /^Film 1/);
+});
+
+test('BACK to a card whose group takes its time, and the person types on: the card has the focus no more', async ({ context, page, baseURL }) => {
+  await stopClock(page);
+  const groups: Answer[] = [cardsOf('find-el', 1, () => ({ item: 'film-5' }))];
+  const slow = held<Answer>();
+  await serve(
+    context,
+    page,
+    baseURL!,
+    addonServer({
+      [SEARCH]: found(films(9)),
+      [FIND]: () => groups.shift() ?? slow.promise,
+      ...title({ id: 'film-5', type: 'movie', title: 'Film 5' }),
+    }),
+  );
+  await page.goto('/search?q=el');
+  await page.clock.runFor(300);
+  await expectFocused(page, /^Film 1/);
+  await expect(group(page)).toBeVisible();
+  await press(page, 'down', 'down', 'ok');
+  await expect(page).toHaveURL(/\/detail\/film-5$/);
+  await back(page);
+  await page.clock.runFor(300);
+  await expect(page.getByRole('heading', { name: '9 results for “el”' })).toBeVisible();
+  await press(page, 'down', 'down', 'ok');
+  await expectFocused(page, '1');
+  await press(page, 'ok');
+  await page.clock.runFor(300);
+  await expect(page.getByRole('heading', { name: '9 results for “el1”' })).toBeVisible();
+  await back(page);
+  await expectFocused(page, /^Film 1/, 'at once, though the group may still come');
+  slow.resolve(cardsOf('find-el', 1));
+  await expect(group(page)).toBeVisible();
+  await expectFocused(page, /^Film 1/);
+});
 
 test('another account chosen meanwhile comes back to a search of its own', async ({ context, page, baseURL }) => {
   await serve(
