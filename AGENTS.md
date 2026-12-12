@@ -66,9 +66,10 @@ a raw key event with its code, a held key as repeated keydowns);
 what the engines of older TVs don't know. The workflow's `screens` job
 type-checks them (`npm run typecheck:tests`) and runs them on Linux, where the
 goldens are made: one may differ from what is drawn by 20 pixels, fewer than
-the shortest label takes, and a missing one fails, with what was drawn kept in
-the run's artifact (`test-results/`, `...-actual.png`) to be looked at and
-committed. The goldens committed are those CI's Linux made; a run on another
+the shortest label takes, and a missing one fails. What was drawn is in the
+run's artifact, to be looked at and committed: one that differs in
+`test-results/` (`...-actual.png`), a missing one under its own name in
+`tests/screens/__screenshots__/`. The goldens committed are those CI's Linux made; a run on another
 system makes and compares only its own, which are not committed.
 Node runs the TypeScript itself, which takes Node 22.18 or later. The tests
 cover the modules in `src/lib/` and need no TV and no server: those that ask

@@ -71,6 +71,19 @@ export async function expectFocused(page: Page, name: string | RegExp, message?:
   else await at.toMatch(name);
 }
 
+/** Waits until what grows or fades is done, however slow the machine: a card
+ *  that takes the focus grows for a moment, and is measured after that. What
+ *  never ends, like a grey block's pulse, isn't waited for. */
+export async function still(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    await frame();
+    await frame();
+    const ending = document.getAnimations().filter((a) => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+    await Promise.all(ending.map((a) => a.finished.catch(() => undefined)));
+  });
+}
+
 /** Whether `of` is on the screen from top to bottom: in what scrolls it, so
  *  not behind the bar above that. */
 export function inView(of: Locator): Promise<boolean> {

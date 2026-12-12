@@ -160,7 +160,7 @@ export function AddonCard({
       data-card=""
       role={open ? 'link' : 'group'}
       aria-label={cardSaid(card)}
-      className={`mr-4 w-44 shrink-0 cursor-default select-none scroll-m-3 bg-surface transition-transform last:mr-0 ${focused ? 'scale-105' : ''}`}
+      className={`mr-4 w-44 shrink-0 cursor-default select-none scroll-mx-3 scroll-my-4 bg-surface transition-transform last:mr-0 ${focused ? 'scale-105' : ''}`}
     >
       {picture(card.picture)}
       <div className="p-3">
@@ -191,10 +191,11 @@ export function CardLine({
   keyPrefix: string;
   picture: (path: string) => ReactNode;
 }) {
-  // The room at the sides is a focused card's, which grows and has its ring
-  // around it, and it is taken back: the cards start where their heading does.
+  // The room around the cards is the focused one's, which grows and has its
+  // ring around it: more above and below, where a card is longer. At the sides
+  // it is taken back: the cards start where their heading does.
   return (
-    <div className="-mx-3 flex overflow-x-hidden p-3">
+    <div className="-mx-3 flex overflow-x-hidden px-3 py-4">
       {items.map((card, i) => (
         <AddonCard
           key={`${i}:${card.title}`}

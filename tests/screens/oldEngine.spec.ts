@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, held } from '../fixtures/addons';
 import { serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { asOldEngine, oldEngine } from '../fixtures/oldEngine';
+import { still } from '../fixtures/remote';
 
 const NOW = Date.parse('2026-12-12T18:11:08Z');
 const of = (key: string, query = '') => `/api/portal/contributions/chino/sample/${key}${query}`;
@@ -17,11 +18,13 @@ interface Drawn {
   answers: Answers;
   /** What is there once it is drawn. */
   there: string;
+  /** Nothing on it takes the focus. */
+  noFocus?: true;
 }
 
 const PLACES: Drawn[] = [
   { what: 'cards', key: 'find', place: 'group', values: { words: 'el' }, answers: { [of('find')]: answerOf('find-el') }, there: '[data-picture="shown"] >> nth=2' },
-  { what: 'facts', key: 'about', place: 'section', values: { title: 'demo-sintel' }, answers: { [of('about')]: answerOf('about-sintel-kept') }, there: '[data-fact]' },
+  { what: 'facts', key: 'about', place: 'section', values: { title: 'demo-sintel' }, answers: { [of('about')]: answerOf('about-sintel-kept') }, there: '[data-fact]', noFocus: true },
   { what: 'rows', key: 'discover', place: 'page', answers: { [of('discover')]: answerOf('discover') }, there: '[data-picture="shown"] >> nth=7' },
   { what: 'a list', key: 'kept', place: 'page', answers: { [of('kept')]: answerOf('kept') }, there: '[data-picture="shown"] >> nth=2' },
   {
@@ -40,6 +43,7 @@ const PLACES: Drawn[] = [
     values: key === 'title' ? { id: '3', kind: 'movie' } : undefined,
     answers: { [of(key)]: () => held<Answer>().promise },
     there: '[data-state="blocks"]',
+    noFocus: true as const,
   })),
 ];
 
@@ -73,8 +77,10 @@ async function draw(page: Page, drawn: Drawn): Promise<{ boxes: string[]; ring: 
   const q = new URLSearchParams({ addon: 'sample', key: drawn.key, place: drawn.place, values: JSON.stringify(drawn.values ?? {}), now: String(NOW) });
   await page.goto(`/harness/?${q.toString()}`);
   await expect(page.locator(drawn.there).first()).toBeVisible();
-  // The focused card has grown.
-  await page.waitForTimeout(300);
+  await expect(page.locator('[data-picture="stand-in"]')).toHaveCount(0);
+  // The focus is taken in an effect after that, and the focused card grows.
+  if (!drawn.noFocus) await expect(page.locator('[data-focused="true"]')).toBeVisible();
+  await still(page);
   return { boxes: await boxes(page), ring: await ring(page) };
 }
 
@@ -87,8 +93,7 @@ for (const drawn of PLACES) {
     expect(sheets()).toBeGreaterThan(0);
     expect(now.boxes.length).toBeGreaterThan(3);
     expect(old.boxes).toEqual(now.boxes);
-    expect(old.ring).toBe(now.ring);
-    if (now.ring !== null) expect(old.ring).toBe('solid 3px');
+    expect([now.ring, old.ring]).toEqual(drawn.noFocus ? [null, null] : ['solid 3px', 'solid 3px']);
   });
 }
 

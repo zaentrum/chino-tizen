@@ -85,7 +85,7 @@ export const addonPicture = (path: string): ReactNode => <AddonPicture picture={
 export function AddonBlocks({ template }: { template: Template }) {
   const block = 'bg-surface-2';
   const cards = (n: number) => (
-    <div className="flex py-3">
+    <div className="flex py-4">
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className={`mr-4 h-[16.5rem] w-44 shrink-0 last:mr-0 ${block}`} />
       ))}

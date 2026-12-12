@@ -6,8 +6,9 @@ import { defineConfig, devices } from '@playwright/test';
 // elsewhere): a run on another system writes its own and compares nothing it
 // didn't make. One may differ from what is drawn by GOLDEN_PIXELS, less than
 // the shortest text on a screen takes: a label that goes missing fails. On CI
-// a golden that isn't there fails too; what was drawn instead is in the run's
-// artifact, to be looked at and committed.
+// a golden that isn't there fails too ('default' writes it and fails the test;
+// 'none' would fail it without drawing anything): what was drawn is in the
+// run's artifact, to be looked at and committed.
 const PORT = 4173;
 const GOLDEN_PIXELS = 20;
 
@@ -20,7 +21,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'test-results/report' }]] : 'list',
   timeout: 30_000,
-  updateSnapshots: process.env.CI ? 'none' : 'missing',
+  updateSnapshots: process.env.CI ? 'default' : 'missing',
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{platform}{ext}',
   expect: {
     toHaveScreenshot: { maxDiffPixels: GOLDEN_PIXELS, animations: 'disabled', caret: 'hide' },

@@ -7,7 +7,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { addonServer, answerOf, cardsOf, held, LIST_PATH, recorded } from '../fixtures/addons';
 import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
-import { expectFocused, focused, press, type RemoteKey } from '../fixtures/remote';
+import { expectFocused, focused, press, still, type RemoteKey } from '../fixtures/remote';
 
 /** Two days after the sample's titles were kept. */
 const NOW = Date.parse('2026-12-12T18:11:08Z');
@@ -86,20 +86,22 @@ test("a focused card's ring is whole: at both ends of a long line, and in the mi
   const cut = () =>
     page.locator('[data-focused="true"]').evaluate((el) => {
       const style = getComputedStyle(el);
-      const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
       const card = el.getBoundingClientRect();
+      // The ring grows with the card it is around.
+      const grown = card.width / (el as HTMLElement).offsetWidth;
+      const ring = (parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)) * grown;
       const line = el.parentElement!.getBoundingClientRect();
       return [line.left - (card.left - ring), card.right + ring - line.right, line.top - (card.top - ring), card.bottom + ring - line.bottom]
-        .map((by) => Math.round(by))
+        .map((by) => Math.round(by * 10) / 10)
         .filter((by) => by > 0);
     });
   for (const key of [...Array<RemoteKey>(11).fill('right'), ...Array<RemoteKey>(11).fill('left')]) {
-    await page.waitForTimeout(200);
+    await still(page);
     expect(await cut(), await focused(page)).toEqual([]);
     await press(page, key);
   }
   await expectFocused(page, startingWith('Open title 1,'));
-  await page.waitForTimeout(200);
+  await still(page);
   expect(await cut(), 'back at the first').toEqual([]);
   // A card that hasn't grown starts where the heading does.
   await press(page, 'right');
