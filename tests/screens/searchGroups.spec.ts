@@ -185,6 +185,10 @@ test("a screen reader hears the next words' group only once the library is done 
   await expect(said(page)).toHaveText('Sample addon · open titles, 3 results');
 });
 
+/** How far under the field a message stands at most where it is not in the
+ *  middle of the room: mt-8 and a little. */
+const MESSAGE_AT_TOP = 60;
+
 test('a message shares the room with a group, and stands in the middle again once the next words have none', async ({ context, page, baseURL }) => {
   await serve(
     context,
@@ -201,14 +205,18 @@ test('a message shares the room with a group, and stands in the middle again onc
       page.getByText(`No results for “${words}”`).boundingBox(),
       page.locator('[data-focus-lines] button').first().boundingBox(),
     ]);
-    return message!.y - field!.y - field!.height;
+    // Not drawn at this moment (the library searching again): no answer yet.
+    return message && field ? message.y - field.y - field.height : NaN;
   };
+  await expect(page.getByText('No results for “el”')).toBeVisible();
   await expect(group(page)).toBeVisible();
-  const beside = await under('el');
+  // Beside a group the message stands at the top, under the field: the
+  // screen moves it there as it hears the group shows, a moment later.
+  await expect.poll(() => under('el')).toBeLessThan(MESSAGE_AT_TOP);
   await type(page, 'x');
   await expect(page.getByText('No results for “elx”')).toBeVisible();
   await expect(group(page)).toHaveCount(0);
-  await expect.poll(() => under('elx')).toBeGreaterThan(beside + 100);
+  await expect.poll(() => under('elx')).toBeGreaterThan(MESSAGE_AT_TOP + 100);
 });
 
 test("a group answered before the library shows under its search, and keeps the focus as the library's results come above it", async ({ context, page, baseURL }) => {
