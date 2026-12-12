@@ -13,6 +13,10 @@ const BUTTONS = '/api/v1/extensions?slot=search.empty';
 const ASK_FOR_IT = { body: [{ key: 'ask', label: 'ask for it', kind: 'link', url: '/ask?q={q}', enabled: true }] };
 const OTHER: TestAccount = { sub: 'other', name: 'Other', accessToken: 'token-other' };
 
+/** A golden of search is of what search draws: without the rail and the bar
+ *  above, which every screen has. */
+const CONTENT = { x: 110, y: 88, width: 1810, height: 992 };
+
 const group = (page: Page) => page.locator('[data-place="group"]');
 const groupHeading = (page: Page) => page.getByRole('heading', { name: 'Sample addon · open titles' });
 const said = (page: Page) => page.locator('[data-said="groups"]');
@@ -47,7 +51,7 @@ test("a group stands after the library's results: DOWN moves from them into it a
   await press(page, 'down');
   await expectFocused(page, 'Sintel, 2010', 'the last line keeps DOWN');
   await expect(page.locator('[data-picture="shown"]')).toHaveCount(3);
-  await expect(page).toHaveScreenshot('search-group-focused.png');
+  await expect(page).toHaveScreenshot('search-group-focused.png', { clip: CONTENT });
   await press(page, 'up');
   await expectFocused(page, /^Film 8/);
 });
@@ -79,7 +83,7 @@ test('where the library finds nothing, the group stands under its message and be
   await press(page, 'down');
   await expectFocused(page, 'Elephants Dream, 2006', 'the first card');
   await expect(page.locator('[data-picture="shown"]')).toHaveCount(3);
-  await expect(page).toHaveScreenshot('search-group-no-results.png');
+  await expect(page).toHaveScreenshot('search-group-no-results.png', { clip: CONTENT });
   await press(page, 'down');
   await expectFocused(page, 'ask for it');
   await press(page, 'up', 'up');
