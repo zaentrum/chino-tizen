@@ -58,7 +58,8 @@ components and wiring. `tests/fixtures/fakeServer.ts` answers chino-api and
 portal-api from what each test sets, refuses every request elsewhere, and
 starts the app with a server and one account signed in;
 `tests/fixtures/addons.ts` answers what portal-api answered with the sample
-addon installed (`tests/fixtures/recorded/`, recorded for chino-web);
+addon installed (`tests/fixtures/recorded/`, recorded for chino-web), and
+`tests/fixtures/library.ts` a library of made-up titles and people;
 `tests/fixtures/remote.ts` sends the remote's keys as real key events (BACK as
 a raw key event with its code, a held key as repeated keydowns);
 `tests/fixtures/oldEngine.ts` hands the page the app's stylesheets without
@@ -121,8 +122,10 @@ under the screen tests, whose fake server answers it.
 - The screen tests run in a current Chromium, not in a TV's browser engine.
   What an older engine makes of a stylesheet is tested for the addons'
   templates alone, and what it makes of the app's JavaScript not at all.
-- What the server's addons add is drawn in the templates' harness only: no
-  screen of the app places it yet. A read of a contribution that its place
+- Of what the server's addons add, search has its groups and a title's screen
+  its sections; a page of an addon and a page for one thing are drawn in the
+  templates' harness only: no screen of the app places them yet, and a card
+  that leads to one opens nothing. A read of a contribution that its place
   stopped is ignored, not aborted, and an older TV engine that knows no
   cache mode may keep an addon's picture in its HTTP cache.
 - The `.wgt` and its signing: only on a push to `main` with the certificate

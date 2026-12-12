@@ -23,9 +23,17 @@
 // matches the reference VM (SearchViewModel.kt) so we don't hammer chino-api
 // on every keystroke.
 //
+// The groups of the server's addons for the same words stand after the
+// library's results, or under its message where it has none to show
+// (@/components/addons/SearchGroups; docs/chino, addons in the apps, 19.5.1).
 // A search that finds no titles and no people shows what addons put in the
-// search.empty slot (@/components/ExtensionSlot), with the query as {q}, as
-// chino-web does — and a search that failed shows none: nothing was looked up.
+// search.empty slot under them (@/components/ExtensionSlot), with the query
+// as {q}, as chino-web does — and a search that failed shows none: nothing
+// was looked up.
+//
+// BACK from what a card opened returns to the words and the results, with the
+// focus on the card (@/tv/returning): on an addon's card once its group shows
+// again, else on the first result, or the field.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
@@ -38,10 +46,12 @@ import FocusableCard from '@/components/FocusableCard';
 import Spinner from '@/components/Spinner';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
+import { SearchGroups } from '@/components/addons/SearchGroups';
 import { PersonAvatar } from '@/components/PersonAvatar';
-import { focusFirst, focusKey, focusMoves, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusFirst, focusKey, focusMoves, focusedElement, showFocused, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, back } from '@/router';
+import { RETURN_WITHIN_MS, giveBack, keepHere, leftHere, openFrom } from '@/tv/returning';
+import { back } from '@/router';
 
 // How many titles a search asks for: films and series together (from a server
 // older than the search, each type's list). Matches the SearchViewModel
@@ -59,13 +69,16 @@ type SearchState =
   | { kind: 'empty' }
   | { kind: 'searching' }
   | { kind: 'nomatches'; q: string }
-  | { kind: 'error'; message: string }
-  | { kind: 'results'; items: Item[]; people: Person[] };
+  | { kind: 'error'; q: string; message: string }
+  | { kind: 'results'; q: string; items: Item[]; people: Person[] };
 
 export default function SearchScreen(): JSX.Element {
-  // Seed the query from ?q= so a deep-link / a navigate('/search?q=…') lands on
-  // a pre-run search (the router strips the query, but it stays in the URL).
+  // Back from what a card opened, the words search was left with; else seed
+  // the query from ?q= so a deep-link / a navigate('/search?q=…') lands on a
+  // pre-run search (the router strips the query, but it stays in the URL).
   const [query, setQuery] = useState(() => {
+    const { words } = leftHere();
+    if (words !== undefined) return words;
     try {
       return new URLSearchParams(window.location.search).get('q') ?? '';
     } catch {
@@ -90,7 +103,19 @@ export default function SearchScreen(): JSX.Element {
     back();
   });
 
-  // The screen puts the focus where nothing has it - the keyboard closed, the
+  // How many groups of the server's addons show, and the words the library's
+  // search is done for, whatever it found.
+  const [groupsShown, setGroupsShown] = useState(0);
+  const searchedFor = state.kind === 'empty' || state.kind === 'searching' ? null : state.q;
+  // A group that doesn't show within its time doesn't come any more.
+  const [groupsOver, setGroupsOver] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setGroupsOver(true), RETURN_WITHIN_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // The focus goes back to the card that opened what BACK returned from.
+  // Else the screen puts it where nothing has it - the keyboard closed, the
   // screen opened, the results it was on went: on the first result, else on
   // the field, so that DOWN reaches what the screen offers (the no-match
   // state's addon buttons). Results that come while the field holds it take
@@ -99,14 +124,20 @@ export default function SearchScreen(): JSX.Element {
   const putOnField = useRef<number | null>(null);
   useEffect(() => {
     if (editing) return;
+    const toCard = giveBack(leftHere().focus?.startsWith('group/') ? !groupsOver : searchedFor === null);
+    if (toCard !== 'none') return;
     const nothing = focusedElement() === null;
-    if (!nothing && putOnField.current !== focusMoves()) return;
+    if (!nothing && putOnField.current !== focusMoves()) {
+      // On an addon's card while the library's results come above it, say.
+      showFocused();
+      return;
+    }
     if (resultsRef.current && focusFirst(resultsRef.current)) {
       putOnField.current = null;
     } else if (nothing && focusKey(SEARCH_FIELD_KEY)) {
       putOnField.current = focusMoves();
     }
-  }, [editing, state]);
+  }, [editing, state, searchedFor, groupsShown, groupsOver]);
 
   useEffect(() => {
     let alive = true;
@@ -131,6 +162,7 @@ export default function SearchScreen(): JSX.Element {
 
   const runSearch = useCallback((q: string) => {
     const trimmed = q.trim();
+    keepHere({ words: trimmed });
     if (trimmed === '') {
       setState({ kind: 'empty' });
       return;
@@ -149,12 +181,12 @@ export default function SearchScreen(): JSX.Element {
         if (items.length === 0 && people.length === 0) {
           setState({ kind: 'nomatches', q: trimmed });
         } else {
-          setState({ kind: 'results', items, people });
+          setState({ kind: 'results', q: trimmed, items, people });
         }
       })
       .catch((e: unknown) => {
         if (run !== runRef.current) return;
-        setState({ kind: 'error', message: e instanceof Error ? e.message : 'Search failed' });
+        setState({ kind: 'error', q: trimmed, message: e instanceof Error ? e.message : 'Search failed' });
       });
   }, []);
 
@@ -181,31 +213,45 @@ export default function SearchScreen(): JSX.Element {
       <SideRail active="search" />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <div className="flex-1 overflow-y-auto px-10 py-6">
-          {/* In-line live search field: activating opens the QWERTY overlay. */}
-          <SearchField value={query} onEnter={() => setEditing(true)} />
+        <div className="flex-1 overflow-y-auto">
+          <div className="px-10 py-6" data-focus-lines="">
+            {/* In-line live search field: activating opens the QWERTY overlay. */}
+            <SearchField value={query} onEnter={() => setEditing(true)} />
 
-          <div className="mt-8">
-            {state.kind === 'empty' ? (
-              <SearchMessage
-                headline="Search the library"
-                hint="Open the keyboard to look up a movie or show title."
-              />
-            ) : null}
-            {state.kind === 'searching' ? <Spinner label={`Searching for “${query}”…`} fullscreen={false} /> : null}
-            {state.kind === 'nomatches' ? (
-              <SearchMessage headline={`No results for “${query}”`}>
-                <ExtensionSlot slot="search.empty" vars={{ q: state.q }} />
-              </SearchMessage>
-            ) : null}
-            {state.kind === 'error' ? (
-              <SearchMessage headline="Search failed" hint={state.message} isError />
-            ) : null}
-            {state.kind === 'results' ? (
-              <div ref={resultsRef}>
-                <Results query={query} items={state.items} people={state.people} streamToken={streamToken} />
-              </div>
-            ) : null}
+            {/* The library's own answer first, then the addons' groups, then
+                the addons' buttons - the groups in one place whatever the
+                library's answer is, so one that shows stays as that comes. A
+                message alone stands in the middle of the room it has. */}
+            <div
+              className={`mt-8 flex flex-col ${
+                groupsShown === 0 && (state.kind === 'empty' || state.kind === 'nomatches' || state.kind === 'error')
+                  ? 'min-h-[40vh] items-center justify-center text-center'
+                  : ''
+              }`}
+            >
+              {state.kind === 'results' ? (
+                <div ref={resultsRef}>
+                  <Results query={query} items={state.items} people={state.people} streamToken={streamToken} />
+                </div>
+              ) : state.kind === 'searching' ? (
+                <Spinner label={`Searching for “${query}”…`} fullscreen={false} />
+              ) : state.kind === 'nomatches' ? (
+                <SearchMessage headline={`No results for “${query}”`} />
+              ) : state.kind === 'error' ? (
+                <SearchMessage headline="Search failed" hint={state.message} isError />
+              ) : (
+                <SearchMessage
+                  headline="Search the library"
+                  hint="Open the keyboard to look up a movie or show title."
+                />
+              )}
+              <SearchGroups query={query} searchedFor={searchedFor} onShown={setGroupsShown} />
+              {state.kind === 'nomatches' ? (
+                <div className={groupsShown === 0 ? 'mt-7' : 'mt-8 self-start'}>
+                  <ExtensionSlot slot="search.empty" vars={{ q: state.q }} />
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -278,7 +324,8 @@ function Results({ query, items, people, streamToken }: ResultsProps): JSX.Eleme
                 key={person.id}
                 person={person}
                 streamToken={streamToken}
-                onEnter={() => navigate(`/person/${person.id}`)}
+                focusKey={`person/${person.id}`}
+                onEnter={() => openFrom(`/person/${person.id}`)}
               />
             ))}
           </div>
@@ -299,7 +346,8 @@ function Results({ query, items, people, streamToken }: ResultsProps): JSX.Eleme
                 key={item.id}
                 item={item}
                 streamToken={streamToken}
-                onEnter={() => navigate(`/detail/${item.id}`)}
+                focusKey={`title/${item.id}`}
+                onEnter={() => openFrom(`/detail/${item.id}`)}
               />
             ))}
           </div>
@@ -319,12 +367,14 @@ function PersonChip({
   person,
   streamToken,
   onEnter,
+  focusKey,
 }: {
   person: Person;
   streamToken?: string;
   onEnter: () => void;
+  focusKey: string;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter });
+  const { ref, focused } = useFocusable({ onEnter, focusKey });
   const credits = person.credits ?? 0;
   // The portrait is served like a poster (stream-token group): only once the
   // token is there.
@@ -352,24 +402,12 @@ function creditLabel(credits: number): string {
   return credits === 1 ? '1 title' : `${credits} titles`;
 }
 
-/** Centred headline + optional hint for empty / no-match / error states, and
- *  what goes under them (the no-match state's addon slot). */
-function SearchMessage({
-  headline,
-  hint,
-  isError,
-  children,
-}: {
-  headline: string;
-  hint?: string;
-  isError?: boolean;
-  children?: React.ReactNode;
-}): JSX.Element {
+/** Headline + optional hint for empty / no-match / error states. */
+function SearchMessage({ headline, hint, isError }: { headline: string; hint?: string; isError?: boolean }): JSX.Element {
   return (
-    <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-center">
+    <div>
       <p className={`text-2xl font-semibold ${isError ? 'text-red' : 'text-text'}`}>{headline}</p>
-      {hint ? <p className="text-muted">{hint}</p> : null}
-      {children ? <div className="mt-4">{children}</div> : null}
+      {hint ? <p className="mt-3 text-muted">{hint}</p> : null}
     </div>
   );
 }

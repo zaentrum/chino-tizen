@@ -62,6 +62,12 @@ export function cardsOf(name: string, n: number, open?: (i: number) => unknown):
   return { status: 200, body: { ...body, items } };
 }
 
+/** The list with the contributions `keys` name, in their order. */
+export function listOf(...keys: string[]): Answer {
+  const body = recorded('list').body as { contributions: { key: string }[] };
+  return { status: 200, body: { ...body, contributions: keys.map((key) => body.contributions.find((c) => c.key === key)) } };
+}
+
 /** A promise the test settles by hand: an answer held until it says. */
 export function held<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
   let resolve!: (v: T) => void;

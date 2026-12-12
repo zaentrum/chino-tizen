@@ -3,7 +3,7 @@
 // BACK (10009) has no key on a keyboard, so it goes in as a raw key event
 // with its code, the way the TV's input sends it. A held key repeats its
 // keydown, as a TV's does, until it is let go.
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export type RemoteKey = 'left' | 'up' | 'right' | 'down' | 'ok';
 
@@ -46,6 +46,13 @@ export async function back(page: Page): Promise<void> {
   await cdp.detach();
 }
 
+/** Stops the page's clock, before the page opens: from then on only
+ *  `page.clock.runFor` moves it, however slow the machine. */
+export async function stopClock(page: Page, now = Date.parse('2026-12-12T18:11:08Z')): Promise<void> {
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1000);
+}
+
 /** What has the focus: the focused item's accessible name, else its text. */
 export async function focused(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -62,6 +69,23 @@ export async function expectFocused(page: Page, name: string | RegExp, message?:
   const at = expect.poll(() => focused(page), { message });
   if (typeof name === 'string') await at.toBe(name);
   else await at.toMatch(name);
+}
+
+/** Whether `of` is on the screen from top to bottom: in what scrolls it, so
+ *  not behind the bar above that. */
+export function inView(of: Locator): Promise<boolean> {
+  return of.evaluate((el) => {
+    let top = 0;
+    let bottom = window.innerHeight;
+    for (let at = el.parentElement; at; at = at.parentElement) {
+      if (at.scrollHeight <= at.clientHeight || getComputedStyle(at).overflowY === 'visible') continue;
+      const box = at.getBoundingClientRect();
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    const r = el.getBoundingClientRect();
+    return r.height > 0 && r.top >= top && r.bottom <= bottom;
+  });
 }
 
 /** The on-screen keyboard's keys, row by row (src/components/KeyboardOverlay.tsx). */

@@ -1,0 +1,67 @@
+// The way back: BACK returns to a screen as it was left, with the focus on
+// the card that was opened. A screen is drawn anew when BACK returns to it,
+// so what it needs for that is kept with its entry in the history - the
+// focusKey of the card, and for search its words - for the account that left
+// it alone: another account chosen meanwhile comes back to a fresh screen.
+import { authStore } from '@/auth/session';
+import { navigate } from '@/router';
+import { GROUP_WITHIN_MS } from '@/lib/contributionContent';
+import { GROUP_AFTER_KEY_MS } from '@/lib/searchGroups';
+import { focusKey, focusedElement, focusedKey } from './focus';
+
+/** How long a screen waits for the card that is to have the focus back,
+ *  where the card's row is asked for again: as long as a group in search may
+ *  take to show, and a little. */
+export const RETURN_WITHIN_MS = GROUP_AFTER_KEY_MS + GROUP_WITHIN_MS + 500;
+
+/** What a screen's entry in the history keeps for the way back to it. */
+export interface Left {
+  /** The card that was opened, by its focusKey. */
+  focus?: string;
+  /** Search's words. */
+  words?: string;
+}
+
+interface Kept extends Left {
+  account: string;
+}
+
+const account = (): string | null => authStore.getActiveAccount()?.sub ?? null;
+
+/** What the present entry keeps for the account active; nothing on an entry
+ *  first opened. */
+export function leftHere(): Left {
+  const state = window.history.state as { left?: Kept } | null;
+  const left = state ? state.left : undefined;
+  return left && left.account === account() ? left : {};
+}
+
+/** Keeps `left` with the present entry, over what it keeps. */
+export function keepHere(left: Left): void {
+  const active = account();
+  if (active === null) return;
+  window.history.replaceState({ ...window.history.state, left: { ...leftHere(), ...left, account: active } }, '');
+}
+
+/** Opens `path` from the card that has the focus: BACK gives it the focus
+ *  back. */
+export function openFrom(path: string): void {
+  keepHere({ focus: focusedKey() ?? undefined });
+  navigate(path);
+}
+
+/**
+ * Gives the focus back to the card the screen was left from, once: 'back'
+ * where it has it now. 'waiting' while it isn't there and may still come
+ * (`mayCome`: its row is asked for); 'none' where no card is to have it back -
+ * none was opened, it doesn't come any more, or the person moved the focus
+ * meanwhile, and it stays where they moved it.
+ */
+export function giveBack(mayCome: boolean): 'back' | 'waiting' | 'none' {
+  const { focus } = leftHere();
+  if (!focus) return 'none';
+  const back = focusedElement() === null && focusKey(focus);
+  if (!back && mayCome && focusedElement() === null) return 'waiting';
+  keepHere({ focus: undefined });
+  return back ? 'back' : 'none';
+}

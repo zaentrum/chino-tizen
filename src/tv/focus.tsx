@@ -25,6 +25,14 @@
 //   - focus restoration on re-entry is just autoFocus on the element a screen
 //     wants to land on (hero Play, search field, …).
 //
+// A screen that is read line by line says so on what holds its lines
+// (`data-focus-lines`): in there UP and DOWN go to the next line, never past a
+// short one, and DOWN stays on the last (@/lib/focusLines). The last line
+// brings the screen's end into view, with what takes no focus under it. A
+// part that belongs together (`data-view-whole`: a row with its heading)
+// comes into view whole with an item in it, and so does what takes no focus
+// right before it (`data-view-with-next`: an addon's facts).
+//
 // What covers the screen - the on-screen keyboard - is a layer: while an
 // element with `data-focus-layer` is in the page, only what is in it takes the
 // focus, whoever asks for it. An arrow at its edge stays in it, and what
@@ -39,6 +47,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { nextLine } from '@/lib/focusLines';
 import { TVKey } from './keys';
 
 /* ──────────────────────────────  Types  ────────────────────────────────── */
@@ -76,6 +85,10 @@ interface FocusEngine {
   subscribe(el: HTMLElement, cb: (focused: boolean) => void): () => void;
   subscribeRemote(sub: RemoteSub): () => void;
   current(): HTMLElement | null;
+  /** Brings what has the focus into view again. */
+  showCurrent(): void;
+  /** The focusKey of what has the focus. */
+  currentKey(): string | undefined;
   /** How often an arrow moved the focus. */
   moves(): number;
 }
@@ -120,6 +133,34 @@ function topLayer(): Element | null {
 /** Whether `el` may take the focus: anything may, except behind a layer. */
 function inReach(el: HTMLElement, layer: Element | null = topLayer()): boolean {
   return layer === null || layer.contains(el);
+}
+
+// 'nearest' keeps a thing visible with the least scroll: the right feel for
+// the rows' sideways scroll and the screen's own alike.
+function scrollTo(el: Element, block: 'nearest' | 'end' = 'nearest'): void {
+  try {
+    el.scrollIntoView({ block, inline: 'nearest' });
+  } catch {
+    /* jsdom / very old runtimes — non-fatal */
+  }
+}
+
+/** Brings a focused item into view, with the part it belongs to and what
+ *  takes no focus right before that; the item itself last, so that it shows
+ *  whatever doesn't fit. */
+function bringIntoView(el: HTMLElement): void {
+  const whole = el.closest('[data-view-whole]');
+  if (whole) {
+    const before: Element[] = [];
+    let e = whole.previousElementSibling;
+    while (e && e.hasAttribute('data-view-with-next')) {
+      before.unshift(e);
+      e = e.previousElementSibling;
+    }
+    before.forEach((b) => scrollTo(b));
+    scrollTo(whole);
+  }
+  scrollTo(el);
 }
 
 const isNavCode = (code: number): boolean =>
@@ -211,15 +252,7 @@ function createDriver(): FocusDriver {
       el.setAttribute('data-focused', 'true');
       registry.get(el)?.onFocus?.();
       notify(el, true);
-      if (scroll) {
-        // block/inline: 'nearest' keeps the element visible with minimal scroll
-        // — the right feel for horizontal rails and vertical page scroll alike.
-        try {
-          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        } catch {
-          /* jsdom / very old runtimes — non-fatal */
-        }
-      }
+      if (scroll) bringIntoView(el);
     }
   };
 
@@ -248,6 +281,23 @@ function createDriver(): FocusDriver {
     });
   };
 
+  /** UP or DOWN to the next line of `lines`, which hold what has the focus;
+   *  false where there is none. */
+  const moveInLines = (lines: Element, list: Focusable[], dir: 'up' | 'down'): boolean => {
+    const others = list.filter((f) => f.el !== currentEl && lines.contains(f.el));
+    const boxes = others.map((f) => rectOf(f.el));
+    const to = nextLine(rectOf(currentEl!), boxes, dir);
+    if (to >= 0) {
+      moves++;
+      setCurrent(others[to].el, true);
+    }
+    if (dir === 'down' && (to < 0 || nextLine(boxes[to], boxes, 'down') < 0)) {
+      scrollTo(lines, 'end');
+      bringIntoView(currentEl!);
+    }
+    return to >= 0;
+  };
+
   const move = (dir: Direction): boolean => {
     const list = candidates();
     if (list.length === 0) return false;
@@ -263,6 +313,12 @@ function createDriver(): FocusDriver {
       }
       return false;
     }
+
+    const lines = dir === 'up' || dir === 'down' ? currentEl.closest('[data-focus-lines]') : null;
+    if (lines && moveInLines(lines, list, dir as 'up' | 'down')) return true;
+    // The last line keeps DOWN: what lies lower elsewhere - the rail - is no
+    // line of the screen's.
+    if (lines && dir === 'down') return false;
 
     const origin = rectOf(currentEl);
     let best: HTMLElement | null = null;
@@ -339,6 +395,10 @@ function createDriver(): FocusDriver {
       };
     },
     current: () => currentEl,
+    showCurrent() {
+      if (currentEl) bringIntoView(currentEl);
+    },
+    currentKey: () => (currentEl ? registry.get(currentEl)?.focusKey : undefined),
     moves: () => moves,
   };
 
@@ -585,6 +645,18 @@ export function focusFirst(within?: HTMLElement): boolean {
 /** What has the focus; null for nothing. */
 export function focusedElement(): HTMLElement | null {
   return activeEngine?.current() ?? null;
+}
+
+/** Brings what has the focus into view again, where what came above it moved
+ *  it. */
+export function showFocused(): void {
+  activeEngine?.showCurrent();
+}
+
+/** The focusKey of what has the focus; null for nothing, or an item without
+ *  one. */
+export function focusedKey(): string | null {
+  return activeEngine?.currentKey() ?? null;
 }
 
 /** How often the person moved the focus with an arrow: unchanged since a

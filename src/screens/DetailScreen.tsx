@@ -10,8 +10,12 @@
 //
 // Content order matches both references: title → tagline → meta → genres →
 // actions → description → footer (subtitles / analyzed) → cast → episodes →
-// similar. Everything interactive is a @/tv/focus focusable so the D-pad walks
-// the whole page; BACK pops the route.
+// similar → the sections of the server's addons (@/components/addons/
+// TitleSections; docs/chino, addons in the apps, 19.5.2), asked once the rest
+// shows. Everything interactive is a @/tv/focus focusable so the D-pad walks
+// the whole page, line by line; BACK pops the route, and BACK from what a
+// card opened - a person, another title - gives it the focus back
+// (@/tv/returning).
 //
 // "Play" on a series starts the episode in progress, else the next one
 // (@/api/seriesPlay) — never simply the first; the button names it.
@@ -32,15 +36,18 @@ import {
 import type { CastEntry, Item, Season } from '@/api/types';
 import { api } from '@/api/instance';
 import { resolveSeriesPlay, type SeriesPlayTarget } from '@/api/seriesPlay';
-import { useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
+import { RETURN_WITHIN_MS, giveBack, leftHere, openFrom } from '@/tv/returning';
 import { navigate, back } from '@/router';
 import { Spinner } from '@/components/Spinner';
 import { PersonAvatar } from '@/components/PersonAvatar';
+import { TitleSections } from '@/components/addons/TitleSections';
 import { groupCredits } from '@/lib/credits';
 import { failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
 import { languageName } from '@/lib/subtitles';
+import { sectionTitleId } from '@/lib/titleSections';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
 
 /** GET /v1/items/{id}/progress — saved resume position (seconds), for the
@@ -78,6 +85,9 @@ function runtimeLabel(durationMs?: number): string | null {
   if (min <= 0) return null;
   return min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
 }
+
+// The first action's focusKey: the screen lands on it.
+const PLAY_KEY = 'play';
 
 /* ──────────────────────────────  screen  ───────────────────────────────────*/
 
@@ -120,6 +130,25 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
 
   // BACK pops the route (matches every other screen).
   useRemoteKey(TVKey.BACK, () => back());
+
+  // Once the title shows, the focus goes back to the card that opened what
+  // BACK returned from - a section's once it is answered again, within a time
+  // - else to the first action.
+  const [sectionCards, setSectionCards] = useState(0);
+  const onSectionCards = useCallback(() => setSectionCards((n) => n + 1), []);
+  const [sectionsOver, setSectionsOver] = useState(false);
+  useEffect(() => {
+    // Their time starts as the title shows, and anew with each title.
+    setSectionsOver(false);
+    if (loading) return undefined;
+    const timer = window.setTimeout(() => setSectionsOver(true), RETURN_WITHIN_MS);
+    return () => window.clearTimeout(timer);
+  }, [id, loading]);
+  useEffect(() => {
+    if (loading || !item) return;
+    const mayCome = !!leftHere().focus?.startsWith('section/') && !sectionsOver;
+    if (giveBack(mayCome) === 'none' && focusedElement() === null) focusKey(PLAY_KEY);
+  }, [loading, item, sectionCards, sectionsOver]);
 
   // Primary load. AbortController so a fast id change doesn't race a stale
   // response into state. Resets all derived state up front.
@@ -322,6 +351,9 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const backdrop = api.backdropUrl(item, streamToken || undefined);
   const poster = api.posterUrl(item, streamToken || undefined);
   const runtime = runtimeLabel(item.duration_ms);
+  // The addons' sections stand last, and are asked now: what stands above them
+  // is loaded, a series' episodes too.
+  const sectionsFor = sectionTitleId(item);
 
   return (
     <div className="relative min-h-screen w-full overflow-y-auto bg-bg text-text">
@@ -338,7 +370,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       </div>
 
       {/* Content overlaps the lower part of the backdrop. */}
-      <div className="relative z-10 px-12 pb-16 pt-[34vh]">
+      <div className="relative z-10 px-12 pb-16 pt-[34vh]" data-focus-lines="">
         <div className="flex gap-10">
           {/* Poster. */}
           <div className="aspect-[2/3] w-56 shrink-0 overflow-hidden rounded-lg bg-surface shadow-2xl">
@@ -378,13 +410,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
               </div>
             ) : null}
 
-            {/* Action row. Play/Resume is the first focusable so the screen
-                lands on it. */}
+            {/* Action row. The screen lands on its first, Play/Resume. */}
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <PrimaryAction
                 label={playLabel}
                 onEnter={() => goPlay(canResume)}
-                autoFocus
               />
               {canResume ? (
                 <SecondaryAction label="Start over" onEnter={() => goPlay(false)} />
@@ -450,6 +480,8 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         {similar.length > 0 ? (
           <SimilarSection items={similar} streamToken={streamToken} />
         ) : null}
+
+        {sectionsFor ? <TitleSections titleId={sectionsFor} onCards={onSectionCards} /> : null}
       </div>
     </div>
   );
@@ -460,13 +492,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
 function PrimaryAction({
   label,
   onEnter,
-  autoFocus,
 }: {
   label: string;
   onEnter: () => void;
-  autoFocus?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus });
+  const { ref, focused } = useFocusable({ onEnter, focusKey: PLAY_KEY });
   return (
     <div
       ref={ref}
@@ -627,7 +657,7 @@ function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
           {/* One rail in billing order; the focus engine scrolls it. */}
           <div className="flex gap-4 overflow-x-hidden py-2">
             {actors.map((actor, i) => (
-              <ActorCard key={`${actor.person_id ?? actor.name}:${i}`} actor={actor} />
+              <ActorCard key={`${actor.person_id ?? actor.name}:${i}`} actor={actor} focusKey={`starring/${i}`} />
             ))}
           </div>
         </div>
@@ -639,7 +669,11 @@ function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
               <div className="mb-2 text-base text-muted">{group.label}</div>
               <div className="flex flex-wrap gap-2">
                 {group.people.map((person, i) => (
-                  <CreditName key={`${person.person_id ?? person.name}:${i}`} person={person} />
+                  <CreditName
+                    key={`${person.person_id ?? person.name}:${i}`}
+                    person={person}
+                    focusKey={`crew/${group.role}/${i}`}
+                  />
                 ))}
               </div>
             </div>
@@ -653,13 +687,13 @@ function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
 /** Open a credited person's page, when the credit names one. */
 function personEnter(credit: CastEntry): (() => void) | undefined {
   const personId = credit.person_id;
-  return personId ? () => navigate(`/person/${encodeURIComponent(personId)}`) : undefined;
+  return personId ? () => openFrom(`/person/${encodeURIComponent(personId)}`) : undefined;
 }
 
 /** An actor in the Starring rail: initials, name, and the character beneath
  *  ("Old Thom / Narrator" when they play two). */
-function ActorCard({ actor }: { actor: CastEntry }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter: personEnter(actor) });
+function ActorCard({ actor, focusKey }: { actor: CastEntry; focusKey: string }): JSX.Element {
+  const { ref, focused } = useFocusable({ onEnter: personEnter(actor), focusKey });
   return (
     <div
       ref={ref}
@@ -678,8 +712,8 @@ function ActorCard({ actor }: { actor: CastEntry }): JSX.Element {
 }
 
 /** One name under a crew label, focusable like the actors. */
-function CreditName({ person }: { person: CastEntry }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter: personEnter(person) });
+function CreditName({ person, focusKey }: { person: CastEntry; focusKey: string }): JSX.Element {
+  const { ref, focused } = useFocusable({ onEnter: personEnter(person), focusKey });
   return (
     <span
       ref={ref}
@@ -862,7 +896,7 @@ function SimilarSection({
   streamToken: string;
 }): JSX.Element {
   return (
-    <section className="mt-12">
+    <section className="mt-12" data-view-whole="">
       <h2 className="mb-4 text-2xl font-semibold text-white">More like this</h2>
       <div className="flex gap-4 overflow-x-hidden py-3">
         {items.map((it) => (
@@ -875,7 +909,8 @@ function SimilarSection({
 
 function SimilarCard({ item, streamToken }: { item: Item; streamToken: string }): JSX.Element {
   const { ref, focused } = useFocusable({
-    onEnter: () => navigate(`/detail/${encodeURIComponent(item.id)}`),
+    onEnter: () => openFrom(`/detail/${encodeURIComponent(item.id)}`),
+    focusKey: `similar/${item.id}`,
   });
   const poster = api.posterUrl(item, streamToken || undefined);
   return (
