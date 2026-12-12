@@ -1,0 +1,530 @@
+// The five templates the TV draws an addon's content with (docs/chino, addons
+// in the apps, 19.5 and 19.6), at the TV's size and in its focus style:
+// cards, facts, rows, list and detail, as chino-web draws them and Android
+// TV sizes them. Each draws what its content holds and nothing it wasn't
+// given a field for; every text an addon wrote is shown as it wrote it, as
+// text. Where a card or a row leads, and what an action does, are the
+// slot's: the templates hand them on.
+//
+// The focus: every card of a line takes it, so a line is moved through card
+// by card; a list's row takes it as a whole; facts take none. Where it
+// starts is the slot's to say (`focusFirst`): the first card of the first
+// row of a page, the first row of a list, the first action of a page for one
+// thing, else its first card.
+import type { ReactNode } from 'react';
+import { Check, Circle, CircleX, Info, TriangleAlert } from 'lucide-react';
+import { useFocusable } from '@/tv/focus';
+import {
+  agoText,
+  dayText,
+  type Badge,
+  type Card,
+  type CardRow,
+  type ContentAction,
+  type ContentOpen,
+  type Detail,
+  type Fact,
+  type ListItem,
+  type State,
+  type Status,
+  type Tone,
+} from '@/lib/contributionContent';
+
+/** Where a card or a row leads, for the slot to say. */
+export type OnOpen = (open: ContentOpen) => void;
+/** An action pressed, for the slot to run (19.7). */
+export type OnAction = (action: ContentAction) => void;
+/** A list's row whose actions are asked for, for the slot to open. */
+export type OnActions = (item: ListItem) => void;
+
+/** The dot between the addon's name and the title, and between facts. */
+export const DOT = ' · ';
+
+/** The heading's words: "requests · not in the library". */
+export function headingText(addonTitle: string, title: string): string {
+  return `${addonTitle}${DOT}${title}`;
+}
+
+/** The heading an addon's content stands under: the addon's name, quieter,
+ *  a dot, then the contribution's title. */
+export function AddonHeading({ addonTitle, title, page = false }: { addonTitle: string; title: string; page?: boolean }) {
+  const Tag = page ? 'h1' : 'h2';
+  return (
+    <Tag className={page ? 'mb-6 text-4xl font-bold' : 'mb-2 text-2xl font-semibold'} aria-label={headingText(addonTitle, title)}>
+      <span className="text-muted">{addonTitle}</span>
+      <span className="text-dim">{DOT}</span>
+      <span className="text-fg">{title}</span>
+    </Tag>
+  );
+}
+
+const TONE: Record<Tone, string> = {
+  neutral: 'border-border-2 bg-surface-2 text-text',
+  blue: 'border-accent bg-accent/20 text-accent',
+  green: 'border-signal-green bg-signal-green/20 text-signal-green',
+  amber: 'border-signal-amber bg-signal-amber/20 text-signal-amber',
+};
+
+/** A badge, in the design system's tones: square, in the mono face. */
+export function AddonBadge({ badge }: { badge: Badge }) {
+  return (
+    <span data-tone={badge.tone} className={`inline-block border px-2 font-mono text-sm leading-6 ${TONE[badge.tone]}`}>
+      {badge.text}
+    </span>
+  );
+}
+
+const STATE: Record<State, string> = {
+  neutral: 'border-border-2 bg-surface-2 text-text',
+  information: 'border-accent bg-accent/20 text-accent',
+  success: 'border-signal-green bg-signal-green/20 text-signal-green',
+  warning: 'border-signal-amber bg-signal-amber/20 text-signal-amber',
+  error: 'border-red bg-red/20 text-red',
+};
+
+const GLYPH: Record<State, (p: { className: string }) => JSX.Element> = {
+  neutral: (p) => <Circle {...p} />,
+  information: (p) => <Info {...p} />,
+  success: (p) => <Check {...p} />,
+  warning: (p) => <TriangleAlert {...p} />,
+  error: (p) => <CircleX {...p} />,
+};
+
+/** What a screen reader hears of a status: its text, and the state first
+ *  for a warning or an error - "warning: waiting". */
+export function statusSaid(status: Status): string {
+  return status.state === 'warning' || status.state === 'error' ? `${status.state}: ${status.text}` : status.text;
+}
+
+/** A status, the design system's chip: its state's colours and glyph. */
+export function AddonStatus({ status }: { status: Status }) {
+  return (
+    <span
+      data-state={status.state}
+      aria-label={statusSaid(status)}
+      className={`inline-flex shrink-0 items-center gap-2 border px-2 font-mono text-sm leading-6 ${STATE[status.state]}`}
+    >
+      {GLYPH[status.state]({ className: 'h-4 w-4' })}
+      {status.text}
+    </span>
+  );
+}
+
+/** A fact's value: its text, or its time as a day ("28 Oct"). */
+export function factValue(fact: Fact, now: number): string {
+  return fact.text || dayText(fact.time, now);
+}
+
+/** What a screen reader hears of a card: its title, then its line and its
+ *  badge. */
+export function cardSaid(card: Card): string {
+  return [card.title, card.line, card.badge ? card.badge.text : ''].filter((s) => s).join(', ');
+}
+
+/**
+ * A card: chino's own, at the size of the library's posters - the picture,
+ * the title on one line and the line under it, with the badge on a line of
+ * its own. It takes the focus as every card of a line does; OK opens what it
+ * leads to, where it leads anywhere. A card that leads nowhere takes the
+ * focus and does nothing on OK. A card without a line is as tall as one
+ * with.
+ */
+export function AddonCard({
+  card,
+  onOpen,
+  autoFocus,
+  focusKey,
+  picture,
+}: {
+  card: Card;
+  onOpen?: OnOpen;
+  autoFocus?: boolean;
+  focusKey?: string;
+  picture: (path: string) => ReactNode;
+}) {
+  const open = card.open;
+  const { ref, focused } = useFocusable({
+    onEnter: open && onOpen ? () => onOpen(open) : undefined,
+    autoFocus,
+    focusKey,
+  });
+  return (
+    <div
+      ref={ref}
+      data-focused={focused}
+      data-card=""
+      role={open ? 'link' : 'group'}
+      aria-label={cardSaid(card)}
+      className={`w-44 shrink-0 cursor-default select-none bg-surface transition-transform ${focused ? 'scale-105' : ''}`}
+    >
+      {picture(card.picture)}
+      <div className="p-3">
+        <h3 className="truncate font-medium text-text">{card.title}</h3>
+        <div className="mt-1 h-6 truncate text-sm leading-6 text-muted">{card.line}</div>
+        {card.badge ? (
+          <div className="mt-2">
+            <AddonBadge badge={card.badge} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** One line of cards, as the library's shelves hold them: up to 20, moved
+ *  through card by card, scrolled by the focus. */
+export function CardLine({
+  items,
+  onOpen,
+  focusFirst,
+  keyPrefix,
+  picture,
+}: {
+  items: Card[];
+  onOpen?: OnOpen;
+  focusFirst?: boolean;
+  keyPrefix: string;
+  picture: (path: string) => ReactNode;
+}) {
+  return (
+    <div className="flex gap-4 overflow-x-hidden px-1 py-3">
+      {items.map((card, i) => (
+        <AddonCard
+          key={`${i}:${card.title}`}
+          card={card}
+          onOpen={onOpen}
+          autoFocus={focusFirst && i === 0}
+          focusKey={`${keyPrefix}:${i}`}
+          picture={picture}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** `cards`: one line of up to 20 cards under the heading that names the
+ *  addon - a group in search, a section on a title's screen. */
+export function CardsTemplate(props: {
+  items: Card[];
+  onOpen?: OnOpen;
+  focusFirst?: boolean;
+  keyPrefix: string;
+  picture: (path: string) => ReactNode;
+}) {
+  return <CardLine {...props} />;
+}
+
+/** `facts`: a label and its value under it, fact beside fact, on to the next
+ *  line where they don't fit. Facts take no focus; a screen reader hears
+ *  each as "label: value". */
+export function FactsTemplate({ facts, now }: { facts: Fact[]; now: number }) {
+  return (
+    <dl className="flex flex-wrap gap-x-12 gap-y-4 py-2">
+      {facts.map((fact, i) => (
+        <div key={`${i}:${fact.label}`} aria-label={`${fact.label}: ${factValue(fact, now)}`} data-fact="">
+          <dt className="text-sm uppercase tracking-wide text-muted">{fact.label}</dt>
+          <dd className="mt-1 text-xl text-fg">{factValue(fact, now)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A titled row of cards: a page's row, or a section of a page for one thing. */
+export function TitledRow({
+  row,
+  onOpen,
+  focusFirst,
+  keyPrefix,
+  picture,
+}: {
+  row: CardRow;
+  onOpen?: OnOpen;
+  focusFirst?: boolean;
+  keyPrefix: string;
+  picture: (path: string) => ReactNode;
+}) {
+  return (
+    <section className="mb-6">
+      {row.title ? <h3 className="mb-1 text-xl font-semibold text-text">{row.title}</h3> : null}
+      <CardLine items={row.items} onOpen={onOpen} focusFirst={focusFirst} keyPrefix={keyPrefix} picture={picture} />
+    </section>
+  );
+}
+
+/** `rows`: up to six rows of up to 20 cards each, each with its title; the
+ *  focus starts on the first card of the first row. */
+export function RowsTemplate({
+  rows,
+  onOpen,
+  focusFirst,
+  picture,
+}: {
+  rows: CardRow[];
+  onOpen?: OnOpen;
+  focusFirst?: boolean;
+  picture: (path: string) => ReactNode;
+}) {
+  return (
+    <div>
+      {rows.map((row, i) => (
+        <TitledRow
+          key={`${i}:${row.title}`}
+          row={row}
+          onOpen={onOpen}
+          focusFirst={focusFirst && i === 0}
+          keyPrefix={`row/${i}`}
+          picture={picture}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** What a screen reader hears of a list's row: its title, then the rest -
+ *  its line, its note, its status and how long ago. */
+export function rowSaid(item: ListItem, ago: string): string {
+  return [item.title, item.line, item.note, item.status ? statusSaid(item.status) : '', ago].filter((s) => s).join(', ');
+}
+
+/**
+ * A list's row, which takes the focus as a whole: its picture, its title,
+ * its line and a note under them; its status and how long ago at its end.
+ * OK opens what it leads to; a row with actions that leads nowhere opens its
+ * actions on OK (the slot's, `onActions`).
+ */
+export function ListRow({
+  item,
+  now,
+  onOpen,
+  onActions,
+  autoFocus,
+  focusKey,
+  picture,
+}: {
+  item: ListItem;
+  now: number;
+  onOpen?: OnOpen;
+  onActions?: OnActions;
+  autoFocus?: boolean;
+  focusKey?: string;
+  picture: (path: string) => ReactNode;
+}) {
+  const open = item.open;
+  const onEnter = open && onOpen ? () => onOpen(open) : item.actions.length > 0 && onActions ? () => onActions(item) : undefined;
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey });
+  const ago = item.time ? agoText(item.time, now) : '';
+  return (
+    <div
+      ref={ref}
+      data-focused={focused}
+      data-row=""
+      role={open ? 'link' : 'group'}
+      aria-label={rowSaid(item, ago)}
+      className={`flex cursor-default select-none items-center gap-6 border-b border-border px-4 py-3 ${focused ? 'bg-surface-2' : 'bg-transparent'}`}
+    >
+      <div className="w-16 shrink-0">{picture(item.picture)}</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-xl font-medium text-fg">{item.title}</div>
+        {item.line ? <div className="truncate text-base text-muted">{item.line}</div> : null}
+        {item.note ? <div className="mt-1 line-clamp-2 text-base text-text">{item.note}</div> : null}
+      </div>
+      {item.status || ago ? (
+        <div className="flex shrink-0 items-center gap-4">
+          {item.status ? <AddonStatus status={item.status} /> : null}
+          {ago ? <span className="font-mono text-sm text-dim">{ago}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** `list`: rows of one thing each, up to 50; the focus starts on the first. */
+export function ListTemplate({
+  items,
+  now,
+  onOpen,
+  onActions,
+  focusFirst,
+  picture,
+}: {
+  items: ListItem[];
+  now: number;
+  onOpen?: OnOpen;
+  onActions?: OnActions;
+  focusFirst?: boolean;
+  picture: (path: string) => ReactNode;
+}) {
+  return (
+    <div className="flex flex-col">
+      {items.map((item, i) => (
+        <ListRow
+          key={`${i}:${item.title}`}
+          item={item}
+          now={now}
+          onOpen={onOpen}
+          onActions={onActions}
+          autoFocus={focusFirst && i === 0}
+          focusKey={`list/${i}`}
+          picture={picture}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** An action's look: the design system's danger button for one the addon
+ *  marks so, its emphasized one for the first, its default one else. */
+export type ButtonLook = 'danger' | 'emphasized' | 'default';
+
+export function buttonLook(action: ContentAction, first: boolean): ButtonLook {
+  if (action.danger) return 'danger';
+  return first ? 'emphasized' : 'default';
+}
+
+const LOOK: Record<ButtonLook, string> = {
+  danger: 'border-red bg-red/20 text-red data-[focused=true]:bg-red data-[focused=true]:text-bg',
+  emphasized: 'border-accent bg-accent text-bg',
+  default: 'border-border-2 bg-surface-2 text-text data-[focused=true]:bg-border-2',
+};
+
+/**
+ * An action as a button on a page for one thing, in the mono face. While it
+ * is sent it rests, as the design system's busy button: the spinner before
+ * the label, and a press sends nothing (19.7). It keeps the focus while it
+ * rests.
+ */
+export function AddonActionButton({
+  action,
+  look,
+  onAction,
+  busy = false,
+  autoFocus,
+  focusKey,
+}: {
+  action: ContentAction;
+  look: ButtonLook;
+  onAction?: OnAction;
+  busy?: boolean;
+  autoFocus?: boolean;
+  focusKey?: string;
+}) {
+  const { ref, focused } = useFocusable({
+    onEnter: onAction && !busy ? () => onAction(action) : undefined,
+    autoFocus,
+    focusKey,
+  });
+  return (
+    <div
+      ref={ref}
+      data-focused={focused}
+      data-look={look}
+      role="button"
+      aria-label={action.label}
+      aria-busy={busy}
+      className={`inline-flex cursor-default select-none items-center gap-3 border px-6 py-3 font-mono text-xl ${LOOK[look]} ${busy ? 'opacity-60' : ''}`}
+    >
+      {busy ? (
+        <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+      ) : null}
+      {action.label}
+    </div>
+  );
+}
+
+/** A page for one thing's facts as they are drawn: the values in one line,
+ *  with dots between them - "2023 · 4 min · animation". */
+export function factsLine(facts: Fact[], now: number): string {
+  return facts.map((f) => factValue(f, now)).filter((v) => v).join(DOT);
+}
+
+/** What a screen reader hears of a page for one thing's facts: each as
+ *  "label: value". */
+export function factsSaid(facts: Fact[], now: number): string {
+  return facts.map((f) => `${f.label}: ${factValue(f, now)}`).join(', ');
+}
+
+/**
+ * `detail`: a page for one thing - the addon's name small over it, a picture
+ * at a poster's size, the title, the facts in one line with dots between
+ * them, the text, the status and up to three actions; then up to four
+ * sections of cards. What the addon doesn't give is left out. The focus
+ * starts on the first action, else on the first card.
+ */
+export function DetailTemplate({
+  detail,
+  addonTitle,
+  now,
+  onOpen,
+  onAction,
+  busy,
+  focusFirst,
+  notice,
+  picture,
+}: {
+  detail: Detail;
+  addonTitle: string;
+  now: number;
+  onOpen?: OnOpen;
+  onAction?: OnAction;
+  /** The key of the action sent now, whose button rests. */
+  busy?: string | null;
+  focusFirst?: boolean;
+  /** Under the addon's name: the banner of an action that failed. */
+  notice?: ReactNode;
+  picture: (path: string) => ReactNode;
+}) {
+  const facts = factsLine(detail.facts, now);
+  return (
+    <div>
+      <div className="mb-2 font-mono text-base text-muted">{addonTitle}</div>
+      {notice}
+      <div className="flex gap-10">
+        <div className="w-56 shrink-0">{picture(detail.picture)}</div>
+        <div className="min-w-0 max-w-4xl flex-1">
+          {detail.title ? <h1 className="text-4xl font-bold text-fg">{detail.title}</h1> : null}
+          {facts ? (
+            <div className="mt-3 text-xl text-muted" aria-label={factsSaid(detail.facts, now)} data-facts="">
+              {facts}
+            </div>
+          ) : null}
+          {detail.text ? <p className="mt-5 text-lg leading-relaxed text-text">{detail.text}</p> : null}
+          {detail.status ? (
+            <div className="mt-5">
+              <AddonStatus status={detail.status} />
+            </div>
+          ) : null}
+          {detail.actions.length > 0 ? (
+            <div className="mt-6 flex flex-wrap gap-4">
+              {detail.actions.map((action, i) => (
+                <AddonActionButton
+                  key={action.key}
+                  action={action}
+                  look={buttonLook(action, i === 0)}
+                  onAction={onAction}
+                  busy={busy === action.key}
+                  autoFocus={focusFirst && i === 0}
+                  focusKey={`action/${action.key}`}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {detail.sections.length > 0 ? (
+        <div className="mt-8">
+          {detail.sections.map((row, i) => (
+            <TitledRow
+              key={`${i}:${row.title}`}
+              row={row}
+              onOpen={onOpen}
+              focusFirst={focusFirst && detail.actions.length === 0 && i === 0}
+              keyPrefix={`section/${i}`}
+              picture={picture}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

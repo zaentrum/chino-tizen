@@ -1,0 +1,60 @@
+// What portal-api answered about the server's addons with the sample addon
+// installed (tests/fixtures/recorded/, recorded for chino-web), as answers
+// of the fake server (fakeServer.ts): the list, a contribution's content,
+// and the addon's pictures.
+import { readFileSync } from 'node:fs';
+import type { Answer, Answers } from './fakeServer';
+
+const RECORDED = new URL('./recorded/', import.meta.url);
+
+export interface Recorded {
+  request: { method: string; path: string };
+  status: number;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+/** The recorded answer `name` (recorded/<name>.json). */
+export function recorded(name: string): Recorded {
+  return JSON.parse(readFileSync(new URL(`${name}.json`, RECORDED), 'utf8')) as Recorded;
+}
+
+/** The recorded answer `name` as the fake server gives it. */
+export function answerOf(name: string): Answer {
+  const r = recorded(name);
+  const headers: Record<string, string> = {};
+  if (r.headers.etag) headers.ETag = r.headers.etag;
+  return { status: r.status, body: r.body === null ? undefined : r.body, headers };
+}
+
+/** The list's path, as the TV asks it. */
+export const LIST_PATH = '/api/portal/contributions/chino?schema=1';
+
+/** A server that offers what its addons add, with the sample addon's list
+ *  and its pictures; `more` over it. */
+export function addonServer(more: Answers = {}): Answers {
+  const pictures = JSON.parse(readFileSync(new URL('pictures.json', RECORDED), 'utf8')) as Record<
+    string,
+    { file: string; 'content-type': string }
+  >;
+  const answers: Answers = {
+    '/api/config': { body: { features: { extensions: true } } },
+    [LIST_PATH]: answerOf('list'),
+  };
+  for (const path of Object.keys(pictures)) {
+    answers[path] = {
+      raw: readFileSync(new URL(`pictures/${pictures[path].file}`, RECORDED)),
+      contentType: pictures[path]['content-type'],
+    };
+  }
+  return { ...answers, ...more };
+}
+
+/** A promise the test settles by hand: an answer held until it says. */
+export function held<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}

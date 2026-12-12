@@ -26,6 +26,9 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: 1,
+    // One language and one clock wherever it runs: the days a fact says.
+    locale: 'en-GB',
+    timezoneId: 'UTC',
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'tv', use: { browserName: 'chromium' } }],

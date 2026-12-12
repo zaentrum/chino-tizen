@@ -47,9 +47,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Type-check the screen tests
+      - name: Type-check the screen tests and the templates' harness
         run: npm run typecheck:tests
       - run: npm run build
+      - run: npm run build:harness
       - id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4

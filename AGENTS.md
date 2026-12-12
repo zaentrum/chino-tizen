@@ -48,23 +48,28 @@ by the remote's keys:
 
 ```sh
 npx playwright install chromium   # once
-npm run build && npm run test:screens
+npm run build && npm run build:harness && npm run test:screens
 ```
 
-`tests/fixtures/serve.mjs` serves `dist/`; `tests/fixtures/fakeServer.ts`
-answers chino-api and portal-api from what each test sets, refuses every
-request elsewhere, and starts the app with a server and one account signed
-in; `tests/fixtures/remote.ts` sends the remote's keys as real key events
-(BACK as a raw key event with its code, a held key as repeated keydowns). The
+`tests/fixtures/serve.mjs` serves `dist/`, and under `/harness/` the
+templates' harness (`tests/harness/`, built into `dist-harness/`): one
+contribution of the server's addons in its place, drawn by the app's own
+components and wiring. `tests/fixtures/fakeServer.ts` answers chino-api and
+portal-api from what each test sets, refuses every request elsewhere, and
+starts the app with a server and one account signed in;
+`tests/fixtures/addons.ts` answers what portal-api answered with the sample
+addon installed (`tests/fixtures/recorded/`, recorded for chino-web);
+`tests/fixtures/remote.ts` sends the remote's keys as real key events (BACK as
+a raw key event with its code, a held key as repeated keydowns). The
 workflow's `screens` job type-checks them (`npm run typecheck:tests`) and runs
 them on Linux, where the goldens are made: a golden is compared at 0.5 % of
-its pixels, a missing one is written and kept with the run's artifact, and a
-run on another system makes and compares only its own (they are not
-committed).
+its pixels, and a missing one is written and kept with the run's artifact.
+The goldens committed are those CI's Linux made; a run on another system
+makes and compares only its own, which are not committed.
 Node runs the TypeScript itself, which takes Node 22.18 or later. The tests
 cover the modules in `src/lib/` and need no TV and no server: those that ask
-chino-api are handed a fake `fetch`, and `caps.test.ts` fakes what the TV
-reports about itself.
+chino-api or portal-api are handed a fake `fetch`, and `caps.test.ts` fakes
+what the TV reports about itself.
 
 ## Run it
 
@@ -94,7 +99,8 @@ discovers the issuer that `/api/config` names, and needs its device
 authorization endpoint. It signs in as the client that `/api/config` gives as
 `oidcClientId.tv` (`chino` where it gives none): the TV shows a code and a
 link, and the person confirms on a phone or a computer. There is no harness of
-recorded answers to run the app against.
+recorded answers to run the app against; the templates' harness runs only
+under the screen tests, whose fake server answers it.
 
 ## What the tests leave unchecked
 
@@ -110,6 +116,10 @@ recorded answers to run the app against.
   out of `npm run build`, and Node only strips their types. The screen tests
   are (`tsconfig.tests.json`).
 - The screen tests run in Chromium, not in a TV's browser engine.
+- What the server's addons add is drawn in the templates' harness only: no
+  screen of the app places it yet. A read of a contribution that its place
+  stopped is ignored, not aborted, and an older TV engine that knows no
+  cache mode may keep an addon's picture in its HTTP cache.
 - The `.wgt` and its signing: only on a push to `main` with the certificate
   secrets.
 

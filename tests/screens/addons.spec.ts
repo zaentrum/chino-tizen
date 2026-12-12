@@ -1,0 +1,217 @@
+// The templates of the server's addons at the TV's size (docs/chino, addons
+// in the apps, 19.5, 19.6 and 19.12; change 19.C17), in the templates'
+// harness (tests/harness/), driven by the remote against what portal-api
+// answered with the sample addon installed. The app's own wiring: the list
+// read where the server offers it, a content asked in its place with the
+// account's bearer, the pictures without it, the focus engine.
+import { expect, test, type Page } from '@playwright/test';
+import { addonServer, answerOf, held, LIST_PATH, recorded } from '../fixtures/addons';
+import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
+import { focused, press } from '../fixtures/remote';
+
+/** Two days after the sample's titles were kept. */
+const NOW = Date.parse('2026-12-12T18:11:08Z');
+
+const FIND_EL = '/api/portal/contributions/chino/sample/find?words=el';
+const ABOUT = '/api/portal/contributions/chino/sample/about?title=demo-sintel';
+const DISCOVER = '/api/portal/contributions/chino/sample/discover';
+const KEPT = '/api/portal/contributions/chino/sample/kept';
+const TITLE = '/api/portal/contributions/chino/sample/title?id=3&kind=movie';
+
+/** The harness with the contribution `key` in `place`. */
+function harness(key: string, place: string, values: Record<string, string> = {}): string {
+  const q = new URLSearchParams({ addon: 'sample', key, place, values: JSON.stringify(values), now: String(NOW) });
+  return `/harness/?${q.toString()}`;
+}
+
+async function open(page: Page, context: Parameters<typeof serve>[0], baseURL: string, more: Answers, url: string): Promise<Seen[]> {
+  const seen = await serve(context, page, baseURL, addonServer(more));
+  await page.goto(url);
+  return seen;
+}
+
+/** What the harness was told: what a card or a row opened, or a page gone. */
+async function said(page: Page): Promise<string> {
+  return (await page.locator('[data-harness]').getAttribute('data-harness')) ?? '';
+}
+
+const pictures = (seen: Seen[]) => seen.filter((s) => s.path.indexOf('/pictures/') >= 0);
+
+test('a group: the heading names the addon, its cards are moved through one by one, and OK opens what a card leads to', async ({ context, page, baseURL }) => {
+  const seen = await open(page, context, baseURL!, { [FIND_EL]: answerOf('find-el') }, harness('find', 'group', { words: 'el' }));
+  await expect(page.getByRole('heading', { name: 'Sample addon · open titles' })).toBeVisible();
+  const cards = page.locator('[data-card]');
+  await expect(cards).toHaveCount(3);
+  await expect(page.locator('[data-picture="shown"]')).toHaveCount(3);
+  expect(await focused(page)).toBe('Elephants Dream, 2006');
+  await press(page, 'right');
+  expect(await focused(page)).toBe('Sintel, 2010');
+  await press(page, 'right', 'right');
+  expect(await focused(page), 'the line ends at its last card').toBe('Tears of Steel, 2012');
+  await press(page, 'ok');
+  const last = (recorded('find-el').body as { items: { open: unknown }[] }).items[2].open;
+  expect(await said(page)).toBe(`open ${JSON.stringify(last)}`);
+  await press(page, 'left', 'left');
+  await expect(page).toHaveScreenshot('addons-cards-focused.png');
+
+  // The list and the content went with the account's bearer and the TV's
+  // languages; the pictures without a bearer or a cookie.
+  const list = seen.find((s) => s.path === LIST_PATH)!;
+  const content = seen.find((s) => s.path === FIND_EL)!;
+  for (const s of [list, content]) {
+    expect(s.headers.authorization).toBe('Bearer token-viewer');
+    expect(s.headers['accept-language']).toBeTruthy();
+    expect(s.headers.cookie).toBeUndefined();
+  }
+  expect(pictures(seen).length).toBe(3);
+  for (const p of pictures(seen)) {
+    expect(p.headers.authorization, p.path).toBeUndefined();
+    expect(p.headers.cookie, p.path).toBeUndefined();
+    expect(p.path.indexOf('stream='), p.path).toBe(-1);
+  }
+});
+
+test('a card whose picture is not sealed for the addon draws the stand-in, and nothing is asked for it', async ({ context, page, baseURL }) => {
+  const body = JSON.parse(JSON.stringify(recorded('find-el').body));
+  body.items[0].picture = 'https://elsewhere.example/poster.png';
+  delete body.items[1].picture;
+  body.items[2].line = '';
+  const seen = await open(page, context, baseURL!, { [FIND_EL]: { body } }, harness('find', 'group', { words: 'el' }));
+  await expect(page.locator('[data-card]')).toHaveCount(3);
+  await expect(page.locator('[data-picture="stand-in"]')).toHaveCount(2);
+  await expect(page.locator('[data-picture="shown"]')).toHaveCount(1);
+  expect(pictures(seen).length).toBe(1);
+  expect(seen.some((s) => s.path.indexOf('elsewhere') >= 0)).toBe(false);
+  // A card without a line is as tall as one with.
+  const heights = await page.locator('[data-card]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+});
+
+test('a section of facts takes no focus, and each fact is said as its label and its value', async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [ABOUT]: answerOf('about-sintel-kept') }, harness('about', 'section', { title: 'demo-sintel' }));
+  await expect(page.getByRole('heading', { name: 'Sample addon · about this open title' })).toBeVisible();
+  const facts = page.locator('[data-fact]');
+  await expect(facts).toHaveCount(3);
+  expect(await facts.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).toEqual([
+    'year: 2010',
+    'kind: film',
+    'kept: 10 Dec',
+  ]);
+  await press(page, 'down', 'right');
+  await expect(page.locator('[data-focused="true"]')).toHaveCount(0);
+});
+
+test("a group or a section that fails, or has nothing, shows nothing at all - not even its heading", async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [FIND_EL]: answerOf('title-failed') }, harness('find', 'group', { words: 'el' }));
+  await expect(page.locator('[data-known="answered"]')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading')).toHaveCount(0);
+  await page.goto(harness('about', 'section', { title: 'demo-unknown' }));
+  await expect(page.locator('[data-known="answered"]')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading')).toHaveCount(0);
+});
+
+test('a group waits 3 s for its answer and no longer: one that comes later shows nowhere', async ({ context, page, baseURL }) => {
+  await page.clock.install({ time: NOW });
+  await page.clock.pauseAt(NOW + 1000);
+  const late = held<Answer>();
+  await open(page, context, baseURL!, { [FIND_EL]: () => late.promise }, harness('find', 'group', { words: 'el' }));
+  await expect(page.locator('[data-known="answered"]')).toHaveCount(1);
+  await page.clock.runFor(3000);
+  late.resolve(answerOf('find-el'));
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(300);
+  await expect(page.locator('[data-card]')).toHaveCount(0);
+});
+
+test('a page of rows: the focus starts on the first card of the first row, DOWN goes to the next row', async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [DISCOVER]: answerOf('discover') }, harness('discover', 'page'));
+  await expect(page.getByRole('heading', { name: 'Sample addon · discover' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'short films' })).toBeVisible();
+  await expect(page.locator('[data-card]')).toHaveCount(8);
+  const first = await focused(page);
+  expect(first.startsWith((recorded('discover').body as any).rows[0].items[0].title)).toBe(true);
+  await expect(page).toHaveScreenshot('addons-rows-focused.png');
+  await press(page, 'down');
+  expect((await focused(page)).startsWith((recorded('discover').body as any).rows[1].items[0].title)).toBe(true);
+});
+
+test("a page of a list: one row is one stop, said whole; OK opens what it leads to", async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [KEPT]: answerOf('kept') }, harness('kept', 'page'));
+  await expect(page.locator('[data-row]')).toHaveCount(3);
+  const first = await focused(page);
+  expect(first.startsWith('Pioneer One, 2010, A capsule falls from the sky')).toBe(true);
+  expect(first.endsWith(', kept, 2d')).toBe(true);
+  await expect(page).toHaveScreenshot('addons-list-focused.png');
+  await press(page, 'down');
+  expect((await focused(page)).startsWith('Tears of Steel, 2012, In a future Amsterdam')).toBe(true);
+  await press(page, 'ok');
+  expect(await said(page)).toBe('open {"key":"title","with":{"id":"4","kind":"movie"}}');
+  await press(page, 'down', 'down');
+  expect((await focused(page)).startsWith('Sintel'), 'DOWN stays on the last row').toBe(true);
+  await press(page, 'ok');
+  expect(await said(page)).toBe('open {"item":"demo-sintel"}');
+});
+
+test('a page for one thing: its focus starts on its first action, and its sections follow', async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [TITLE]: answerOf('title-sintel') }, harness('title', 'page', { kind: 'movie', id: '3' }));
+  await expect(page.getByRole('heading', { name: 'Sintel', exact: true })).toBeVisible();
+  expect(await focused(page)).toBe('keep');
+  await expect(page.locator('[data-look="emphasized"]')).toHaveCount(1);
+  await expect(page.locator('[data-facts]')).toHaveText('2010 · film');
+  await expect(page).toHaveScreenshot('addons-detail-focused.png');
+  await press(page, 'down');
+  expect((await focused(page)).length).toBeGreaterThan(0);
+  await expect(page.locator('[data-focused="true"][data-card]')).toHaveCount(1);
+});
+
+test('a page: nothing for 0.4 s, then grey blocks, then its content', async ({ context, page, baseURL }) => {
+  // The page's clock stands still but where the test moves it.
+  await page.clock.install({ time: NOW });
+  await page.clock.pauseAt(NOW + 1000);
+  const late = held<Answer>();
+  await open(page, context, baseURL!, { [DISCOVER]: () => late.promise }, harness('discover', 'page'));
+  await expect(page.getByRole('heading', { name: 'Sample addon · discover' })).toBeVisible();
+  await expect(page.locator('[data-state="blocks"]')).toHaveCount(0);
+  await page.clock.runFor(399);
+  await expect(page.locator('[data-state="blocks"]')).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(page.locator('[data-state="blocks"]')).toHaveCount(1);
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  late.resolve(answerOf('discover'));
+  await expect(page.locator('[data-card]')).toHaveCount(8);
+  await expect(page.locator('[data-state="blocks"]')).toHaveCount(0);
+});
+
+test("a page that couldn't load says why, with try again focused; OK asks again", async ({ context, page, baseURL }) => {
+  let asked = 0;
+  const seen = await open(
+    page,
+    context,
+    baseURL!,
+    { [DISCOVER]: () => (++asked === 1 ? answerOf('title-failed') : answerOf('discover')) },
+    harness('discover', 'page'),
+  );
+  await expect(page.getByText("couldn't load this page")).toBeVisible();
+  await expect(page.getByText("Sample addon didn't answer.")).toBeVisible();
+  expect(await focused(page)).toBe('try again');
+  await expect(page).toHaveScreenshot('addons-failed.png');
+  await press(page, 'ok');
+  await expect(page.locator('[data-card]')).toHaveCount(8);
+  expect(seen.filter((s) => s.path === DISCOVER).length).toBe(2);
+});
+
+test('a page with nothing in it says "nothing here yet" and the addon\'s sentence; a page gone goes back', async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [KEPT]: answerOf('kept-empty') }, harness('kept', 'page'));
+  await expect(page.getByText('nothing here yet')).toBeVisible();
+  await expect(page.getByText('Keep a title on its page, and it is listed here.')).toBeVisible();
+  await page.goto(harness('discover', 'page'));
+  await expect.poll(() => said(page)).toBe('gone');
+});
+
+test('a server that does not say features.extensions is asked nothing of its addons', async ({ context, page, baseURL }) => {
+  const seen = await open(page, context, baseURL!, { '/api/config': { body: { features: {} } } }, harness('find', 'group', { words: 'el' }));
+  await expect(page.locator('[data-known="off"]')).toHaveCount(1);
+  expect(seen.filter((s) => s.path.indexOf('/api/portal/') === 0)).toEqual([]);
+});

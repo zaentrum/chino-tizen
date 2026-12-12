@@ -1,11 +1,13 @@
 {
-  // The screen tests and their fixtures, type-checked on their own: they run
-  // in Node under Playwright, not in the app's program (tsconfig.json).
+  // The screen tests, their fixtures and the templates' harness, type-checked
+  // on their own: the tests run in Node under Playwright, the harness in the
+  // browser, neither in the app's program (tsconfig.json). The app's own
+  // declarations come along for the sources the harness draws.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["tests", "playwright.config.ts"],
+  "include": ["tests", "playwright.config.ts", "src/types", "src/vite-env.d.ts"],
   "exclude": []
 }

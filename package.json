@@ -9,7 +9,8 @@
     "test": "node --test src/lib/*.test.ts",
     "preview": "vite preview",
     "test:screens": "playwright test",
-    "typecheck:tests": "tsc -p tsconfig.tests.json"
+    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "build:harness": "vite build --config tests/harness/vite.config.ts"
   },
   "dependencies": {
     "hls.js": "^1.6.16",

@@ -6,17 +6,20 @@
 // app's first script runs.
 import type { BrowserContext, Page, Route } from '@playwright/test';
 
-/** An answer: a status and a JSON body (or none). */
+/** An answer: a status and a JSON body (or none), or the bytes of a file
+ *  with their type. */
 export interface Answer {
   status?: number;
   body?: unknown;
   headers?: Record<string, string>;
+  raw?: Buffer;
+  contentType?: string;
 }
 
 /** What the fake server answers: by the request's path under /api, with its
- *  query. A function sees the request and answers it, or undefined to fall
- *  through to the defaults. */
-export type Answers = Record<string, Answer | ((route: Route) => Answer | undefined)>;
+ *  query. A function sees the request and answers it - when it likes - or
+ *  gives undefined for a 404. */
+export type Answers = Record<string, Answer | ((route: Route) => Answer | undefined | Promise<Answer | undefined>)>;
 
 /** The account signed in on the TV. */
 export const ACCOUNT = { sub: 'viewer', name: 'Viewer', accessToken: 'token-viewer' };
@@ -57,17 +60,20 @@ export async function serve(context: BrowserContext, page: Page, baseURL: string
     const path = url.pathname + url.search;
     seen.push({ method: route.request().method(), path, headers: route.request().headers() });
     const found = all[path] ?? all[url.pathname];
-    const answer = typeof found === 'function' ? found(route) : found;
+    const answer = typeof found === 'function' ? await found(route) : found;
     if (!answer) {
       await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not_found"}' });
       return;
     }
-    await route.fulfill({
-      status: answer.status ?? 200,
-      contentType: 'application/json',
-      headers: answer.headers,
-      body: answer.body === undefined ? '' : JSON.stringify(answer.body),
-    });
+    await route
+      .fulfill({
+        status: answer.status ?? 200,
+        contentType: answer.contentType ?? 'application/json',
+        headers: answer.headers,
+        body: answer.raw ?? (answer.body === undefined ? '' : JSON.stringify(answer.body)),
+      })
+      // A page that went meanwhile takes no answer.
+      .catch(() => undefined);
   });
 
   await page.addInitScript(
