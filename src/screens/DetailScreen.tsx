@@ -663,7 +663,8 @@ function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
         </div>
       ) : null}
       {crew.length > 0 ? (
-        <div className="grid max-w-6xl grid-cols-3 gap-x-10 gap-y-6">
+        // Each role's names wrap in its column: UP and DOWN keep to it.
+        <div className="grid max-w-6xl grid-cols-3 gap-x-10 gap-y-6" data-focus-columns="">
           {crew.map((group) => (
             <div key={group.role} className="min-w-0">
               <div className="mb-2 text-base text-muted">{group.label}</div>
