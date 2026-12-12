@@ -21,7 +21,13 @@ import type { Timers } from './contributionContent.ts';
 /** A group is asked from the second character of the words on. */
 export const GROUP_FROM_CHARACTERS = 2;
 
-/** How long after the last key a group is asked (19.5.1). */
+/** How long after the last key a group is asked (19.5.1). As long as search's
+ *  own wait for the library (SearchScreen's DEBOUNCE_MS), whose timer is set
+ *  first: so the library's search for new words always begins the moment
+ *  before their group is asked. SearchGroups' `done` compares the words all
+ *  the same, so that a group is heard only after the library's search for its
+ *  own words; with the two waits as they are, nothing else could happen. Who
+ *  changes one wait keeps that comparison. */
 export const GROUP_AFTER_KEY_MS = 250;
 
 /** The words a group is handed are 200 characters at the most (19.3.2). */

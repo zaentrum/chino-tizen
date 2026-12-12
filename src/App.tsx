@@ -49,6 +49,9 @@ function MainApp(): JSX.Element {
     case 'browse':
       return <BrowseScreen />;
     case 'detail':
+      // Not keyed by the id: one title's screen opened from another's is the
+      // same screen, loading anew, and it draws no addon sections while it
+      // loads (@/components/addons/TitleSections).
       return <DetailScreen id={params.id} />;
     case 'search':
       return <SearchScreen />;
