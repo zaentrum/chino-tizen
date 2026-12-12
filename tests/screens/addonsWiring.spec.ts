@@ -6,6 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, held, LIST_PATH } from '../fixtures/addons';
 import { serve, type Answer, type Seen, type TestAccount } from '../fixtures/fakeServer';
+import { stopClock } from '../fixtures/remote';
 
 const NOW = Date.parse('2026-12-12T18:11:08Z');
 const DISCOVER = '/api/portal/contributions/chino/sample/discover';
@@ -36,11 +37,14 @@ async function show(page: Page, state: 'hidden' | 'visible'): Promise<void> {
 }
 
 test('the list is read again every five minutes while the app is shown, and once it is shown again', async ({ context, page, baseURL }) => {
-  await page.clock.install({ time: NOW });
+  // The clock stands still from the start: five minutes on from the first
+  // read is the second one, and not beyond - where the app gives up on a
+  // request it has no answer for (30 s), which a clock that ran on would
+  // reach before the fake server answered.
+  await stopClock(page, NOW);
   const seen = await serve(context, page, baseURL!, addonServer({ [DISCOVER]: answerOf('discover') }));
   await page.goto(PAGE);
   await expect(page.locator('[data-card]')).toHaveCount(8);
-  await page.clock.pauseAt(NOW + 60_000);
   expect(asksFor(seen, LIST_PATH)).toHaveLength(1);
   await page.clock.runFor(FIVE_MINUTES);
   await expect.poll(() => asksFor(seen, LIST_PATH).length).toBe(2);
