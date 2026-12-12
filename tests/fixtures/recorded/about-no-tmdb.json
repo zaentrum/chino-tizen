@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/about?title=demo-coffee-run"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "facts": [],
+    "key": "about",
+    "template": "facts",
+    "title": "about this open title"
+  }
+}

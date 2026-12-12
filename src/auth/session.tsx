@@ -192,6 +192,20 @@ class AuthStore {
     return this.refreshAccount(active, true);
   }
 
+  /** The access token of the account `sub`, active or not; null where the
+   *  TV holds no such account. A call made for one account goes with its
+   *  bearer even where another became active meanwhile. */
+  tokenOf(sub: string): string | null {
+    return this.blob.accounts.find((a) => a.sub === sub)?.accessToken ?? null;
+  }
+
+  /** Forces a refresh of the account `sub`, active or not: an addon's call
+   *  that a 401 answered (@/lib/contributionCalls). null where the account
+   *  left, or the sign-in service didn't renew it. */
+  renew(sub: string): Promise<string | null> {
+    return this.refreshAccount(sub, true);
+  }
+
   private refreshAccount(sub: string, force = false): Promise<string | null> {
     const existing = this.refreshing.get(sub);
     if (existing) return existing;

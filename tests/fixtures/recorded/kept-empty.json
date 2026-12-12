@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/kept"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "empty": "Keep a title on its page, and it is listed here.",
+    "items": [],
+    "key": "kept",
+    "template": "list",
+    "title": "kept"
+  }
+}

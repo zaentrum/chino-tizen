@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino?schema=1"
+  },
+  "status": 200,
+  "headers": {
+    "etag": "\"bf3cc669a976e49680cbc86463e235ae\"",
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-cache"
+  },
+  "body": {
+    "contributions": [],
+    "newer": [],
+    "readAt": "2026-12-10T23:12:37Z",
+    "schema": 1
+  }
+}

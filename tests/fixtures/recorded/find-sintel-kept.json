@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/find?words=sin"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "items": [
+      {
+        "badge": {
+          "text": "kept",
+          "tone": "green"
+        },
+        "line": "2010",
+        "open": {
+          "item": "demo-sintel"
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.rGSDVUfQt2TM_M8NmNmZCzak4j2gq7AZ1ZDStbX5wmNuCFmM_pIVEqgM0MCIFETcTIHAGO6Xk2H-cwPsZ9FiySa3xzYJp8G2e3AWNzVb1vFpMoEeq8FrNe8IxmOrwYMkxHRnsZuRQ7XvkI2bPJHm3f-tJmPXqJO4-n2xUw8BsThvhNPKqv8jEpABTyluUmDxWcCujCj142g52e5BqpMPVA",
+        "title": "Sintel"
+      }
+    ],
+    "key": "find",
+    "template": "cards",
+    "title": "open titles"
+  }
+}

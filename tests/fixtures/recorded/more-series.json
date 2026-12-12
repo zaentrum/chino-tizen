@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/more?title=demo-pioneer-one"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "items": [
+      {
+        "line": "2008",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "1",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.TW2-3x8qg7ZyYU1RxwyWwubUhiC2DwG9OWb9HBc1R09Py2fKYbV-b37PmQmDim76TQx5rtfA3n-3K_7NPGPWorHQAGe5iwSMg2t6RbQwGGQ5lauBifLvOc3WHbdXq4_L6SFo-jKlJ4qPZP_xL3yz_3pftqwFCVCEmcktbvlGA5GYEkOdxGsytBVlYTvDBWwd9uEQieEy6zq5D--V7hf-lJHN_cIvjmIB",
+        "title": "Big Buck Bunny"
+      },
+      {
+        "line": "2006",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "2",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.ckd1aZcZ1mp_2-xg5yxVFiQ-hHWVc4ejZUH1w53T2vBeZ4v9rn-TvoC1hUIlhoHn0InzLpdPT-OotigfoNTgLJDoTSusBCe3dOrWXZDvkucfSLbI56TNX5X8FlZw0SUXHTO6G5tM7SR9oPPmY90_K6i6G7B_UIFjGLl-IdlLDQ_Cakl4okqsCkoORlyVRV2hYkXeeEqkLNtiN3VZSgb2PsQY41K_4p5Q7Q",
+        "title": "Elephants Dream"
+      },
+      {
+        "line": "2010",
+        "open": {
+          "item": "demo-sintel"
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.JCzEAeg0QbLSR-oQEKzZVODdJj1poPyXAzmfd2nUQnhyJ5lenosVKrIjd4fMZKyjyiHBsmJpUrHpZH6zDF4iZrTZ-qQDfqSv1xRZaegIXEYS7zaq-HiAlarqsWQ39V6FK0y3rxOQ48d8R2_-_6_eBD_3oqfQJsZfSs8RSFV4eM9NQX3qe8jnZE5px62yNycVSdJXBnoacEYApXTPnrBU0A",
+        "title": "Sintel"
+      },
+      {
+        "line": "2012",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "4",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.Ip7N7rK3HzrLSKyFSdIvlLETrsNMSnePfiFwhkzRC_PtVD4cGqFzwxKrzibOAYZzVSUxgECj3MwYx5yqsWLpc3CeflPJd5TZeZG51cwJ_RfTZVNPyxHkkvTjBUO7Cm9Y88GKoOQLkarhkGTtaVQJEhALsN1kiVr7g0MZ4SaTxxGrH41Mu_AoBbSOI97RZ6DyZPXg0IXZJHeRwCGiWRSmfO1pa19NIOCO",
+        "title": "Tears of Steel"
+      },
+      {
+        "line": "2017",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "5",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.wntZeNq_N9OvxkKJjlMjavfOuRcjo3wf9bfTfvCOtHhOZqbc77k0Z4IMFEeT2rnKEtDO5RtHxx4zw7G5jnfRzgOMkLWMOZ9rilCSR0rPSzp46p8CvEYcYBiUvYAgON9GWfAcmki5dVh7U22EJkb5Qz9Pt6JOCHK8V1yzYQ82Ew0LdnExjE5jHuf0fAyzIfaz4dsi4OLrd00u3XeJaltYEnorRw",
+        "title": "Agent 327: Operation Barbershop"
+      },
+      {
+        "line": "2018",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "6",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.anv6JYXV5JGcNsUtyPhOdB0_vMg9zbnJhp2VGYvQU4yYxQ9NesMPfw0t6mG51pR4IdCj5q3yoxdzL1p_9yQHvP2L4EExzmcgUl-aXDLoXmmckhcrJDAht0-hNCj49DkJkZUWQPFiSD5Qmj2gwOgPLa_qkoCsxz-Bw4Rx1aA5JLztqwqVRwPi7a6lbfo9kVxzShh8m1f5mKNIUTqNKBc",
+        "title": "HERO"
+      },
+      {
+        "line": "2019",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "7",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.Ms2fDSLofV7jrS_qo2hE7Dbxbe97PNzM1kBcEcSfV3FvjovymZqj0nWOse_W1-ZQE1PntjLWt7kWVULQsTd6JmRsJNT5tLjT3MVXRT_Wg9p8781s8QoXxKCYMSLV7QH4J0lsfnFjkZtGoehI8I7gtTnTtcRJiB7b_sTJlU0ujzBJij0IMKvDqJDzrf8oBzzvE7V8ha0yR2dgiw2c29ofcw",
+        "title": "Spring"
+      }
+    ],
+    "key": "more",
+    "template": "cards",
+    "title": "more open titles"
+  }
+}

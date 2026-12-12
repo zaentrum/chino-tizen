@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/find?words=hero"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "items": [
+      {
+        "line": "2018",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "6",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.97L7YQ9lksG9eYpXwoDiYSJatboii8-Ls6JWuVJcWZqhouqA65OD8B33oIWiE-fyipIDM684Uv2A-fW5A5izl2q51e1y1TSuQq-3xSEQjEa6gKO2XrkWxlWbCjgx64yDALXY_HT-v0VRDfqT3_yFsnK9CMQkvL6N_wy5HlAZfB3Vvj7MkIS8JDghchex_DcFRdr0HBG5m3coK92GVqo",
+        "title": "HERO"
+      }
+    ],
+    "key": "find",
+    "template": "cards",
+    "title": "open titles"
+  }
+}

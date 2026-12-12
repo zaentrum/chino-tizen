@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino?schema=1",
+    "headers": {
+      "If-None-Match": "\"9a398d4abff739e284a7ca5605ada1c3\""
+    }
+  },
+  "status": 304,
+  "headers": {
+    "etag": "\"9a398d4abff739e284a7ca5605ada1c3\"",
+    "cache-control": "private, no-cache"
+  },
+  "body": null
+}

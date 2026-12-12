@@ -11,9 +11,10 @@
 // runs the background token-refresh timer.
 
 import { FocusProvider } from './tv/focus';
-import { AuthProvider, useAuth } from './auth/session';
+import { AuthProvider, authStore, useAuth } from './auth/session';
 import { serverConfigStore } from './state/serverConfig';
 import { useNoticesPolling } from './state/notices';
+import { useContributionsReading } from './state/contributions';
 import { useRoute, matchRoute } from './router';
 import Spinner from './components/Spinner';
 
@@ -41,6 +42,9 @@ function MainApp(): JSX.Element {
   // signed in — this tree is mounted only then — for the top bar's bell.
   const { account } = useAuth();
   useNoticesPolling(account?.sub ?? null);
+  // What the server's addons add, for the account active on this server,
+  // kept current the same way (@/state/contributions).
+  useContributionsReading(account?.sub ?? null, authStore.getApiBase());
   switch (name) {
     case 'browse':
       return <BrowseScreen />;

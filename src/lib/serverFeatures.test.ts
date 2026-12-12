@@ -1,0 +1,112 @@
+// node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ServerFeatures, extensionsOffered } from './serverFeatures.ts';
+
+// What the connected server offers (GET /api/config, its features; docs/chino,
+// addons in the apps 19.4.1, change 19.C17).
+
+test('19.C17: features.extensions is on only where /api/config says true', () => {
+  assert.equal(extensionsOffered({ features: { extensions: true } }), true);
+  for (const raw of [
+    { features: { extensions: 'true' } },
+    { features: { extensions: 1 } },
+    { features: {} },
+    { features: null },
+    {},
+    null,
+    'extensions',
+  ]) {
+    assert.equal(extensionsOffered(raw), false, JSON.stringify(raw));
+  }
+});
+
+function later<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test('19.C17: the server is asked once a session; its answer holds, and nothing is known before it', async () => {
+  const asked: string[] = [];
+  const f = new ServerFeatures(
+    () => 'https://media.example.org/api',
+    async (base) => {
+      asked.push(base);
+      return { features: { extensions: true } };
+    },
+  );
+  assert.equal(f.extensions(), null);
+  await f.learn();
+  assert.equal(f.extensions(), true);
+  await f.learn();
+  assert.deepEqual(asked, ['https://media.example.org/api']);
+});
+
+test('19.C17: a request that fails is no answer for now, and is asked again; one ask at a time', async () => {
+  let fails = true;
+  const pending: ReturnType<typeof later<unknown>>[] = [];
+  const f = new ServerFeatures(
+    () => 'https://media.example.org/api',
+    () => {
+      if (fails) throw new Error('thrown before its promise');
+      const p = later<unknown>();
+      pending.push(p);
+      return p.promise;
+    },
+  );
+  await f.learn();
+  assert.equal(f.extensions(), null);
+  fails = false;
+  const a = f.learn();
+  const b = f.learn();
+  assert.equal(pending.length, 1, 'one ask at a time');
+  pending[0].reject(new TypeError('Failed to fetch'));
+  await Promise.all([a, b]);
+  assert.equal(f.extensions(), null);
+  const c = f.learn();
+  assert.equal(pending.length, 2, 'asked again');
+  pending[1].resolve({ features: {} });
+  await c;
+  assert.equal(f.extensions(), false);
+});
+
+test('19.C17: another server connected knows nothing of the one before, and an answer of the one before keeps nothing', async () => {
+  let base: string | null = 'https://one.example.org/api';
+  const pending = new Map<string, ReturnType<typeof later<unknown>>>();
+  const f = new ServerFeatures(
+    () => base,
+    (b) => {
+      const p = later<unknown>();
+      pending.set(b, p);
+      return p.promise;
+    },
+  );
+  const first = f.learn();
+  pending.get('https://one.example.org/api')!.resolve({ features: { extensions: true } });
+  await first;
+  assert.equal(f.extensions(), true);
+  base = 'https://two.example.org/api';
+  assert.equal(f.extensions(), null);
+  const second = f.learn();
+  base = 'https://three.example.org/api';
+  pending.get('https://two.example.org/api')!.resolve({ features: { extensions: true } });
+  await second;
+  assert.equal(f.extensions(), null);
+  base = null;
+  assert.equal(f.extensions(), null);
+  await f.learn();
+  assert.equal(pending.size, 2, 'no server: nothing asked');
+  const throwing = new ServerFeatures(
+    () => {
+      throw new Error('config unreadable');
+    },
+    async () => ({ features: { extensions: true } }),
+  );
+  await throwing.learn();
+  assert.equal(throwing.extensions(), null);
+});

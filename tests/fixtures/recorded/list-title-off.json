@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino?schema=1"
+  },
+  "status": 200,
+  "headers": {
+    "etag": "\"63f7c60a75eaefb92c1f9bca25c9d798\"",
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-cache"
+  },
+  "body": {
+    "contributions": [
+      {
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "key": "find",
+        "slot": "search.group",
+        "template": "cards",
+        "title": "open titles",
+        "icon": ""
+      },
+      {
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "key": "about",
+        "slot": "title.section",
+        "template": "facts",
+        "title": "about this open title",
+        "icon": ""
+      },
+      {
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "key": "more",
+        "slot": "title.section",
+        "template": "cards",
+        "title": "more open titles",
+        "icon": ""
+      },
+      {
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "key": "discover",
+        "slot": "page",
+        "template": "rows",
+        "title": "discover",
+        "icon": "globe"
+      },
+      {
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "key": "kept",
+        "slot": "page",
+        "template": "list",
+        "title": "kept",
+        "icon": "list-video"
+      }
+    ],
+    "newer": [],
+    "readAt": "2026-12-10T22:56:22Z",
+    "schema": 1
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/about?title=demo-pioneer-one"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "facts": [
+      {
+        "label": "year",
+        "text": "2010"
+      },
+      {
+        "label": "kind",
+        "text": "series"
+      },
+      {
+        "label": "episodes",
+        "text": "6"
+      }
+    ],
+    "key": "about",
+    "template": "facts",
+    "title": "about this open title"
+  }
+}

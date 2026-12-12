@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/kept"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "empty": "Keep a title on its page, and it is listed here.",
+    "items": [
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Pioneer One? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 8
+            }
+          }
+        ],
+        "line": "2010",
+        "note": "A capsule falls from the sky, and the young man inside it says he grew up on Ma…",
+        "open": {
+          "item": "demo-pioneer-one"
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.HRLGaiu-rKDpoP7Iie3SZaXkT5Ff0hlSjNLuxcjlDjvmgqCmZGuW-_BsFRiuJj3_Kq4B08SnJZt3frEKaV9GkLsUKzFrTLDMFD3fGEjC2LPtsf_wRH88J9LyPx2ld3RIyHWRafhlQMrUQZ4zOXWzPs0KssxYPw9W82UJeY1syhoq2Hu3mqFKKv_SQOOT_V2nxQddBOoEYpsXmbff-mxb8z6y49A6",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-10T18:11:08Z",
+        "title": "Pioneer One"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Tears of Steel? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 4
+            }
+          }
+        ],
+        "line": "2012",
+        "note": "In a future Amsterdam, a group of scientists tries to save the world from an ar…",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "4",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.5ONo5LG7t-mHZMtTGCfrZl1rsliJPel2Gg_sIQF4ZqIY4VaG8fNkK8MdsSg-AO4mSmATjmynuQcTFMb5QcZQhpsxvEjNU89KZ-BCk3oBVlY2L0-qw_zGAuuYnQekhlgujZtPfqnPaMKskRjKU7nrjm57L5wq2XyA4PdtqJDoCrlhvH13mH8KWG8-WBWBat0-5cPUdab-P-AkA9jYIMEDbYpXECt-jxSg",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-10T18:11:08Z",
+        "title": "Tears of Steel"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Sintel? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 3
+            }
+          }
+        ],
+        "line": "2010",
+        "note": "A young woman searches the land for the baby dragon she once cared for.",
+        "open": {
+          "item": "demo-sintel"
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.M0mOWFicPjMLN0jKpIeOTCqdBAbMqMTVtVQSKz50xC6oiKMGFHz05aIzRramXZmDy9H-pmEyLS_SXqmB6iYEfcTBjRL6XhXwJPSqtAmxqmVY51S5EhOsF6os8Dcrmm9TFTn9YbgHHDNTwtxa6Qtd66PwtVG6SZ-mNfYRjc6jzRvGoAQVaUWEyhhqqTPor6GUU32PIPxSUCsfFtbu6mSfhQ",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-10T18:11:08Z",
+        "title": "Sintel"
+      }
+    ],
+    "key": "kept",
+    "template": "list",
+    "title": "kept"
+  }
+}
