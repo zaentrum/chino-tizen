@@ -46,6 +46,14 @@ test("a group stands after the library's results: DOWN moves from them into it a
     ),
   );
   expect(card).toEqual(poster);
+  // Without a badge among them, the group's cards are as high as the
+  // library's (19.C20).
+  const heights = await Promise.all(
+    [page.locator('[data-focus-lines] .w-44:not([data-card])').first(), group(page).locator('[data-card]').nth(1)].map((l) =>
+      l.evaluate((el) => (el as HTMLElement).offsetHeight),
+    ),
+  );
+  expect(heights[1]).toBe(heights[0]);
   await press(page, 'right');
   await expectFocused(page, 'Sintel, 2010');
   await press(page, 'down');
@@ -177,6 +185,10 @@ test("a screen reader hears the next words' group only once the library is done 
   await expect(said(page)).toHaveText('Sample addon · open titles, 3 results');
 });
 
+/** How far under the field a message stands at most where it is not in the
+ *  middle of the room: mt-8 and a little. */
+const MESSAGE_AT_TOP = 60;
+
 test('a message shares the room with a group, and stands in the middle again once the next words have none', async ({ context, page, baseURL }) => {
   await serve(
     context,
@@ -193,14 +205,18 @@ test('a message shares the room with a group, and stands in the middle again onc
       page.getByText(`No results for “${words}”`).boundingBox(),
       page.locator('[data-focus-lines] button').first().boundingBox(),
     ]);
-    return message!.y - field!.y - field!.height;
+    // Not drawn at this moment (the library searching again): no answer yet.
+    return message && field ? message.y - field.y - field.height : NaN;
   };
+  await expect(page.getByText('No results for “el”')).toBeVisible();
   await expect(group(page)).toBeVisible();
-  const beside = await under('el');
+  // Beside a group the message stands at the top, under the field: the
+  // screen moves it there as it hears the group shows, a moment later.
+  await expect.poll(() => under('el')).toBeLessThan(MESSAGE_AT_TOP);
   await type(page, 'x');
   await expect(page.getByText('No results for “elx”')).toBeVisible();
   await expect(group(page)).toHaveCount(0);
-  await expect.poll(() => under('elx')).toBeGreaterThan(beside + 100);
+  await expect.poll(() => under('elx')).toBeGreaterThan(MESSAGE_AT_TOP + 100);
 });
 
 test("a group answered before the library shows under its search, and keeps the focus as the library's results come above it", async ({ context, page, baseURL }) => {
@@ -221,7 +237,7 @@ test("a group answered before the library shows under its search, and keeps the 
   await expect(said(page)).toHaveText('Sample addon · open titles, 3 results');
 });
 
-test("OK on a library title's card opens its page, and BACK comes back to the words, the results and the card; a page of the addon opens nothing yet", async ({ context, page, baseURL }) => {
+test("OK on a card opens a library title's screen, or the addon's page for one thing, and BACK comes back to the words, the results and the card", async ({ context, page, baseURL }) => {
   const seen = await serve(
     context,
     page,
@@ -230,6 +246,7 @@ test("OK on a library title's card opens its page, and BACK comes back to the wo
       [SEARCH]: found(films(9)),
       [FIND]: cardsOf('find-el', 4, (i) => (i === 2 ? { item: 'film-5' } : { key: 'title', with: { id: '3', kind: 'movie' } })),
       ...title({ id: 'film-5', type: 'movie', title: 'Film 5' }),
+      '/api/portal/contributions/chino/sample/title': answerOf('title-sintel'),
     }),
   );
   await page.goto('/search');
@@ -242,10 +259,13 @@ test("OK on a library title's card opens its page, and BACK comes back to the wo
   await expectFocused(page, /^Film 1/);
   await press(page, 'down', 'down');
   await expectFocused(page, 'Open title 1, 2006');
-  await expect(group(page).getByRole('link')).toHaveCount(1);
+  await expect(group(page).getByRole('link')).toHaveCount(4);
   await press(page, 'ok');
-  await page.waitForTimeout(200);
-  await expect(page, 'a page for one thing has no screen yet').toHaveURL(/\/search$/);
+  await expect(page, "the addon's page for one thing, with the values that opened it").toHaveURL(/\/addon\/sample\/title\?id=3&kind=movie$/);
+  await expectFocused(page, 'keep');
+  await back(page);
+  await expect(page).toHaveURL(/\/search$/);
+  await expectFocused(page, 'Open title 1, 2006');
   await press(page, 'right', 'right', 'ok');
   await expect(page).toHaveURL(/\/detail\/film-5$/);
   await expectFocused(page, 'Play');
@@ -255,7 +275,7 @@ test("OK on a library title's card opens its page, and BACK comes back to the wo
   await expect(page.getByRole('heading', { name: '9 results for “el”' })).toBeVisible();
   await expectFocused(page, 'Open title 3, 2012');
   expect(await inView(group(page))).toBe(true);
-  expect(wordsOf(seen), 'asked again as the screen opens again').toEqual(['?words=el', '?words=el']);
+  expect(wordsOf(seen), 'asked again as the screen opens again').toEqual(['?words=el', '?words=el', '?words=el']);
 });
 
 test("BACK from a title of the library's gives the focus back to its card, and from a person's page to the person", async ({ context, page, baseURL }) => {

@@ -200,7 +200,7 @@ for (const [what, answer] of [
   });
 }
 
-test("OK on a library title's card opens its screen, and BACK gives the focus back to the card; a page of the addon opens nothing yet", async ({ context, page, baseURL }) => {
+test("OK on a card opens a library title's screen, or the addon's page for one thing, and BACK gives the focus back to the card", async ({ context, page, baseURL }) => {
   const seen = await serve(
     context,
     page,
@@ -210,6 +210,7 @@ test("OK on a library title's card opens its screen, and BACK gives the focus ba
       [MORE]: answerOf('more-series'),
       ...title(PIONEER, { similar: films(3), episodes: EPISODES }),
       ...title(SINTEL),
+      '/api/portal/contributions/chino/sample/title': answerOf('title-sintel'),
     }),
   );
   await page.goto('/detail/demo-pioneer-one');
@@ -217,12 +218,15 @@ test("OK on a library title's card opens its screen, and BACK gives the focus ba
   const cards = section(page).locator('[data-card]');
   const libraryCard = await cards.evaluateAll((all) => all.findIndex((el) => (el.getAttribute('aria-label') ?? '').startsWith('Sintel')));
   expect(libraryCard).toBeGreaterThan(0);
-  await expect(section(page).getByRole('link')).toHaveCount(1);
+  await expect(section(page).getByRole('link')).toHaveCount(7);
   for (let i = 0; i < 8 && !(await focused(page)).startsWith('Big Buck Bunny'); i++) await press(page, 'down');
   await expectFocused(page, 'Big Buck Bunny, 2008');
   await press(page, 'ok');
-  await page.waitForTimeout(200);
-  await expect(page, 'a page for one thing has no screen yet').toHaveURL(/\/detail\/demo-pioneer-one$/);
+  await expect(page, "the addon's page for one thing").toHaveURL(/\/addon\/sample\/title\?id=1&kind=movie$/);
+  await expectFocused(page, 'keep');
+  await back(page);
+  await expect(page).toHaveURL(/\/detail\/demo-pioneer-one$/);
+  await expectFocused(page, 'Big Buck Bunny, 2008');
   for (let i = 0; i < libraryCard; i++) await press(page, 'right');
   await press(page, 'ok');
   await expect(page).toHaveURL(/\/detail\/demo-sintel$/);
@@ -232,7 +236,7 @@ test("OK on a library title's card opens its screen, and BACK gives the focus ba
   await expect(page).toHaveURL(/\/detail\/demo-pioneer-one$/);
   await expectFocused(page, /^Sintel/);
   expect(await inView(section(page).nth(1))).toBe(true);
-  expect(asked(seen, MORE)).toEqual(['?title=demo-pioneer-one', '?title=demo-sintel', '?title=demo-pioneer-one']);
+  expect(asked(seen, MORE)).toEqual(['?title=demo-pioneer-one', '?title=demo-pioneer-one', '?title=demo-sintel', '?title=demo-pioneer-one']);
 });
 
 test('BACK gives the focus back to the title of "more like this" and to the person that was opened', async ({ context, page, baseURL }) => {

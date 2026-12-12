@@ -238,9 +238,14 @@ test('a page for one thing without an action starts on its first card; a warning
 });
 
 for (const [what, key, values, shape] of [
-  ['rows: two titles and two lines of posters', 'discover', {}, 14],
-  ['a list: five rows', 'kept', {}, 5],
-  ['one thing: a poster and three lines', 'title', { kind: 'movie', id: '3' }, 4],
+  // Two titles; two lines of eight posters, running past the screen's edge,
+  // each with a bar for its title and one for its line.
+  ['rows: two titles and two lines of posters, each with its title and its line', 'discover', {}, 2 + 2 * 8 * 3],
+  // Four tiles, each with its picture and three lines.
+  ['a list: four rows, each with its picture and three lines', 'kept', {}, 4 * 4],
+  // A poster, its title, a line, two lines of text and a button; a row's
+  // title and a line of posters.
+  ['one thing: a poster and its lines, a button, then a row', 'title', { kind: 'movie', id: '3' }, 6 + 1 + 8 * 3],
 ] as [string, string, Record<string, string>, number][]) {
   test(`the grey blocks have the shape of what loads - ${what}`, async ({ context, page, baseURL }) => {
     await open(page, context, baseURL!, { [`/api/portal/contributions/chino/sample/${key}`]: () => held<Answer>().promise }, harness(key, 'page', values));
@@ -299,4 +304,69 @@ test('a server that does not say features.extensions is asked nothing of its add
   const seen = await open(page, context, baseURL!, { '/api/config': { body: { features: {} } } }, harness('find', 'group', { words: 'el' }));
   await expect(page.locator('[data-known="off"]')).toHaveCount(1);
   expect(seen.filter((s) => s.path.indexOf('/api/portal/') === 0)).toEqual([]);
+});
+
+// ─── 19.C20: an addon's cards are one size ───────────────────────────────────
+
+/** Every card: its height, whether it keeps its line's place, and what its
+ *  badge's place holds - 'shown', 'kept' empty, or 'none'. */
+const cardsMeasured = (page: Page) =>
+  page.locator('[data-card]').evaluateAll((els) =>
+    els.map((el) => ({
+      height: (el as HTMLElement).offsetHeight,
+      line: el.querySelector('[data-card-line]') !== null,
+      badge: el.querySelector('[data-card-badge]')?.getAttribute('data-card-badge') ?? 'none',
+    })),
+  );
+
+test('19.C20: a line of cards with and without a line and a badge: one size, each keeping both places', async ({ context, page, baseURL }) => {
+  const body = JSON.parse(JSON.stringify(cardsOf('find-el', 4).body)) as { items: { line: string; badge?: unknown }[] };
+  body.items[0].badge = { text: 'asked for', tone: 'blue' };
+  body.items[1].line = '';
+  body.items[3].line = '';
+  for (const item of body.items.slice(1)) delete item.badge;
+  await open(page, context, baseURL!, { [FIND_EL]: { body } }, harness('find', 'group', { words: 'el' }));
+  await expect(page.locator('[data-card]')).toHaveCount(4);
+  await still(page);
+  const cards = await cardsMeasured(page);
+  expect(cards.map((c) => [c.line, c.badge])).toEqual([
+    [true, 'shown'],
+    [true, 'kept'],
+    [true, 'kept'],
+    [true, 'kept'],
+  ]);
+  expect(new Set(cards.map((c) => c.height)).size, 'every card one size').toBe(1);
+});
+
+test("19.C20: a page whose only badge is in another row: every card of every row keeps a badge's place", async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [DISCOVER]: answerOf('discover') }, harness('discover', 'page'));
+  await expect(page.locator('[data-card]')).toHaveCount(8);
+  await still(page);
+  const cards = await cardsMeasured(page);
+  expect(cards.map((c) => c.badge)).toEqual([...Array<string>(7).fill('kept'), 'shown']);
+  expect(new Set(cards.map((c) => c.height)).size, 'one size across the rows').toBe(1);
+});
+
+test("19.C20: a page for one thing's sections count as one: a badge in the second keeps a place in the first", async ({ context, page, baseURL }) => {
+  const body = JSON.parse(JSON.stringify(recorded('title-sintel').body)) as { sections: { title: string; items: { badge?: unknown }[] }[] };
+  for (const item of body.sections[0].items) delete item.badge;
+  const again = JSON.parse(JSON.stringify(body.sections[0])) as { title: string; items: { badge?: unknown }[] };
+  again.title = 'again';
+  again.items = again.items.slice(0, 2);
+  again.items[1].badge = { text: 'asked for', tone: 'amber' };
+  body.sections = [body.sections[0], again];
+  await open(page, context, baseURL!, { [TITLE]: { body } }, harness('title', 'page', { kind: 'movie', id: '3' }));
+  await expect(page.locator('[data-card]')).toHaveCount(body.sections[0].items.length + 2);
+  const cards = await cardsMeasured(page);
+  expect(cards.filter((c) => c.badge === 'shown')).toHaveLength(1);
+  expect(cards.filter((c) => c.badge === 'none')).toHaveLength(0);
+  expect(new Set(cards.map((c) => c.height)).size).toBe(1);
+});
+
+test("19.C20: a content without any badge keeps no badge's place", async ({ context, page, baseURL }) => {
+  await open(page, context, baseURL!, { [FIND_EL]: answerOf('find-el') }, harness('find', 'group', { words: 'el' }));
+  await expect(page.locator('[data-card]')).toHaveCount(3);
+  const cards = await cardsMeasured(page);
+  expect(cards.map((c) => c.badge)).toEqual(['none', 'none', 'none']);
+  expect(new Set(cards.map((c) => c.height)).size).toBe(1);
 });

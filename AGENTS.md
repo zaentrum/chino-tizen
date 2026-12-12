@@ -135,12 +135,12 @@ under the screen tests, whose fake server answers it.
 - The screen tests run in a current Chromium, not in a TV's browser engine.
   What an older engine makes of a stylesheet is tested for the addons'
   templates alone, and what it makes of the app's JavaScript not at all.
-- Of what the server's addons add, search has its groups and a title's screen
-  its sections; a page of an addon and a page for one thing are drawn in the
-  templates' harness only: no screen of the app places them yet, and a card
-  that leads to one opens nothing. A read of a contribution that its place
-  stopped is ignored, not aborted, and an older TV engine that knows no
-  cache mode may keep an addon's picture in its HTTP cache.
+- Of what the server's addons add, search has its groups, a title's screen
+  its sections, and the frame an addon's pages behind **more**; a page's
+  actions, a notice's page and settings' group **addons** are later stages'.
+  A read of a contribution that its place stopped is ignored, not aborted,
+  and an older TV engine that knows no cache mode may keep an addon's picture
+  in its HTTP cache.
 - The `.wgt` and its signing: only on a push to `main` with the certificate
   secrets.
 

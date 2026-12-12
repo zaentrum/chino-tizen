@@ -9,7 +9,8 @@
 import { useLayoutEffect, useMemo } from 'react';
 import type { Contribution } from '@/lib/contributions';
 import { cardsShown } from '@/lib/contributionContent';
-import { openPath, reachableOpens } from '@/lib/addonPages';
+import { opensOf, reachableOpens } from '@/lib/addonPages';
+import { useContributions } from '@/state/contributions';
 import { openFrom } from '@/tv/returning';
 import { AddonContent, useContentPlace } from './AddonPlace';
 import { AddonHeading } from './AddonTemplates';
@@ -35,9 +36,13 @@ export function AddonSection({
   className?: string;
 }): JSX.Element | null {
   const { shown } = useContentPlace(c, place, values);
+  // A card opens a library title's screen, or a page for one thing of the
+  // same addon where the person's list names it.
+  const { contributions } = useContributions();
+  const opens = useMemo(() => opensOf(c.addon, contributions), [c.addon, contributions]);
   const drawn = useMemo(
-    () => (shown.shows === 'content' ? { content: reachableOpens(shown.content, openPath), now: Date.now() } : null),
-    [shown],
+    () => (shown.shows === 'content' ? { content: reachableOpens(shown.content, opens), now: Date.now() } : null),
+    [shown, opens],
   );
   const cards = cardsShown(shown);
   useLayoutEffect(() => {
@@ -60,7 +65,7 @@ export function AddonSection({
         keyPrefix={sectionKeyPrefix(place, c)}
         now={drawn.now}
         onOpen={(open) => {
-          const path = openPath(open);
+          const path = opens(open);
           if (path) openFrom(path);
         }}
       />

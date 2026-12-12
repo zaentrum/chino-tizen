@@ -22,6 +22,10 @@ export function TitleSections({
     <div>
       {sections.map((c) => (
         <AddonSection
+          // With the title: a section of the title before never shows for the
+          // next. Today the key changes nothing - the screen is reused for
+          // another title (App.tsx), but draws no sections while that loads -
+          // and it keeps so if that changes.
           key={`${c.addon}/${c.key} ${titleId}`}
           c={c}
           place="section"

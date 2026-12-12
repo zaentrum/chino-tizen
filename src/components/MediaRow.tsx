@@ -8,6 +8,7 @@
 // a visible scrollbar would just be 10-foot clutter.
 import type { Item } from '@/api/types';
 import { FocusableCard } from './FocusableCard';
+import { ROW_TITLE } from './cardFaces';
 
 interface MediaRowProps {
   title: string;
@@ -34,7 +35,7 @@ export function MediaRow({
   if (items.length === 0) return null;
   return (
     <div className="mb-8">
-      <h2 className="mb-4 text-2xl font-semibold text-text">{title}</h2>
+      <h2 className={`mb-4 ${ROW_TITLE}`}>{title}</h2>
       {/* gap-4 + py-3 give the focused card's scale-105 room to grow without
           clipping; overflow-x-hidden because the focus engine scrolls. */}
       <div className="flex gap-4 overflow-x-hidden py-3">

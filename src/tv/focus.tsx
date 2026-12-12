@@ -27,7 +27,9 @@
 //
 // A screen that is read line by line says so on what holds its lines
 // (`data-focus-lines`): in there UP and DOWN go to the next line, never past a
-// short one, and DOWN stays on the last (@/lib/focusLines). The last line
+// short one, and DOWN stays on the last (@/lib/focusLines). In a grid whose
+// columns are lines of their own (`data-focus-columns`: the crew's roles, each
+// wrapping in its column) they keep to the column. The last line
 // brings the screen's end into view, with what takes no focus under it. A
 // part that belongs together (`data-view-whole`: a row with its heading)
 // comes into view whole with an item in it, and so does what takes no focus
@@ -47,7 +49,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { nextLine } from '@/lib/focusLines';
+import { nextPlaced, type Placed } from '@/lib/focusLines';
 import { TVKey } from './keys';
 
 /* ──────────────────────────────  Types  ────────────────────────────────── */
@@ -102,6 +104,30 @@ interface Rect {
   right: number;
   top: number;
   bottom: number;
+}
+
+// A grid whose columns UP and DOWN keep to (`data-focus-columns`), by a
+// number of its own while it is in the page.
+const grids = new WeakMap<Element, number>();
+let gridsSeen = 0;
+
+/** `el`, and the cell of a grid with columns it stands in, inside `lines`. */
+function placed(el: HTMLElement, lines: Element): Placed {
+  const box = rectOf(el);
+  const grid = el.parentElement ? el.parentElement.closest('[data-focus-columns]') : null;
+  if (!grid || !lines.contains(grid)) return { box, cell: null };
+  let cell: Element = el;
+  while (cell.parentElement && cell.parentElement !== grid) cell = cell.parentElement;
+  let n = grids.get(grid);
+  if (n === undefined) {
+    n = ++gridsSeen;
+    grids.set(grid, n);
+  }
+  const at = cell.getBoundingClientRect();
+  return {
+    box,
+    cell: { box: { left: at.left, right: at.right, top: at.top, bottom: at.bottom }, column: `${n}:${Math.round(at.left)}` },
+  };
 }
 
 function rectOf(el: HTMLElement): Rect {
@@ -285,13 +311,13 @@ function createDriver(): FocusDriver {
    *  false where there is none. */
   const moveInLines = (lines: Element, list: Focusable[], dir: 'up' | 'down'): boolean => {
     const others = list.filter((f) => f.el !== currentEl && lines.contains(f.el));
-    const boxes = others.map((f) => rectOf(f.el));
-    const to = nextLine(rectOf(currentEl!), boxes, dir);
+    const items = others.map((f) => placed(f.el, lines));
+    const to = nextPlaced(placed(currentEl!, lines), items, dir);
     if (to >= 0) {
       moves++;
       setCurrent(others[to].el, true);
     }
-    if (dir === 'down' && (to < 0 || nextLine(boxes[to], boxes, 'down') < 0)) {
+    if (dir === 'down' && (to < 0 || nextPlaced(items[to], items, 'down') < 0)) {
       scrollTo(lines, 'end');
       bringIntoView(currentEl!);
     }
@@ -476,9 +502,11 @@ export function FocusProvider({ children }: { children: ReactNode }): JSX.Elemen
   const driverRef = useRef<FocusDriver | null>(null);
   if (!driverRef.current) driverRef.current = createDriver();
   const driver = driverRef.current;
+  // The helpers work from a screen's first layout effect on: those of the
+  // children run before this provider's own, so the engine is known from its
+  // render on - the app started on a screen that puts the focus at once.
+  activeEngine = driver.engine;
 
-  // A layout effect: the helpers work from the first effect of a screen on,
-  // which runs before this one's would.
   useLayoutEffect(() => {
     activeEngine = driver.engine;
     const onKey = (e: KeyboardEvent) => driver.handleKey(e);

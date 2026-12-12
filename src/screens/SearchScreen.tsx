@@ -60,7 +60,9 @@ const PAGE_SIZE = 60;
 // Cap the people row: it sits above the title grid, so a long list would push
 // the titles below the fold. Matches SearchViewModel.PEOPLE_LIMIT.
 const PEOPLE_LIMIT = 12;
-// Debounce window for live search — same as the reference VM / mobile screen.
+// Debounce window for live search — same as the reference VM / mobile screen,
+// and as the addons' groups wait after a key (@/lib/searchGroups
+// GROUP_AFTER_KEY_MS, which says what leans on the two).
 const DEBOUNCE_MS = 250;
 // The search field's focusKey: focus returns there when the keyboard closes.
 const SEARCH_FIELD_KEY = 'search-field';

@@ -11,7 +11,6 @@
 // again for it, and an answer for the one before shows nowhere. A place that
 // went settles nothing with what comes after it.
 import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { CloudOff, Inbox, RotateCw } from 'lucide-react';
 import { useAuth } from '@/auth/session';
 import { useFocusable } from '@/tv/focus';
 import type { Contribution, Template } from '@/lib/contributions';
@@ -80,44 +79,77 @@ export function useContentPlace(
 /** The picture of a template: the addon's, through AddonPicture. */
 export const addonPicture = (path: string): ReactNode => <AddonPicture picture={path} />;
 
-/** Grey blocks in the shape of what loads, for a page after 0.4 seconds. A
- *  poster's is two wide and three high. */
-export function AddonBlocks({ template }: { template: Template }) {
-  const block = 'bg-surface-2';
-  const cards = (n: number) => (
-    <div className="flex py-4">
-      {Array.from({ length: n }, (_, i) => (
-        <div key={i} className={`mr-4 h-[16.5rem] w-44 shrink-0 last:mr-0 ${block}`} />
+/** A grey block of what loads. */
+const BLOCK = 'bg-surface-2';
+
+/** A line of card blocks, as many as a shelf has room for and the last cut at
+ *  the screen's edge, none squeezed: each a poster and two bars for its
+ *  title and its line. */
+function BlockCards() {
+  return (
+    <div className="flex overflow-hidden py-[18px]">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="mr-4 w-44 shrink-0">
+          <div className={`pt-[150%] ${BLOCK}`} />
+          <div className={`mt-[18px] h-[24px] w-3/4 ${BLOCK}`} />
+          <div className={`mt-[12px] h-[18px] w-1/3 ${BLOCK}`} />
+        </div>
       ))}
     </div>
   );
+}
+
+/** Grey blocks in the shape of what loads, for a page after 0.4 seconds, as
+ *  the design system's loading and progress has them and Android TV draws
+ *  them: rows of cards, a list's rows, or a page for one thing. A screen
+ *  reader hears "Loading"; they take no focus. */
+export function AddonBlocks({ template }: { template: Template }) {
   let shape: ReactNode;
   if (template === 'list') {
     shape = (
       <div>
-        {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className={`mb-3 h-24 w-full last:mb-0 ${block}`} />
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="mb-[16px] flex bg-surface px-4 py-3 last:mb-0">
+            <div className={`mr-6 h-[120px] w-[80px] shrink-0 ${BLOCK}`} />
+            <div className="pt-[6px]">
+              <div className={`h-[27px] w-[336px] ${BLOCK}`} />
+              <div className={`mt-[12px] h-[21px] w-[108px] ${BLOCK}`} />
+              <div className={`mt-[12px] h-[21px] w-[420px] ${BLOCK}`} />
+            </div>
+          </div>
         ))}
       </div>
     );
   } else if (template === 'detail') {
     shape = (
-      <div className="flex">
-        <div className={`mr-10 h-[21rem] w-56 shrink-0 ${block}`} />
-        <div className="flex-1">
-          <div className={`mb-4 h-12 w-2/3 ${block}`} />
-          <div className={`mb-4 h-6 w-1/3 ${block}`} />
-          <div className={`h-24 w-full ${block}`} />
+      <div>
+        <div className="flex">
+          <div className={`mr-10 h-[360px] w-[240px] shrink-0 ${BLOCK}`} />
+          <div className="flex-1">
+            <div className={`h-[60px] w-1/2 ${BLOCK}`} />
+            <div className={`mt-[24px] h-[24px] w-2/5 ${BLOCK}`} />
+            <div className={`mt-[24px] h-[24px] w-[90%] ${BLOCK}`} />
+            <div className={`mt-[12px] h-[24px] w-[70%] ${BLOCK}`} />
+            <div className={`mt-[30px] h-[60px] w-[240px] ${BLOCK}`} />
+          </div>
+        </div>
+        <div className={`mt-[60px] h-[36px] w-[336px] ${BLOCK}`} />
+        <div className="mt-[24px]">
+          <BlockCards />
         </div>
       </div>
     );
   } else {
     shape = (
       <div>
-        <div className={`mb-6 h-7 w-64 ${block}`} />
-        {cards(6)}
-        <div className={`mb-6 mt-6 h-7 w-64 ${block}`} />
-        {cards(6)}
+        {Array.from({ length: 2 }, (_, i) => (
+          <div key={i} className="pb-[48px]">
+            <div className={`h-[36px] w-[336px] ${BLOCK}`} />
+            <div className="mt-[24px]">
+              <BlockCards />
+            </div>
+          </div>
+        ))}
       </div>
     );
   }
@@ -128,16 +160,59 @@ export function AddonBlocks({ template }: { template: Template }) {
   );
 }
 
+/** The design system's empty-state picture, of the nothing-yet kind or of
+ *  the error kind: a window, and a prompt in it or a broken line, in its 160
+ *  by 120 units, drawn two pixels to the unit as chapter 19's figure has it. */
+function Illustration({ error }: { error: boolean }) {
+  const frame = '#646C7A';
+  const soft = '#2A3142';
+  const accent = error ? '#F85149' : '#58A6FF';
+  const line = (x1: number, y1: number, x2: number, y2: number, c: string) => (
+    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={1.5} strokeLinecap="square" />
+  );
+  return (
+    <svg width={320} height={240} viewBox="0 0 160 120" fill="none" aria-hidden="true" data-illustration={error ? 'error' : 'nothing-yet'}>
+      <rect x={24.75} y={18.75} width={110.5} height={82.5} stroke={frame} strokeWidth={1.5} />
+      {line(24.75, 30.75, 135.25, 30.75, frame)}
+      {line(31, 24.75, 35, 24.75, soft)}
+      {line(39, 24.75, 43, 24.75, soft)}
+      {line(47, 24.75, 51, 24.75, soft)}
+      {error ? (
+        <>
+          {line(36, 66, 64, 66, frame)}
+          {line(96, 66, 124, 66, frame)}
+          <rect x={64.75} y={60.75} width={10.5} height={10.5} stroke={accent} strokeWidth={1.5} />
+          <rect x={84.75} y={60.75} width={10.5} height={10.5} stroke={accent} strokeWidth={1.5} />
+          {line(77, 50, 80, 56, soft)}
+          {line(83, 50, 80, 56, soft)}
+        </>
+      ) : (
+        <>
+          {line(42, 52, 52, 60, accent)}
+          {line(52, 60, 42, 68, accent)}
+          {line(58, 68.25, 72, 68.25, soft)}
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** The design system's empty state: its picture, a heading in the mono face,
+ *  and what follows it. */
+function StateBlock({ error, title, children }: { error: boolean; title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-4 py-[72px] text-center" data-state={error ? 'failed' : 'empty'}>
+      <Illustration error={error} />
+      <h2 className="mt-6 text-[32px] font-semibold text-fg">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
 /** A list with nothing in it, or a page all of whose rows are left out:
  *  "nothing here yet", and the addon's sentence where it declares one. */
 export function AddonEmpty({ sentence }: { sentence: string }) {
-  return (
-    <div className="flex flex-col items-center px-4 py-12 text-center" data-state="empty">
-      <Inbox className="h-16 w-16 text-border-2" aria-hidden="true" />
-      <div className="mt-4 text-2xl font-semibold text-fg">{NOTHING_HERE_YET}</div>
-      {sentence ? <p className="mt-2 max-w-2xl text-lg text-muted">{sentence}</p> : null}
-    </div>
-  );
+  return <StateBlock error={false} title={NOTHING_HERE_YET}>{sentence ? <p className="mt-3 max-w-2xl text-lg text-muted">{sentence}</p> : null}</StateBlock>;
 }
 
 /** "try again", the design system's button, which takes the focus. */
@@ -149,9 +224,8 @@ function TryAgain({ onRetry }: { onRetry: () => void }) {
       data-focused={focused}
       role="button"
       aria-label={TRY_AGAIN}
-      className="mt-6 inline-flex cursor-default select-none items-center border border-border-2 bg-surface-2 px-6 py-3 font-mono text-xl text-text data-[focused=true]:bg-border-2"
+      className="mt-8 inline-flex cursor-default select-none items-center border border-border-2 bg-surface-2 px-6 py-3 font-mono text-xl text-text data-[focused=true]:bg-border-2"
     >
-      <RotateCw className="mr-3 h-5 w-5" aria-hidden="true" />
       {TRY_AGAIN}
     </div>
   );
@@ -161,12 +235,10 @@ function TryAgain({ onRetry }: { onRetry: () => void }) {
  *  again" with the focus. */
 export function AddonFailed({ reason, onRetry }: { reason: string; onRetry: () => void }) {
   return (
-    <div className="flex flex-col items-center px-4 py-12 text-center" data-state="failed">
-      <CloudOff className="h-16 w-16 text-border-2" aria-hidden="true" />
-      <div className="mt-4 text-2xl font-semibold text-fg">{COULDNT_LOAD_PAGE}</div>
-      <p className="mt-2 max-w-2xl text-lg text-muted">{reason}</p>
+    <StateBlock error title={COULDNT_LOAD_PAGE}>
+      <p className="mt-3 max-w-2xl text-lg text-muted">{reason}</p>
       <TryAgain onRetry={onRetry} />
-    </div>
+    </StateBlock>
   );
 }
 
@@ -238,12 +310,16 @@ export function PageShown({
   shown,
   retry,
   onGone,
+  focusFirst = true,
   ...rest
 }: {
   c: Pick<Contribution, 'addonTitle' | 'template'>;
   shown: Shown;
   retry: () => void;
   onGone?: () => void;
+  /** Whether the content puts the focus where its template's starts, as it is
+   *  drawn (the default); a screen that places the focus itself says no. */
+  focusFirst?: boolean;
   now: number;
   onOpen?: OnOpen;
   onAction?: OnAction;
@@ -268,6 +344,6 @@ export function PageShown({
     case 'failed':
       return <AddonFailed reason={shown.reason} onRetry={retry} />;
     case 'content':
-      return <AddonContent content={shown.content} addonTitle={c.addonTitle} keyPrefix="page" focusFirst {...rest} />;
+      return <AddonContent content={shown.content} addonTitle={c.addonTitle} keyPrefix="page" focusFirst={focusFirst} {...rest} />;
   }
 }

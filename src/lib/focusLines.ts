@@ -25,6 +25,42 @@ function beside(from: Box, to: Box): number {
   return 0;
 }
 
+/** An item, and the cell of a grid with columns it stands in, where it stands
+ *  in one (`data-focus-columns`): the cell's box, and which column of which
+ *  grid that is. */
+export interface Placed {
+  box: Box;
+  cell: { box: Box; column: string } | null;
+}
+
+/**
+ * Where UP or DOWN go from `from` among `items`, where some stand in a grid
+ * with columns - a title's crew, each role's names wrapping in its column:
+ * to the next line in the column, the name under or over the one left. Where
+ * the column ends, to the nearest item of the next line beyond its cell; from
+ * the grid's last line, to what follows it. Elsewhere as nextLine. Its index;
+ * -1 where nothing is there.
+ */
+export function nextPlaced(from: Placed, items: readonly Placed[], dir: 'up' | 'down'): number {
+  const boxes = items.map((p) => p.box);
+  if (!from.cell) return nextLine(from.box, boxes, dir);
+  const column = from.cell.column;
+  const inColumn: number[] = [];
+  items.forEach((p, i) => {
+    if (p.cell && p.cell.column === column) inColumn.push(i);
+  });
+  const there = nextLine(
+    from.box,
+    inColumn.map((i) => boxes[i]),
+    dir,
+  );
+  if (there >= 0) return inColumn[there];
+  // Beyond the cell: what stands beside it in its row of the grid is no
+  // line of the column's.
+  const edge = dir === 'down' ? from.cell.box.bottom : from.cell.box.top;
+  return nextLine({ left: from.box.left, right: from.box.right, top: edge, bottom: edge }, boxes, dir);
+}
+
 /**
  * The item of `items` the focus goes to from `from`, UP or DOWN: of the
  * nearest line there, the one nearest beside it - and of several right above

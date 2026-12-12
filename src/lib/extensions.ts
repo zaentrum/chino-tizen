@@ -40,6 +40,7 @@ export type SlotKind = 'link' | 'action';
 export const SLOT_ICON_NAMES = [
   'library',
   'radar',
+  'download',
   'tv',
   'music',
   'clapperboard',

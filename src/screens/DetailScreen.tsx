@@ -43,6 +43,7 @@ import { navigate, back } from '@/router';
 import { Spinner } from '@/components/Spinner';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { TitleSections } from '@/components/addons/TitleSections';
+import { CARD_LINE, CARD_TITLE } from '@/components/cardFaces';
 import { groupCredits } from '@/lib/credits';
 import { failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
@@ -663,7 +664,8 @@ function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
         </div>
       ) : null}
       {crew.length > 0 ? (
-        <div className="grid max-w-6xl grid-cols-3 gap-x-10 gap-y-6">
+        // Each role's names wrap in its column: UP and DOWN keep to it.
+        <div className="grid max-w-6xl grid-cols-3 gap-x-10 gap-y-6" data-focus-columns="">
           {crew.map((group) => (
             <div key={group.role} className="min-w-0">
               <div className="mb-2 text-base text-muted">{group.label}</div>
@@ -931,8 +933,8 @@ function SimilarCard({ item, streamToken }: { item: Item; streamToken: string })
         )}
       </div>
       <div className="p-3">
-        <h3 className="truncate font-medium text-text">{item.title}</h3>
-        <div className="mt-1 flex items-center gap-2 text-sm text-muted">
+        <h3 className={CARD_TITLE}>{item.title}</h3>
+        <div className={`mt-1 flex items-center gap-2 ${CARD_LINE}`}>
           {item.year ? <span>{item.year}</span> : null}
           {item.rating != null ? (
             <>
