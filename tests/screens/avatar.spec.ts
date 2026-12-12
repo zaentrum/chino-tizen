@@ -36,3 +36,27 @@ test("3.C12: the top bar's avatar is a square with the initials on the account's
   await expect(control.locator('[data-avatar]')).toHaveCount(1);
   await expect(avatar).toHaveAttribute('aria-hidden', 'true');
 });
+
+test("2.C16: the top bar's avatar stands alone at the bar's right end: the account's name is not written beside it, and its control still says it", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const key = 'chino.auth.accounts.v1';
+    const kept = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(kept.accounts[0], { name: 'Alex Urban', email: 'alex.urban@example.com' });
+    localStorage.setItem(key, JSON.stringify(kept));
+  });
+  await page.reload();
+
+  // The control is the avatar and nothing else: as wide as it is high.
+  const control = page.getByLabel('Alex Urban', { exact: true });
+  await expect(control).toHaveText('au');
+  await expect(control).toHaveAttribute('title', 'Alex Urban');
+  const box = (await control.boundingBox())!;
+  expect(box.width).toBeCloseTo(box.height, 0);
+  // At the right end of the bar, the bar's own padding (1 rem, 22 px) from
+  // the screen's edge, as the web and Android TV have it.
+  expect(box.x + box.width).toBeCloseTo(1920 - 22, 0);
+  // Nowhere on the screen is the name written out.
+  await expect(page.getByText('Alex Urban')).toHaveCount(0);
+});

@@ -91,8 +91,9 @@ export function TopBar() {
         <span className="truncate text-muted">Search movies, shows…</span>
       </div>
 
-      {/* Right cluster — notices bell + account. */}
-      <div className="flex items-center gap-4">
+      {/* Right cluster — notices bell + account, at the bar's right end as in
+          chino's other apps. */}
+      <div className="ml-auto flex items-center gap-4">
         <QuietBoundary>
           <NoticesBell />
         </QuietBoundary>
@@ -102,10 +103,12 @@ export function TopBar() {
           data-focused={avatar.focused}
           title={account?.name ?? 'Account'}
           aria-label={account?.name ?? 'Account'}
-          className={`flex items-center gap-3 rounded-lg px-2 py-1 transition-colors ${
+          className={`flex items-center rounded-lg p-1 transition-colors ${
             avatar.focused ? 'bg-surface-2' : ''
           }`}
         >
+          {/* The avatar alone, as in chino's other apps: the account's name is
+              what a screen reader says of the control, and isn't written out. */}
           {account ? (
             <AccountAvatar name={account.name} email={account.email} size={2.25} />
           ) : (
@@ -113,11 +116,6 @@ export function TopBar() {
               <User className="h-5 w-5" />
             </div>
           )}
-          {account?.name ? (
-            <span className="hidden max-w-[12rem] truncate text-text md:inline">
-              {account.name}
-            </span>
-          ) : null}
         </div>
       </div>
     </div>
