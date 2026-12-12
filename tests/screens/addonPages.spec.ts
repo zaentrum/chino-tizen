@@ -76,6 +76,31 @@ test("more: the pages in the list's order, each heard as its title and the addon
   await expectFocused(page, 'kept · Sample addon');
 });
 
+test('more gives the focus back to an item once: left another way after that, it starts on the first again', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, pages());
+  await page.goto('/more');
+  await expectFocused(page, 'discover · Sample addon');
+  await press(page, 'down', 'ok');
+  await expect(page).toHaveURL(/\/addon\/sample\/kept$/);
+  await back(page);
+  await expectFocused(page, 'kept · Sample addon');
+  // Up to the bar's search, which opens search; and back.
+  await press(page, 'up', 'up', 'ok');
+  await expect(page).toHaveURL(/\/search$/);
+  await back(page);
+  await expect(page).toHaveURL(/\/more$/);
+  await expectFocused(page, 'discover · Sample addon');
+});
+
+test('more, opened before the list is known: the rail holds the focus until its pages show', async ({ context, page, baseURL }) => {
+  const list = held<Answer>();
+  await serve(context, page, baseURL!, pages({ [LIST_PATH]: () => list.promise }));
+  await page.goto('/more');
+  await expectFocused(page, 'Home');
+  list.resolve(answerOf('list'));
+  await expectFocused(page, 'discover · Sample addon');
+});
+
 test('more goes one step back, once, when the list is known without a page', async ({ context, page, baseURL }) => {
   await serve(context, page, baseURL!, pages({ [LIST_PATH]: listOf('find') }));
   await page.goto('/watchlist');
@@ -150,6 +175,18 @@ test("while the list is asked for, a page waits as a page loads, and the rail ho
   await expectFocused(page, 'Spring, 2019');
 });
 
+test('a page for one thing whose list is asked for waits in the shape of a page for one thing', async ({ context, page, baseURL }) => {
+  const list = held<Answer>();
+  await serve(context, page, baseURL!, pages({ [LIST_PATH]: () => list.promise }));
+  await page.goto('/addon/sample/title?id=3&kind=movie');
+  await expect(page.locator('[data-state="blocks"]')).toHaveCount(1);
+  // A poster, its title, a line, two lines of text and a button; a row's
+  // title and a line of posters (as the template's own blocks).
+  await expect(page.locator('[data-state="blocks"] div:not(:has(*))')).toHaveCount(6 + 1 + 8 * 3);
+  list.resolve(answerOf('list'));
+  await expectFocused(page, 'keep');
+});
+
 test("a list that couldn't be read: couldn't load this page, chapter 17's sentence, and try again asks for the list again", async ({ context, page, baseURL }) => {
   let reads = 0;
   const seen = await serve(context, page, baseURL!, pages({ [LIST_PATH]: () => (reads++ === 0 ? { status: 502, body: {} } : answerOf('list')) }));
@@ -176,6 +213,31 @@ for (const [what, more] of [
     expect(asked(seen, '/api/portal/contributions/chino').length).toBeGreaterThanOrEqual(2);
   });
 }
+
+test('a page whose read answers that it is gone asks for the list again as it goes, so that it leaves more', async ({ context, page, baseURL }) => {
+  const reads = { atContent: -1 };
+  const seen: Seen[] = await serve(
+    context,
+    page,
+    baseURL!,
+    pages({
+      [DISCOVER]: () => {
+        reads.atContent = asked(seen, '/api/portal/contributions/chino').length;
+        return { status: 404, body: { error: 'not_found' } };
+      },
+    }),
+  );
+  await page.goto('/watchlist');
+  await expect.poll(() => asked(seen, '/api/portal/contributions/chino').length).toBe(1);
+  // Opened inside the app, as a card opens it: BACK loads nothing anew.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/addon/sample/discover');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/watchlist$/);
+  expect(reads.atContent).toBe(1);
+  await expect.poll(() => asked(seen, '/api/portal/contributions/chino').length).toBe(reads.atContent + 1);
+});
 
 for (const [what, moves, lands] of [
   ['the card takes it once the page is drawn', [], 'Sintel, 2010'],

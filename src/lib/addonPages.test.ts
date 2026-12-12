@@ -69,6 +69,7 @@ test("19.C17: a page is looked up in the person's list: the page, waiting, faile
   const one = pageLookup(LIST, route('title', { id: '3' }), known({ kind: 'waiting' }));
   assert.deepEqual(one.kind === 'page' && one.values, { id: '3' }, 'a page for one thing the values that opened it');
   assert.deepEqual(pageLookup(LIST, route('find'), known({ kind: 'answered' })), { kind: 'gone' }, 'a contribution in a slot of no page');
+  assert.deepEqual(pageLookup(LIST, route('find'), known({ kind: 'failed', status: 502 })), { kind: 'gone' }, 'so whatever the last read came to');
   assert.deepEqual(pageLookup(LIST, route('nope'), known({ kind: 'waiting' })), { kind: 'waiting' });
   assert.deepEqual(pageLookup(LIST, route('nope'), known({ kind: 'answered' })), { kind: 'gone' });
   assert.deepEqual(pageLookup(LIST, route('nope'), known({ kind: 'off' })), { kind: 'gone' });
