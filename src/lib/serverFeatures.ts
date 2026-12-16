@@ -1,6 +1,7 @@
 // What the connected server offers that the TV shows only where it does
 // (GET /api/config, its `features`): for now, what the server's addons add
-// to the app (`features.extensions`, docs/chino, addons in the apps 19.4.1).
+// to the app (`features.extensions`, docs/chino, addons in the apps 19.4.1),
+// and whether it keeps the choice of home's rows (`features.home_rows`, 16.C28).
 // Only an explicit true switches it on: a server that predates the flag, or
 // sends anything else, offers nothing.
 //
@@ -19,11 +20,20 @@ export function extensionsOffered(raw: unknown): boolean {
   return (features as { extensions?: unknown }).extensions === true;
 }
 
+/** Whether /api/config's answer says `features.home_rows: true` (16.C28):
+ *  the server keeps the choice of home's rows. */
+export function homeRowsOffered(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const features = (raw as { features?: unknown }).features;
+  if (!features || typeof features !== 'object') return false;
+  return (features as { home_rows?: unknown }).home_rows === true;
+}
+
 export class ServerFeatures {
   private readonly apiBase: () => string | null;
   private readonly fetchConfig: (apiBase: string) => Promise<unknown>;
   // The server's answer, for the API base it was asked of.
-  private answer: { apiBase: string; extensions: boolean } | null = null;
+  private answer: { apiBase: string; extensions: boolean; homeRows: boolean } | null = null;
   private asking: { apiBase: string; done: Promise<void> } | null = null;
 
   constructor(apiBase: () => string | null, fetchConfig: (apiBase: string) => Promise<unknown>) {
@@ -47,6 +57,13 @@ export class ServerFeatures {
     return this.answer && base !== null && this.answer.apiBase === base ? this.answer.extensions : null;
   }
 
+  /** Whether the server keeps the choice of home's rows (`features.home_rows`),
+   *  asking nothing: null where it hasn't answered yet. */
+  homeRows(): boolean | null {
+    const base = this.base();
+    return this.answer && base !== null && this.answer.apiBase === base ? this.answer.homeRows : null;
+  }
+
   /** Asks the server, where it hasn't answered in this session; one ask at a
    *  time. Never rejects. */
   learn(): Promise<void> {
@@ -65,7 +82,7 @@ export class ServerFeatures {
     try {
       const raw = await this.fetchConfig(base);
       // Another server connected meanwhile: the answer is the old one's.
-      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw) };
+      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw) };
     } catch {
       /* no answer: asked again next time */
     }

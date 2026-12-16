@@ -44,6 +44,8 @@ import type { FeedbackResult } from '@/api/types';
 import { DIALOG_SCRIM, MENU_CARD, MENU_HEADING, MENU_LABEL, MENU_ROW, MENU_ROW_FOCUSED } from '@/components/dialogFaces';
 import { ADDONS, ADDONS_SENTENCE, addonsGroup, addsText } from '@/lib/serverAdds';
 import { useContributions } from '@/state/contributions';
+import { HOME_ROWS, HOME_ROWS_LINE, SAVE_FAILED, rowShown } from '@/lib/homeRows';
+import { homeRows, useHomeRows } from '@/state/homeRows';
 
 // Shared ISO-639-1 choices offered by both language pickers. The leading
 // sentinel differs: subtitles offer "Off" (disable), audio offers "Original"
@@ -71,6 +73,15 @@ export default function SettingsScreen(): JSX.Element {
   // At most one overlay is open at a time. BACK closes the open overlay first,
   // then (when none is open) routes back to the previous screen.
   const [overlay, setOverlay] = useState<'report' | 'accounts' | null>(null);
+
+  // The account's choice of home's rows (16.C28), kept by the server: read as
+  // settings open; a switch is busy while it is read or a change is saved.
+  const choice = useHomeRows();
+  useEffect(() => {
+    void homeRows.read();
+  }, []);
+  // Opened from home's "manage home": the focus goes to the group (4.C26).
+  const atHome = window.location.search.indexOf('group=home') >= 0;
 
   useRemoteKey(TVKey.BACK, () => {
     if (overlay) {
@@ -175,6 +186,26 @@ export default function SettingsScreen(): JSX.Element {
               onChange={(code) => set({ preferredSubtitleLang: code })}
             />
           </Section>
+
+          {choice.offered === true ? (
+            <Section title="Home" subtitle={HOME_ROWS_LINE}>
+              {choice.failed ? (
+                <p role="alert" data-banner="" className="mx-5 mt-2 border border-signal-amber bg-signal-amber/10 px-4 py-3 text-lg text-text">
+                  {SAVE_FAILED}
+                </p>
+              ) : null}
+              {HOME_ROWS.map((row, i) => (
+                <ToggleRow
+                  key={row.id}
+                  label={row.name}
+                  value={rowShown(choice.hidden, row.id)}
+                  busy={choice.reading}
+                  autoFocus={atHome && i === 0}
+                  onChange={(on) => homeRows.set(row.id, on)}
+                />
+              ))}
+            </Section>
+          ) : null}
 
           <Section
             title="Account"
@@ -315,13 +346,13 @@ function Section({
   children,
 }: {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: React.ReactNode;
 }): JSX.Element {
   return (
     <section className="flex flex-col space-y-3">
       <h2 className="text-2xl font-semibold">{title}</h2>
-      <p className="text-base text-muted">{subtitle}</p>
+      {subtitle ? <p className="text-base text-muted">{subtitle}</p> : null}
       <div className="flex flex-col rounded-xl bg-surface py-2">{children}</div>
     </section>
   );
@@ -373,26 +404,35 @@ function ToggleRow({
   label,
   help,
   value,
+  busy,
+  autoFocus,
   onChange,
 }: {
   label: string;
-  help: string;
+  help?: string;
+  autoFocus?: boolean;
   value: boolean;
+  /** The value is being read or saved: the switch shows what is known and takes no OK. */
+  busy?: boolean;
   onChange: (v: boolean) => void;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter: () => onChange(!value) });
+  const { ref, focused } = useFocusable({ onEnter: () => (busy ? undefined : onChange(!value)), autoFocus });
   return (
     <div className="flex items-center space-x-6 px-5 py-4">
       <div className="flex flex-1 flex-col">
         <span className="font-medium">{label}</span>
-        <span className="text-base text-muted">{help}</span>
+        {help ? <span className="text-base text-muted">{help}</span> : null}
       </div>
       <div
         ref={ref}
         data-focused={focused}
+        role="switch"
+        aria-label={label}
+        aria-checked={value}
+        aria-busy={busy ? true : undefined}
         className={`inline-flex w-20 cursor-default select-none items-center justify-center rounded-lg px-4 py-2.5 text-lg font-semibold transition-colors ${
           value ? 'bg-accent text-bg' : 'bg-surface-2 text-text'
-        } ${focused ? 'ring-2 ring-accent' : ''}`}
+        } ${focused ? 'ring-2 ring-accent' : ''} ${busy ? 'opacity-60' : ''}`}
       >
         {value ? 'ON' : 'OFF'}
       </div>

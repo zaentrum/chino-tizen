@@ -38,6 +38,8 @@ import { navigate } from '@/router';
 import { Frame } from '@/components/Frame';
 import { MediaRow } from '@/components/MediaRow';
 import { Spinner } from '@/components/Spinner';
+import { hiddenInUse, rowShown } from '@/lib/homeRows';
+import { homeRows, useHomeRows } from '@/state/homeRows';
 
 // Home rails are capped at 20 (web/androidtv #150 parity) — no inline paging on
 // Home; the full overview lives on the Browse screen.
@@ -88,6 +90,13 @@ export default function HomeScreen(): JSX.Element {
   // never destroys the focused node (which would dump focus onto the rail).
   // Mirrors androidtv's heroRotationPaused + web pausing on hover/focus.
   const heroPausedRef = useRef(false);
+
+  // The rows the account switched off in settings (4.C26): the last known
+  // choice draws home at once, and the server's is read as home opens.
+  const hidden = hiddenInUse(useHomeRows());
+  useEffect(() => {
+    void homeRows.read();
+  }, []);
 
   // BACK on Home = exit the app. Home is the root destination (androidtv pops
   // the whole back stack here); there's nowhere to go back to. Guarded so it's
@@ -297,6 +306,28 @@ export default function HomeScreen(): JSX.Element {
 
   const hero = data.heroPool[heroIndex] ?? data.heroPool[0];
 
+  // Titles in the library, no hero, and every row that has titles switched
+  // off (4.C26): nothing to show, so the page says why and where to change it.
+  const populated = [
+    ['continue-watching', cwRows.length],
+    ['next-up', nextUpRows.length],
+    ['recently-added-movies', data.recentMovies.length],
+    ['recently-added-shows', data.recentSeries.length],
+    ['top-rated', data.topRated.length],
+  ].filter(([, n]) => (n as number) > 0);
+  if (
+    !hero &&
+    data.genreRails.length === 0 &&
+    populated.length > 0 &&
+    populated.every(([id]) => !rowShown(hidden, id as string))
+  ) {
+    return (
+      <Frame current="home" grows>
+        <NothingOnHome />
+      </Frame>
+    );
+  }
+
   return (
     <Frame current="home" grows>
       {/* The whole content column scrolls; the focus engine's scrollIntoView
@@ -316,7 +347,7 @@ export default function HomeScreen(): JSX.Element {
           />
         ) : null}
 
-        {cwRows.length > 0 ? (
+        {cwRows.length > 0 && rowShown(hidden, 'continue-watching') ? (
           <MediaRow
             title="Continue Watching"
             items={cwRows}
@@ -325,7 +356,7 @@ export default function HomeScreen(): JSX.Element {
           />
         ) : null}
 
-        {nextUpRows.length > 0 ? (
+        {nextUpRows.length > 0 && rowShown(hidden, 'next-up') ? (
           <MediaRow
             title="Next Up"
             items={nextUpRows}
@@ -334,7 +365,7 @@ export default function HomeScreen(): JSX.Element {
           />
         ) : null}
 
-        {data.recentMovies.length > 0 ? (
+        {data.recentMovies.length > 0 && rowShown(hidden, 'recently-added-movies') ? (
           <MediaRow
             title="Recently added — Movies"
             items={data.recentMovies}
@@ -343,7 +374,7 @@ export default function HomeScreen(): JSX.Element {
           />
         ) : null}
 
-        {data.recentSeries.length > 0 ? (
+        {data.recentSeries.length > 0 && rowShown(hidden, 'recently-added-shows') ? (
           <MediaRow
             title="Recently added — Shows"
             items={data.recentSeries}
@@ -352,7 +383,7 @@ export default function HomeScreen(): JSX.Element {
           />
         ) : null}
 
-        {data.topRated.length > 0 ? (
+        {data.topRated.length > 0 && rowShown(hidden, 'top-rated') ? (
           <MediaRow
             title="Top Rated"
             items={data.topRated}
@@ -519,6 +550,33 @@ function Hero({
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/* ───────────────────────  Every row switched off  ──────────────────────── */
+
+/** The design system's nothing-yet empty state (4.C26, 4.8): the button has
+ *  the focus, as home has no Play button or card to take it. */
+function NothingOnHome(): JSX.Element {
+  const { ref, focused } = useFocusable({
+    onEnter: () => navigate('/settings?group=home'),
+    autoFocus: true,
+  });
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center p-12 text-center">
+      <h2 className="text-3xl font-semibold">nothing on home</h2>
+      <p className="mt-3 text-lg text-muted">Every row is switched off in settings.</p>
+      <button
+        ref={ref}
+        type="button"
+        data-focused={focused}
+        className={`mt-8 rounded-lg px-6 py-3 text-lg font-semibold outline-none ${
+          focused ? 'bg-accent text-bg ring-2 ring-accent' : 'bg-surface-2 text-text'
+        }`}
+      >
+        manage home
+      </button>
     </div>
   );
 }

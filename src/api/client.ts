@@ -382,6 +382,24 @@ export class ChinoClient {
     return toWatchlist((await r.json()) as RawWatchlist);
   }
 
+  /** GET /v1/me/settings — the account's settings as the server keeps them
+   *  (16.C24, 16.C25, 16.C28): `home_rows_hidden` is the one the TV reads. */
+  async mySettings(): Promise<unknown> {
+    return this.getJSON<unknown>(`/me/settings`);
+  }
+
+  /** PATCH /v1/me/settings — sets the fields given and answers the settings
+   *  as kept. */
+  async patchMySettings(patch: Record<string, unknown>): Promise<unknown> {
+    const r = await boundedFetch(`${this.base()}/v1/me/settings`, {
+      method: 'PATCH',
+      headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(patch),
+    });
+    if (!r.ok) throw new Error(`chino-api ${r.status}`);
+    return (await r.json()) as unknown;
+  }
+
   /** PATCH /v1/me/watchlists/{id} — rename. Body { name }. */
   async renameWatchlist(id: string, name: string): Promise<void> {
     const r = await boundedFetch(`${this.base()}/v1/me/watchlists/${encodeURIComponent(id)}`, {
