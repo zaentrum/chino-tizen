@@ -37,7 +37,7 @@ async function open(page: Page, context: Parameters<typeof serve>[0], baseURL: s
   await stopClock(page);
   await serve(context, page, baseURL, answers);
   await page.goto(at);
-  await expectFocused(page, 'Play');
+  await expectFocused(page, /^Play/);
 }
 
 const watchedButton = (page: Page) => page.getByLabel('Mark as watched', { exact: true });
@@ -155,4 +155,78 @@ test('16.C30: an episode row asks, and sends the day it is given for that episod
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toEqual({ method: 'POST', path: '?tz=Europe%2FZurich', body: '{"watched_on":"2026-12-11"}' });
   await expect(page.getByLabel('Mark episode as unwatched', { exact: true })).toBeVisible();
+});
+
+const againButton = (page: Page) => page.getByLabel('mark again', { exact: true });
+
+test('16C30: mark again is shown only on a marked title, asks the same question and sends the same call; the mark stays', async ({ context, page, baseURL }) => {
+  const unmarked: Sent[] = [];
+  await open(page, context, baseURL!, server(unmarked));
+  await expect(againButton(page)).toHaveCount(0);
+
+  const sent: Sent[] = [];
+  await serve(context, page, baseURL!, server(sent, () => ({ status: 204 }), MARKED));
+  await page.goto('/detail/demo-sintel');
+  await expectFocused(page, 'Play');
+  await expect(againButton(page)).toBeVisible();
+  await press(page, 'right', 'right', 'right');
+  await expectFocused(page, 'mark again');
+  await press(page, 'ok');
+  await expect(question(page)).toBeVisible();
+  await expectFocused(page, 'Today');
+  expect(sent, 'nothing is sent before the answer').toEqual([]);
+  await press(page, 'down', 'ok', 'right', 'right', 'right');
+  await expectFocused(page, 'mark as watched');
+  await press(page, 'ok');
+  await expect(question(page)).toBeHidden();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toEqual({ method: 'POST', path: '?tz=Europe%2FZurich', body: `{"watched_on":"${TODAY}"}` });
+  // The mark stays on and the action stays offered.
+  await expect(page.getByLabel('Mark as unwatched', { exact: true })).toBeVisible();
+  await expect(againButton(page)).toBeVisible();
+  await expectFocused(page, 'mark again');
+});
+
+test('16C30: mark again with Today sends the plain call; cancel changes nothing', async ({ context, page, baseURL }) => {
+  const sent: Sent[] = [];
+  await open(page, context, baseURL!, server(sent, () => ({ status: 204 }), MARKED));
+  await press(page, 'right', 'right', 'right', 'ok');
+  await press(page, 'down', 'down');
+  await expectFocused(page, 'cancel');
+  await press(page, 'ok');
+  await expect(question(page)).toBeHidden();
+  expect(sent).toEqual([]);
+  await expect(page.getByLabel('Mark as unwatched', { exact: true })).toBeVisible();
+  await press(page, 'ok');
+  await press(page, 'ok');
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toEqual({ method: 'POST', path: '', body: null });
+  await expect(page.getByLabel('Mark as unwatched', { exact: true })).toBeVisible();
+});
+
+test('16C30: an episode row offers mark again only once marked, and asks for that episode', async ({ context, page, baseURL }) => {
+  const sent: Sent[] = [];
+  const answers = server(sent, () => ({ status: 204 }), PIONEER, {});
+  answers['/api/v1/me/items/pioneer-1/watched'] = answers['/api/v1/me/items/demo-pioneer-one/watched'];
+  await open(page, context, baseURL!, answers, '/detail/demo-pioneer-one');
+  await expect(againButton(page)).toHaveCount(0);
+  await page.getByLabel('Mark episode as watched', { exact: true }).focus();
+  await press(page, 'down', 'right');
+  await expectFocused(page, 'Mark episode as watched');
+  await press(page, 'ok');
+  await expect(question(page)).toBeVisible();
+  await press(page, 'ok');
+  await expect(page.getByLabel('Mark episode as unwatched', { exact: true })).toBeVisible();
+  await expect(againButton(page)).toBeVisible();
+  await expect.poll(() => sent.length).toBe(1);
+  await press(page, 'right');
+  await expectFocused(page, 'mark again');
+  await press(page, 'ok');
+  await expect(question(page)).toBeVisible();
+  await press(page, 'ok');
+  await expect(question(page)).toBeHidden();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toEqual({ method: 'POST', path: '', body: null });
+  await expect(page.getByLabel('Mark episode as unwatched', { exact: true })).toBeVisible();
+  await expectFocused(page, 'mark again');
 });

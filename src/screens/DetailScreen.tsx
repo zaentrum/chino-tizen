@@ -30,6 +30,7 @@ import {
   Image as ImageIcon,
   Play,
   Plus,
+  RotateCw,
   Star,
   Youtube,
 } from 'lucide-react';
@@ -110,6 +111,9 @@ interface DetailScreenProps {
 /** Focus keys of the watched actions, where the question's end puts the focus back. */
 const TITLE_WATCHED_KEY = 'detail/watched';
 const episodeWatchedKey = (id: string): string => `detail/watched/${id}`;
+/** ... and of **mark again**, shown beside them once marked (16.C30). */
+const TITLE_AGAIN_KEY = 'detail/again';
+const episodeAgainKey = (id: string): string => `detail/again/${id}`;
 
 export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const [item, setItem] = useState<Item | null>(null);
@@ -345,6 +349,16 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     }
   }, [item, watched]);
 
+  // A title already marked is asked the same question again: the mark stays.
+  const markAgain = useCallback(() => {
+    if (!item) return;
+    setAsking({ id: item.id, episode: false, back: TITLE_AGAIN_KEY });
+  }, [item]);
+
+  const onEpisodeAgain = useCallback((episodeId: string) => {
+    setAsking({ id: episodeId, episode: true, back: episodeAgainKey(episodeId) });
+  }, []);
+
   const onEpisodeWatched = useCallback(
     (episodeId: string, makeWatched: boolean) => {
       if (makeWatched) {
@@ -500,6 +514,15 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
                 onEnter={toggleWatched}
                 focusKey={TITLE_WATCHED_KEY}
               />
+              {watched ? (
+                <ActionCircle
+                  icon={<RotateCw className="h-5 w-5" />}
+                  active={false}
+                  label="mark again"
+                  onEnter={markAgain}
+                  focusKey={TITLE_AGAIN_KEY}
+                />
+              ) : null}
             </div>
 
             {item.description ? (
@@ -522,6 +545,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
             streamToken={streamToken}
             onPlayEpisode={(epId) => navigate(`/player/${encodeURIComponent(epId)}`)}
             onToggleEpisodeWatched={onEpisodeWatched}
+            onEpisodeAgain={onEpisodeAgain}
           />
         ) : null}
 
@@ -819,11 +843,13 @@ function EpisodesBlock({
   streamToken,
   onPlayEpisode,
   onToggleEpisodeWatched,
+  onEpisodeAgain,
 }: {
   seasons: Season[];
   streamToken: string;
   onPlayEpisode: (episodeId: string) => void;
   onToggleEpisodeWatched: (episodeId: string, watched: boolean) => void;
+  onEpisodeAgain: (episodeId: string) => void;
 }): JSX.Element {
   return (
     <section className="mt-12 flex flex-col space-y-4">
@@ -836,6 +862,7 @@ function EpisodesBlock({
           initiallyExpanded={opensExpanded(i)}
           onPlayEpisode={onPlayEpisode}
           onToggleEpisodeWatched={onToggleEpisodeWatched}
+          onEpisodeAgain={onEpisodeAgain}
         />
       ))}
     </section>
@@ -848,12 +875,14 @@ function SeasonSection({
   initiallyExpanded,
   onPlayEpisode,
   onToggleEpisodeWatched,
+  onEpisodeAgain,
 }: {
   season: Season;
   streamToken: string;
   initiallyExpanded: boolean;
   onPlayEpisode: (episodeId: string) => void;
   onToggleEpisodeWatched: (episodeId: string, watched: boolean) => void;
+  onEpisodeAgain: (episodeId: string) => void;
 }): JSX.Element {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const { ref, focused } = useFocusable({ onEnter: () => setExpanded((v) => !v) });
@@ -883,6 +912,7 @@ function SeasonSection({
                 streamToken={streamToken}
                 onPlay={() => onPlayEpisode(ep.id)}
                 onToggleWatched={() => onToggleEpisodeWatched(ep.id, ep.watched_at == null)}
+                onAgain={() => onEpisodeAgain(ep.id)}
               />
             </div>
           ))
@@ -896,11 +926,13 @@ function EpisodeRow({
   streamToken,
   onPlay,
   onToggleWatched,
+  onAgain,
 }: {
   episode: Item;
   streamToken: string;
   onPlay: () => void;
   onToggleWatched: () => void;
+  onAgain: () => void;
 }): JSX.Element {
   const { ref, focused } = useFocusable({ onEnter: onPlay });
   const watched = episode.watched_at != null;
@@ -935,6 +967,25 @@ function EpisodeRow({
         </div>
       </div>
       <EpisodeWatchedToggle watched={watched} onToggle={onToggleWatched} focusKey={episodeWatchedKey(episode.id)} />
+      {watched ? <EpisodeAgain onEnter={onAgain} focusKey={episodeAgainKey(episode.id)} /> : null}
+    </div>
+  );
+}
+
+function EpisodeAgain({ onEnter, focusKey: key }: { onEnter: () => void; focusKey: string }): JSX.Element {
+  const { ref, focused } = useFocusable({ onEnter, focusKey: key });
+  return (
+    <div
+      ref={ref}
+      data-focused={focused}
+      title="mark again"
+      aria-label="mark again"
+      className={[
+        'flex h-10 w-10 shrink-0 cursor-default select-none items-center justify-center rounded-full',
+        focused ? 'bg-white text-black' : 'bg-white/10 text-muted',
+      ].join(' ')}
+    >
+      <RotateCw className="h-5 w-5" />
     </div>
   );
 }
