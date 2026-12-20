@@ -30,6 +30,7 @@ import { ageInYears, formatCatalogDate, todayCatalogDate } from '@/lib/people';
 import { useRoute, navigate, back } from '@/router';
 import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
+import { useReloadOnReturn } from '@/state/network';
 
 type PersonState =
   | { kind: 'loading' }
@@ -67,6 +68,9 @@ export default function PersonScreen(): JSX.Element {
     };
   }, []);
 
+  // Loads again once when the network comes back, if the person is not there.
+  const reloads = useReloadOnReturn(state.kind !== 'ready');
+
   useEffect(() => {
     let alive = true;
     setState({ kind: 'loading' });
@@ -87,7 +91,7 @@ export default function PersonScreen(): JSX.Element {
     return () => {
       alive = false;
     };
-  }, [personId]);
+  }, [personId, reloads]);
 
   return (
     <Frame current={null}>

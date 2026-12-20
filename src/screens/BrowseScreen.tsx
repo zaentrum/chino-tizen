@@ -40,6 +40,7 @@ import Spinner from '@/components/Spinner';
 import { useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back, useRoute } from '@/router';
+import { useReloadOnReturn } from '@/state/network';
 
 // One page of cards. Matches the SearchScreen / chino-web PAGE_SIZE band — big
 // enough to fill the grid above the fold, small enough that the first paint is
@@ -183,10 +184,13 @@ export default function BrowseScreen(): JSX.Element {
     [type, sort, genre],
   );
 
+  // Loads again once when the network comes back, if the grid is not there.
+  const reloads = useReloadOnReturn(status === 'loading' || status === 'error' || items.length === 0);
+
   // (Re)load from the top whenever the type or a filter chip changes.
   useEffect(() => {
     void loadPage(0, true);
-  }, [loadPage]);
+  }, [loadPage, reloads]);
 
   // Append the next page — guarded so card/footer focus can't double-fire it.
   const loadMore = useCallback(() => {

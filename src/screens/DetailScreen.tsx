@@ -54,6 +54,7 @@ import { languageName } from '@/lib/subtitles';
 import { sectionTitleId } from '@/lib/titleSections';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
 import { zoneName } from '@/lib/watchedDay';
+import { useReloadOnReturn } from '@/state/network';
 
 /** GET /v1/items/{id}/progress — saved resume position (seconds), for the
  *  Resume label. Unreadable → no Resume button; the player reads it again. */
@@ -167,6 +168,9 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     else if (toCard === 'none' && focusedElement() === null) focusKey(PLAY_KEY);
   }, [loading, item, sectionCards, sectionsOver]);
 
+  // Loads again once when the network comes back, if the title is not there.
+  const reloads = useReloadOnReturn(loading || error !== null || !item);
+
   // Primary load. AbortController so a fast id change doesn't race a stale
   // response into state. Resets all derived state up front.
   useEffect(() => {
@@ -218,7 +222,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     })();
 
     return () => ctrl.abort();
-  }, [id]);
+  }, [id, reloads]);
 
   // Resolve the saved-state of the watchlist "+" — is this item in any of the
   // user's lists — and cache the default list id for the add fast-path. One

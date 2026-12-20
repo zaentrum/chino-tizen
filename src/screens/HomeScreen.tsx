@@ -40,6 +40,7 @@ import { MediaRow } from '@/components/MediaRow';
 import { Spinner } from '@/components/Spinner';
 import { HOME_ROWS, hiddenInUse, rowShown } from '@/lib/homeRows';
 import { homeRows, useHomeRows } from '@/state/homeRows';
+import { useReloadOnReturn } from '@/state/network';
 
 // Home rails are capped at 20 (web/androidtv #150 parity) — no inline paging on
 // Home; the full overview lives on the Browse screen.
@@ -119,10 +120,18 @@ export default function HomeScreen(): JSX.Element {
     { leavesApp: true },
   );
 
+  // Loads again once when the network comes back, if nothing is on screen.
+  const reloads = useReloadOnReturn(
+    !data ||
+      error !== null ||
+      data.heroPool.length + data.continueWatching.length + data.recentMovies.length + data.recentSeries.length + data.topRated.length + data.genreRails.length === 0,
+  );
+
   useEffect(() => {
     let cancelled = false;
 
     async function load(): Promise<void> {
+      setError(null);
       try {
         // Fan out every Home query in parallel so the slowest single call gates
         // first paint, not the sum. Each rail is best-effort: a failed shelf
@@ -243,7 +252,7 @@ export default function HomeScreen(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloads]);
 
   // Hero rotation ticker — advances heroIndex every HERO_ROTATE_MS unless the
   // hero buttons hold focus (heroPausedRef). Kept independent of the data fetch.

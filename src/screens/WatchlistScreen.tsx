@@ -32,6 +32,7 @@ import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { focusKey, focusedKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
+import { useReloadOnReturn } from '@/state/network';
 import {
   KIND_ROW_FAILED,
   MOVIES_ROW,
@@ -176,9 +177,16 @@ export default function WatchlistScreen(): JSX.Element {
     }
   }, [split]);
 
+  // Loads again once when the network comes back, if the lists are not there.
+  const reloads = useReloadOnReturn(
+    entries === null ||
+      error !== null ||
+      entries.some((e) => e.loading || e.parts?.movies.state === 'loading' || e.parts?.shows.state === 'loading'),
+  );
+
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, reloads]);
 
   // BACK: from a MORE view return to the hub; from the hub pop the route.
   useRemoteKey(TVKey.BACK, () => {

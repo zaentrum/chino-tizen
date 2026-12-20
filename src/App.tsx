@@ -17,6 +17,7 @@ import { useNoticesPolling } from './state/notices';
 import { useContributionsReading } from './state/contributions';
 import { useRoute, matchRoute } from './router';
 import Spinner from './components/Spinner';
+import NetworkNotice from './components/NetworkNotice';
 
 import AddServerScreen from './screens/onboarding/AddServerScreen';
 import DeviceCodeScreen from './screens/onboarding/DeviceCodeScreen';
@@ -136,6 +137,7 @@ export default function App(): JSX.Element {
     <FocusProvider>
       <AuthProvider>
         <Root />
+        <NetworkNotice />
       </AuthProvider>
     </FocusProvider>
   );
