@@ -16,6 +16,9 @@
   <!-- webapis.productinfo: the panel's resolution, which caps the heights
        the player asks the server for (src/lib/caps.ts). Public level. -->
   <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+  <!-- webapis.network: whether the TV is connected, and when that changes
+       (src/lib/network.ts). Public level. -->
+  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
   <tizen:setting screen-orientation="landscape" context-menu="disable"
                  background-support="disable" encryption="disable"
                  install-location="auto" hwkey-event="enable"/>
