@@ -82,6 +82,8 @@ import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, replace } from '@/router';
 import { useSettings } from '@/state/settings';
+import { appNetwork, useNetworkConnected, useNetworkSaidHere } from '@/state/network';
+import { NETWORK_WORDS } from '@/lib/networkWords';
 import { Spinner } from '@/components/Spinner';
 import { SubtitleOverlay } from '@/components/SubtitleOverlay';
 
@@ -116,6 +118,9 @@ const MENU_BUTTON_KEY = {
   quality: 'player:quality',
 } as const;
 const PLAY_BUTTON_KEY = 'player:play';
+
+/** A play that loads or buffers this long with the network lost is over. */
+const NETWORK_STALL_MS = 6_000;
 
 /* ─────────────────────────  Trickplay (scrub preview)  ───────────────────
  * Faithful port of chino-web's lib/trickplay (parseTrickplayVTT /
@@ -247,6 +252,13 @@ interface Failure {
   title: string;
   message: string;
   retry?: boolean;
+  /** The network is lost: the play starts again, once, when it is back. */
+  network?: boolean;
+}
+
+/** A play that stopped with the network lost: the fact, not the engine's words. */
+function networkFailure(): Failure {
+  return { title: NETWORK_WORDS.name, message: NETWORK_WORDS.lost, retry: true, network: true };
 }
 
 /** A title that did not play: the engine's or the server's reason. */
@@ -284,14 +296,27 @@ interface PlayerScreenProps {
  */
 export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
   const [attempt, setAttempt] = useState(0);
-  return <Player key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+  // Where a play that the network stopped starts again.
+  const [resumeAt, setResumeAt] = useState<number | null>(null);
+  return (
+    <Player
+      key={attempt}
+      {...props}
+      resumeAt={resumeAt}
+      onRetry={(at) => {
+        setResumeAt(at ?? null);
+        setAttempt((n) => n + 1);
+      }}
+    />
+  );
 }
 
 function Player({
   itemId,
   extraId,
+  resumeAt,
   onRetry,
-}: PlayerScreenProps & { onRetry: () => void }): JSX.Element {
+}: PlayerScreenProps & { resumeAt: number | null; onRetry: (at?: number | null) => void }): JSX.Element {
   const { settings } = useSettings();
   // What this mode asks for (@/lib/playMode). App keys the screen by the
   // title and the extra, so it is one mode for the life of a mount.
@@ -523,10 +548,14 @@ function Player({
     // query before matching, so window.location.search is the source. Only a
     // title's progress reads them.
     const search = new URLSearchParams(window.location.search);
-    const startover = search.get('startover') === '1';
+    const startover = resumeAt == null && search.get('startover') === '1';
     const resumeParam = Number(search.get('resume'));
     const resumeFromQuery =
-      Number.isFinite(resumeParam) && resumeParam > 0 ? Math.floor(resumeParam) : 0;
+      resumeAt != null
+        ? resumeAt
+        : Number.isFinite(resumeParam) && resumeParam > 0
+          ? Math.floor(resumeParam)
+          : 0;
 
     // The full player's caps: with the 5.1 companions where the TV decodes
     // them (Zap's previews ask without).
@@ -537,7 +566,8 @@ function Player({
     // Nothing plays: the error screen says why.
     const fail = (f: Failure) => {
       if (cancelled) return;
-      setFailure(f);
+      // With the network lost that is why, whatever the engine or a request said.
+      setFailure(appNetwork().connected() ? f : networkFailure());
       setLoading(false);
     };
     const player = createPlayer(stage);
@@ -759,6 +789,28 @@ function Player({
     // then); showSubtitle and followAudio are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, extraId]);
+
+  /* ── The network: a play that loads or buffers with it lost is a play the
+     network stopped (the engine's own error may be long in coming); when it is
+     back while that is on the screen, the play starts again once, from where
+     it got to. ── */
+  const connected = useNetworkConnected();
+  useEffect(() => {
+    if (connected || failure || !(loading || buffering)) return undefined;
+    const id = window.setTimeout(() => {
+      playerRef.current?.pause();
+      setFailure(networkFailure());
+      setLoading(false);
+    }, NETWORK_STALL_MS);
+    return () => window.clearTimeout(id);
+  }, [connected, failure, loading, buffering]);
+  const networkStopped = !!failure?.network;
+  useNetworkSaidHere(networkStopped);
+  useEffect(() => {
+    if (networkStopped && connected) onRetry(guardRef.current?.position() ?? null);
+    // Once per failure: a new attempt is a new mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [networkStopped, connected]);
 
   /* ── Trickplay VTT — fetch once the stream token + play info land, and only
      for packaged items (others 404 → degrade to a plain scrub bar). An extra
@@ -1071,7 +1123,9 @@ function Player({
         // An extra's: the title's trailer online, where it has one.
         online={extraId ? pickTrailer(item?.trailers) : null}
         onBack={leave}
-        onRetry={failure.retry ? onRetry : undefined}
+        onRetry={
+          failure.retry ? () => onRetry(failure.network ? guardRef.current?.position() ?? null : null) : undefined
+        }
       />
     );
   }
