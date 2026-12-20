@@ -147,7 +147,7 @@ test('a page gives the focus back to a card once: left another way after that, i
   await expectFocused(page, 'Sintel, 2010');
   // Up to the bar's bell, which opens the notices; and back.
   await press(page, 'up');
-  await expectFocused(page, 'Notices');
+  await expectFocused(page, 'notifications');
   await press(page, 'ok');
   await expect(page).toHaveURL(/\/notices$/);
   await back(page);

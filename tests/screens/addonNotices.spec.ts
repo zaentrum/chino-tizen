@@ -61,7 +61,7 @@ test("a notice that names its addon's page says open page; OK reads it and opens
   const seen = await serve(context, page, baseURL!, notices());
   await page.goto('/notices');
   await expect(leads(page, 'Sintel, an open film')).toHaveText('open page');
-  await expect(leads(page, 'Sintel is in the library')).toHaveText('Open');
+  await expect(leads(page, 'Sintel is in the library')).toHaveText('open title');
   await expect(leads(page, 'A page no longer offered')).toHaveCount(0);
   await expectFocused(page, /A page no longer offered/);
   await press(page, 'down');
@@ -130,7 +130,7 @@ test('a held OK on a notice opens its page once, and presses nothing there', asy
 for (const [what, from, opens, after, lands] of [
   ['its page, with others listed: the next notice', 'Sintel, an open film', /\/addon\/sample\/title/, [NOTICES[0], NOTICES[2]], /Sintel is in the library/],
   ['its title, the last listed: the one before', 'Sintel is in the library', /\/detail\/demo-sintel$/, [NOTICES[0], NOTICES[1]], /Sintel, an open film/],
-  ['its page, and the list is empty: the bell', 'Sintel, an open film', /\/addon\/sample\/title/, [], /otice/],
+  ['its page, and the list is empty: the bell', 'Sintel, an open film', /\/addon\/sample\/title/, [], /notifications/],
 ] as [string, string, RegExp, unknown[], RegExp][]) {
   test(`a notice that went while it was open: BACK lands as after a delete, on ${what}`, async ({ context, page, baseURL }) => {
     const flag = { gone: false };
