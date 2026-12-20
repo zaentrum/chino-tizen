@@ -7,6 +7,8 @@ import {
   ageText,
   badgeText,
   bellLabel,
+  deleteLabel,
+  NOTICE_WORDS,
   focusAfterRemoval,
   fromText,
   markAllRead,
@@ -113,8 +115,8 @@ test('the bell says how many are unread', () => {
   assert.equal(badgeText(1), '1');
   assert.equal(badgeText(99), '99');
   assert.equal(badgeText(100), '99+');
-  assert.equal(bellLabel(0), 'Notices');
-  assert.equal(bellLabel(3), 'Notices, 3 unread');
+  assert.equal(bellLabel(0), 'notifications');
+  assert.equal(bellLabel(3), 'notifications, 3 unread');
 });
 
 test('a notice says whom it is from and when', () => {
@@ -182,4 +184,14 @@ test('after a delete, focus moves to the next notice, else the one before', () =
   assert.equal(focusAfterRemoval(list, 'c'), 'b');
   assert.equal(focusAfterRemoval({ ...list, notices: [notice({ id: 'a' })] }, 'a'), null);
   assert.equal(focusAfterRemoval(list, 'none'), null);
+});
+
+test('15.C1: the words of the notifications, lowercase as the specification writes them', () => {
+  assert.equal(bellLabel(0), 'notifications');
+  assert.equal(bellLabel(2), 'notifications, 2 unread');
+  assert.equal(deleteLabel('German subtitles for Sintel'), 'delete notification: German subtitles for Sintel');
+  assert.equal(NOTICE_WORDS.markAllRead, 'mark all read');
+  assert.equal(NOTICE_WORDS.openTitle, 'open title');
+  assert.equal(NOTICE_WORDS.unread, 'unread');
+  assert.equal(NOTICE_WORDS.none, 'no notifications yet');
 });

@@ -7,11 +7,11 @@
 //   ┌──────┬───────────────────────────────────────────────────────┐
 //   │ Side │ TopBar (search · notices · account)                    │
 //   │ Rail ├───────────────────────────────────────────────────────┤
-//   │      │ Notices                                [Mark All Read] │
+//   │      │ notifications                           mark all read  │
 //   │      │ ▌Example · 5m                                [Delete]  │
 //   │      │ ▌Your title is ready                                   │
 //   │      │ ▌It is in your library now.                            │
-//   │      │ ▌Open                                                  │
+//   │      │ ▌open title                                            │
 //   └──────┴───────────────────────────────────────────────────────┘
 //
 // Each notice shows whom it is from and when, its title and its body: the
@@ -22,19 +22,20 @@
 // Focus lands on the newest; back from what a notice opened, on that notice.
 // UP/DOWN walk the list, RIGHT reaches a notice's Delete. ENTER opens a
 // notice: it is read, and one about a title opens that title's detail screen
-// ("Open" says so); else one that names a page of its addon's opens that page
+// ("open title" says so); else one that names a page of its addon's opens that page
 // in the app ("open page"), where the person's list names it as a page for
 // one thing (docs/chino, addons in the apps, 19.5.6) - one whose page the
-// server no longer offers is only read. Mark All Read shows while any is
+// server no longer offers is only read. mark all read shows while any is
 // unread. After a delete focus moves to the next notice's Delete, else the
 // one before, else the bell — a run of deletes is a run of ENTERs. BACK pops
 // the route.
 
 import { useEffect, useRef, useState } from 'react';
-import { CheckCheck, ChevronRight, Trash2 } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
 import { Frame } from '@/components/Frame';
 import { NOTICES_BELL_KEY } from '@/components/TopBar';
 import { Spinner } from '@/components/Spinner';
+import { EmptyState } from '@/components/EmptyState';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back } from '@/router';
@@ -43,7 +44,9 @@ import { useContributions } from '@/state/contributions';
 import { OPEN_PAGE, noticePage } from '@/lib/addonPages';
 import { keepHere, leftHere, openFrom } from '@/tv/returning';
 import {
+  NOTICE_WORDS,
   ageText,
+  deleteLabel,
   focusAfterRemoval,
   fromText,
   noticeItemRoute,
@@ -143,23 +146,23 @@ export default function NoticesScreen(): JSX.Element {
     <Frame current="notifications">
       <main className="flex-1 overflow-y-auto px-10 py-6">
         <div className="flex max-w-6xl flex-col">
-          {/* As tall with Mark All Read as without: the list stays put when it goes. */}
+          {/* As tall with mark all read as without: the list stays put when it goes. */}
           <div className="mb-6 flex min-h-[3.1rem] items-center justify-between">
-            <h1 className="text-3xl font-bold text-text">Notices</h1>
+            <h1 className="text-3xl font-bold text-text">{NOTICE_WORDS.title}</h1>
             {list && list.unread > 0 ? <ReadAllButton onEnter={readAll} /> : null}
           </div>
 
           {list === null ? (
             asked ? null : <Spinner label="Loading notices…" fullscreen={false} />
           ) : !list.available ? null : list.notices.length === 0 ? (
-            <p className="mt-8 text-muted">No notices. An addon you use can tell you something here.</p>
+            <EmptyState words={NOTICE_WORDS.none} />
           ) : (
             <ul className="flex flex-col space-y-4">
               {list.notices.map((n) => (
                 <NoticeRow
                   key={n.id}
                   notice={n}
-                  leads={noticeItemRoute(n) ? 'Open' : leadsTo(n) ? OPEN_PAGE : null}
+                  leads={noticeItemRoute(n) ? NOTICE_WORDS.openTitle : leadsTo(n) ? OPEN_PAGE : null}
                   now={now}
                   autoFocus={n.id === landOn}
                   onOpen={() => open(n)}
@@ -178,7 +181,7 @@ export default function NoticesScreen(): JSX.Element {
 }
 
 /** One notice: a focusable card — whom from · when, the title, the body,
- *  and where it leads: "Open" for a title, "open page" for a page of its
+ *  and where it leads: "open title" for a title, "open page" for a page of its
  *  addon's — and its Delete to the right. */
 function NoticeRow({
   notice,
@@ -217,6 +220,7 @@ function NoticeRow({
           {age ? <span className="shrink-0">· {age}</span> : null}
         </div>
         <p className={`break-words text-xl ${unread ? 'font-semibold text-fg' : 'text-text'}`}>
+          {unread ? <span className="sr-only">{NOTICE_WORDS.unread} </span> : null}
           {notice.title}
         </p>
         {notice.body ? (
@@ -232,7 +236,7 @@ function NoticeRow({
       <div
         ref={del.ref}
         data-focused={del.focused}
-        aria-label={`Delete notice: ${notice.title}`}
+        aria-label={deleteLabel(notice.title)}
         className={`inline-flex shrink-0 cursor-default select-none items-center space-x-2 rounded-full px-4 py-2 text-base text-red transition-colors ${
           del.focused ? 'bg-surface-2' : 'bg-surface'
         }`}
@@ -244,19 +248,18 @@ function NoticeRow({
   );
 }
 
-/** Mark All Read, in the header while any notice is unread. */
+/** mark all read, the quiet button, in the header while any notice is unread. */
 function ReadAllButton({ onEnter }: { onEnter: () => void }): JSX.Element {
   const { ref, focused } = useFocusable({ onEnter });
   return (
     <div
       ref={ref}
       data-focused={focused}
-      className={`inline-flex cursor-default select-none items-center rounded-full border px-5 py-2.5 text-lg transition-colors ${
-        focused ? 'border-accent bg-surface-2 text-accent' : 'border-border-2 bg-surface text-text'
+      className={`inline-flex cursor-default select-none items-center rounded-full px-5 py-2.5 text-lg transition-colors ${
+        focused ? 'bg-surface-2 text-accent' : 'text-text'
       }`}
     >
-      <CheckCheck className="mr-2 h-5 w-5" />
-      Mark All Read
+      {NOTICE_WORDS.markAllRead}
     </div>
   );
 }

@@ -120,9 +120,28 @@ export function badgeText(unread: number): string {
   return unread > 99 ? '99+' : String(Math.floor(unread));
 }
 
+/** The words of the notifications (docs/chino, notifications, 15.9), as
+ *  written: lowercase. One place, so no screen spells them out itself. */
+export const NOTICE_WORDS = {
+  /** The bell's label for a screen reader, and the screen's heading. */
+  title: 'notifications',
+  markAllRead: 'mark all read',
+  openTitle: 'open title',
+  /** Said before an unread notification's title, for a screen reader. */
+  unread: 'unread',
+  /** Said before a notification's title in its Delete's label. */
+  deleteFor: 'delete notification',
+  none: 'no notifications yet',
+} as const;
+
 /** What the bell is called to a screen reader. */
 export function bellLabel(unread: number): string {
-  return unread > 0 ? `Notices, ${unread} unread` : 'Notices';
+  return unread > 0 ? `${NOTICE_WORDS.title}, ${unread} unread` : NOTICE_WORDS.title;
+}
+
+/** What a notification's Delete is called to a screen reader. */
+export function deleteLabel(title: string): string {
+  return `${NOTICE_WORDS.deleteFor}: ${title}`;
 }
 
 /** Whom a notice is from: its addon's title, else its key. */
