@@ -7,6 +7,8 @@
 
 import type { ReactNode } from 'react';
 import { useFocusable } from '@/tv/focus';
+import { navigate } from '@/router';
+import { PRIVACY, PRIVACY_FROM_SIGN_IN } from '@/lib/privacyWords';
 import { QUESTION_BUTTON, QUESTION_BUTTON_LOOK } from '@/components/dialogFaces';
 
 interface FocusButtonProps {
@@ -20,6 +22,8 @@ interface FocusButtonProps {
   variant?: 'default' | 'danger' | 'primary';
   /** More classes, for a button that has a face of its own. */
   className?: string;
+  /** The key the focus is given back by (@/tv/focus focusKey). */
+  focusKey?: string;
 }
 
 /** A D-pad focusable button. Disabled buttons are skipped by the focus engine. */
@@ -31,8 +35,10 @@ export function FocusButton({
   full,
   variant = 'default',
   className,
+  focusKey,
 }: FocusButtonProps): JSX.Element {
   const { ref, focused } = useFocusable({
+    focusKey,
     onEnter: () => {
       if (!disabled) onEnter();
     },
@@ -55,6 +61,16 @@ export function FocusButton({
     >
       {children}
     </button>
+  );
+}
+
+/** The control that opens the privacy policy, on a screen shown before
+ *  sign-in. The policy lies over the screen; BACK returns to it as it was. */
+export function PrivacyButton(): JSX.Element {
+  return (
+    <FocusButton focusKey={PRIVACY_FROM_SIGN_IN} onEnter={() => navigate('/privacy')}>
+      {PRIVACY}
+    </FocusButton>
   );
 }
 

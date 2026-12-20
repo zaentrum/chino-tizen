@@ -175,6 +175,7 @@ export const SCREENS: Screen[] = [
   { name: 'notices', answers: LIBRARY, path: '/notices', drawn: sees('Maintenance tonight') },
   { name: 'settings', answers: LIBRARY, path: '/settings', drawn: sees(/sign out/i) },
   { name: 'deleting the account', answers: LIBRARY, path: '/settings/delete-account', drawn: sees(/delete/i) },
+  { name: 'privacy', answers: LIBRARY, path: '/privacy', drawn: sees('Privacy policy for the chino apps') },
   { name: 'zap', answers: LIBRARY, path: '/zap', drawn: sees(/^Film \d$/) },
   { name: 'adding a server', answers: {}, path: '/', start: 'no server', drawn: sees('connect to a server') },
   {

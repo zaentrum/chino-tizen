@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { bootstrapServer, normalize } from '@/auth/bootstrap';
 import { BootstrapError, type BootstrapErrorKind } from '@/auth/types';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
-import { FocusButton, OnboardingSpinner } from './shared';
+import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
@@ -136,6 +136,8 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
             Cancel
           </FocusButton>
         ) : null}
+
+        <PrivacyButton />
       </div>
 
       {editing ? (

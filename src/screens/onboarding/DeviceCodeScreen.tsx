@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { startDeviceFlow, fetchUserInfo, bestDisplayName, DeviceAuthError } from '@/auth/deviceFlow';
 import { authStore } from '@/auth/session';
 import type { Account, ServerConfig, Tokens } from '@/auth/types';
-import { FocusButton, OnboardingSpinner } from './shared';
+import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back, replace } from '@/router';
@@ -156,6 +156,8 @@ export default function DeviceCodeScreen(): JSX.Element {
         <FocusButton onEnter={changeServer} autoFocus={state.phase !== 'error'} className="tv-focus-lift">
           change server
         </FocusButton>
+
+        <PrivacyButton />
       </div>
     </div>
   );

@@ -26,7 +26,8 @@
 // the focused row on screen as the user walks down it.
 
 import { useEffect, useState } from 'react';
-import { LogOut, Users, Server, Plus, Minus, MessageSquareWarning, Trash2 } from 'lucide-react';
+import { LogOut, Users, Server, Plus, Minus, MessageSquareWarning, Trash2, ShieldCheck } from 'lucide-react';
+import { PRIVACY, PRIVACY_FROM_SETTINGS, PRIVACY_POLICY } from '@/lib/privacyWords';
 import { Frame } from '@/components/Frame';
 import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
@@ -264,6 +265,17 @@ export default function SettingsScreen(): JSX.Element {
             </RowShell>
           </Section>
 
+          <Section title={PRIVACY}>
+            <RowShell>
+              <ActionButton
+                label={PRIVACY_POLICY}
+                focusKey={PRIVACY_FROM_SETTINGS}
+                icon={<ShieldCheck className="h-5 w-5" />}
+                onEnter={() => navigate('/privacy')}
+              />
+            </RowShell>
+          </Section>
+
           <Section
             title="Server"
             subtitle={host ? `Connected to ${host}.` : 'Connect to a different Chino server.'}
@@ -402,13 +414,16 @@ function ActionButton({
   icon,
   onEnter,
   autoFocus,
+  focusKey: key,
 }: {
   label: string;
   icon?: React.ReactNode;
   onEnter: () => void;
   autoFocus?: boolean;
+  /** The key the focus is given back by. */
+  focusKey?: string;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey: key });
   return (
     <div
       ref={ref}

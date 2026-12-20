@@ -14,6 +14,7 @@
 //   /watchlist       lists-aware watchlist surface
 //   /settings        settings rows
 //   /settings/delete-account  Delete Account (asks, then deletes)
+//   /privacy         the privacy policy, over the screen it was opened from
 //   /notices         what addons told the signed-in person
 //   /zap             full-screen channel-surf
 //   /player/:id      full-screen player
@@ -35,6 +36,7 @@ export interface RouteMatch {
     | 'watchlist'
     | 'settings'
     | 'deleteAccount'
+    | 'privacy'
     | 'notices'
     | 'zap'
     | 'player'
@@ -57,6 +59,7 @@ const ROUTES: { name: RouteMatch['name']; re: RegExp; keys: string[] }[] = [
   { name: 'watchlist', re: /^\/watchlist\/?$/, keys: [] },
   { name: 'settings', re: /^\/settings\/?$/, keys: [] },
   { name: 'deleteAccount', re: /^\/settings\/delete-account\/?$/, keys: [] },
+  { name: 'privacy', re: /^\/privacy\/?$/, keys: [] },
   { name: 'notices', re: /^\/notices\/?$/, keys: [] },
   { name: 'zap', re: /^\/zap\/?$/, keys: [] },
   { name: 'more', re: /^\/more\/?$/, keys: [] },

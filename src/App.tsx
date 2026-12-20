@@ -29,6 +29,7 @@ import PersonScreen from './screens/PersonScreen';
 import WatchlistScreen from './screens/WatchlistScreen';
 import SettingsScreen, { useCrashDrain } from './screens/SettingsScreen';
 import DeleteAccountScreen from './screens/DeleteAccountScreen';
+import PrivacyScreen from './screens/PrivacyScreen';
 import NoticesScreen from './screens/NoticesScreen';
 import ZapScreen from './screens/ZapScreen';
 import PlayerScreen from './screens/PlayerScreen';
@@ -62,7 +63,15 @@ function MainApp(): JSX.Element {
     case 'watchlist':
       return <WatchlistScreen />;
     case 'settings':
-      return <SettingsScreen />;
+    case 'privacy':
+      // The privacy policy lies over settings, which stays as it was: BACK
+      // comes back to it with the focus on the row that opened the page.
+      return (
+        <>
+          <SettingsScreen />
+          {name === 'privacy' ? <PrivacyScreen /> : null}
+        </>
+      );
     case 'deleteAccount':
       return <DeleteAccountScreen />;
     case 'notices':
@@ -98,15 +107,28 @@ function MainApp(): JSX.Element {
 
 /** The boot gate — reactive to route changes (via useRoute) and auth state. */
 function Root(): JSX.Element {
-  useRoute(); // re-render the gate whenever navigate()/back() changes the path
+  const { path } = useRoute(); // re-render the gate whenever navigate()/back() changes the path
   const auth = useAuth();
   useCrashDrain(); // install crash drain + flush pending reports once, at root
 
   const hasServer = serverConfigStore.get() != null;
-  if (!hasServer) return <AddServerScreen />;
-  if (auth.status === 'loading') return <Spinner fullscreen label="Starting…" />;
-  if (auth.status === 'unauthed') return <DeviceCodeScreen />;
-  return <MainApp />;
+  if (hasServer && auth.status === 'authed') return <MainApp />;
+
+  // Before sign-in the privacy policy lies over the screen it was opened
+  // from, which stays mounted under it: BACK finds that screen as it was (a
+  // sign-in code that was showing is still the same code).
+  const privacy = matchRoute(path).name === 'privacy' ? <PrivacyScreen /> : null;
+  let screen: JSX.Element;
+  if (!hasServer) screen = <AddServerScreen />;
+  else if (auth.status === 'loading') screen = <Spinner fullscreen label="Starting…" />;
+  else if (auth.status === 'unauthed') screen = <DeviceCodeScreen />;
+  else screen = <MainApp />;
+  return (
+    <>
+      {screen}
+      {privacy}
+    </>
+  );
 }
 
 export default function App(): JSX.Element {
