@@ -29,6 +29,15 @@ Sign-in uses the OAuth 2.0 Device Authorization Grant (RFC 8628). Register a
 public client for the TV in your OIDC issuer's clients (a device-flow-capable
 client whose id your server advertises in `GET /api/config`).
 
+## Privacy page
+
+The app shows its privacy policy from **Settings → Privacy → Privacy policy**
+and from a `Privacy` control on each sign-in screen. The text is
+`src/content/privacy.md`: a copy of `docs/privacy.md` of the
+[zaentrum](https://github.com/zaentrum/zaentrum) repository (published at
+https://zaentrum.github.io/docs/privacy/), unchanged. A new copy is a chosen
+change: `src/lib/markdown.test.ts` pins its first heading and its date.
+
 ## Addons
 
 Addons installed on your server reach the app through two generic seams, so
