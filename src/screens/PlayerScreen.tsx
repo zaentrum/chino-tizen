@@ -296,27 +296,43 @@ interface PlayerScreenProps {
  */
 export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
   const [attempt, setAttempt] = useState(0);
-  // Where a play that the network stopped starts again.
+  // A play that the network stopped goes on: the second it reached (0 is a
+  // second too), and what the viewer chose for it.
   const [resumeAt, setResumeAt] = useState<number | null>(null);
+  const [kept, setKept] = useState<KeptChoices | null>(null);
   return (
     <Player
       key={attempt}
       {...props}
       resumeAt={resumeAt}
-      onRetry={(at) => {
+      kept={kept}
+      onRetry={(at, choices) => {
         setResumeAt(at ?? null);
+        setKept(choices ?? null);
         setAttempt((n) => n + 1);
       }}
     />
   );
 }
 
+/** What the viewer chose for a play, kept for the start that goes on with it. */
+interface KeptChoices {
+  audio: AudioWant | null;
+  subtitle: SubtitleChoice;
+  quality: string;
+}
+
 function Player({
   itemId,
   extraId,
   resumeAt,
+  kept,
   onRetry,
-}: PlayerScreenProps & { resumeAt: number | null; onRetry: (at?: number | null) => void }): JSX.Element {
+}: PlayerScreenProps & {
+  resumeAt: number | null;
+  kept: KeptChoices | null;
+  onRetry: (at?: number | null, choices?: KeptChoices | null) => void;
+}): JSX.Element {
   const { settings } = useSettings();
   // What this mode asks for (@/lib/playMode). App keys the screen by the
   // title and the extra, so it is one mode for the life of a mount.
@@ -466,6 +482,8 @@ function Player({
   // `current` a seek sets. Null until the saved position has been read, so a
   // teardown before then writes nothing.
   const guardRef = useRef<ProgressGuard | null>(null);
+  // The second this play was started at; null until it is resolved.
+  const startedAtRef = useRef<number | null>(null);
   // Engine time updates count as "played to" from the first frame on, and
   // only once the engine reports playing — not while paused, and not before
   // playback started (hls.js reports a seek made while paused as a time
@@ -548,14 +566,10 @@ function Player({
     // query before matching, so window.location.search is the source. Only a
     // title's progress reads them.
     const search = new URLSearchParams(window.location.search);
-    const startover = resumeAt == null && search.get('startover') === '1';
+    const startover = search.get('startover') === '1';
     const resumeParam = Number(search.get('resume'));
     const resumeFromQuery =
-      resumeAt != null
-        ? resumeAt
-        : Number.isFinite(resumeParam) && resumeParam > 0
-          ? Math.floor(resumeParam)
-          : 0;
+      Number.isFinite(resumeParam) && resumeParam > 0 ? Math.floor(resumeParam) : 0;
 
     // The full player's caps: with the 5.1 companions where the TV decodes
     // them (Zap's previews ask without).
@@ -573,7 +587,12 @@ function Player({
     const player = createPlayer(stage);
     playerRef.current = player;
     // "Original" in Settings is no preference: the source's default plays.
-    audioWantRef.current = settings.preferredAudioLang ? { lang: settings.preferredAudioLang } : null;
+    // A start that goes on with a play puts on the audio the viewer had.
+    audioWantRef.current = kept
+      ? kept.audio
+      : settings.preferredAudioLang
+        ? { lang: settings.preferredAudioLang }
+        : null;
 
     // Engine event wiring. All registered before load() so the first frame /
     // ready / error can't be missed.
@@ -595,14 +614,20 @@ function Player({
     });
     const offPlaying = player.on('playing', () => {
       pausedRef.current = false;
+      setHalted(false);
       setPlaying(true);
       setBuffering(false);
     });
     const offPaused = player.on('paused', () => {
       pausedRef.current = true;
+      setHalted(true);
       setPlaying(false);
     });
-    const offBuffering = player.on('buffering', () => setBuffering(true));
+    // The engine waits for data only while it is to play: not a pause.
+    const offBuffering = player.on('buffering', () => {
+      setHalted(false);
+      setBuffering(true);
+    });
     const offFirstFrame = player.on('firstframe', () => {
       firstFrameRef.current = true;
       setFirstFrame(true);
@@ -679,16 +704,22 @@ function Player({
           subtitlesRef.current = tracks;
           setSubtitles(tracks);
           if (drawsPgs) (player as ChinoPlayer & SubtitleCapableEngine).setSubtitles(tracks);
-          showSubtitle({
-            id: autoSubtitle(tracks, {
-              audioLang: playingAudioLanguage(info?.audio_tracks, settings.preferredAudioLang),
-              preferredLang: settings.preferredSubtitleLang,
-            }),
-            picked: false,
-          });
+          // The subtitle the viewer picked (Off as well) stays; the rules'
+          // choice is made again, for the audio.
+          showSubtitle(
+            kept?.subtitle.picked
+              ? kept.subtitle
+              : {
+                  id: autoSubtitle(tracks, {
+                    audioLang: playingAudioLanguage(info?.audio_tracks, settings.preferredAudioLang),
+                    preferredLang: settings.preferredSubtitleLang,
+                  }),
+                  picked: false,
+                },
+          );
         }
 
-        const resolvedQuality = info?.default_quality ?? '';
+        const resolvedQuality = kept?.quality || (info?.default_quality ?? '');
         setQuality(resolvedQuality);
         qualityRef.current = resolvedQuality;
 
@@ -696,9 +727,13 @@ function Player({
         // ?startover=1 → the head; ?resume=<sec> (Zap hand-off) → exactly
         // there; else the saved position unless barely started or finished.
         // The finished test wants the real runtime: /play/info's, else the
-        // catalogue's. An extra starts at the head, and arms no write guard:
-        // it writes nothing.
-        let startSec = 0;
+        // catalogue's. An extra starts at the head, and its guard never
+        // writes: it writes nothing.
+        // A start that goes on with a play the network stopped is at the second
+        // that play reached (0 and 1 as any other): not where a start over, a
+        // hand-off or the saved position would put it.
+        let startSec = resumeAt != null ? Math.floor(resumeAt) : 0;
+        let writable = false;
         if (plan.progress) {
           const resume = {
             savedSec,
@@ -706,15 +741,18 @@ function Player({
             startover,
             handoffSec: resumeFromQuery,
           };
-          startSec = resumeStartSec(resume);
-          // Arm the write guard before the stream starts: the head of the
-          // stream, reported before the resume seek lands, must never be saved.
-          const guard = createProgressGuard({ writable: mayWriteProgress(resume) });
-          guard.expectSeek(startSec);
-          guardRef.current = guard;
+          if (resumeAt == null) startSec = resumeStartSec(resume);
+          writable = resumeAt != null || mayWriteProgress(resume);
           // A seek before the resume seek lands starts from where it goes.
           if (startSec > 0) seeks.seekTo(startSec, resume.durationSec);
         }
+        // Arm the guard before the stream starts: the head of the stream,
+        // reported before the resume seek lands, must never be saved. It also
+        // says the second this play reaches, for a start that goes on with it.
+        const guard = createProgressGuard({ writable });
+        guard.expectSeek(startSec);
+        guardRef.current = guard;
+        startedAtRef.current = startSec;
 
         // An extra's master is its play_path with the stream token and this
         // TV's caps, as a title's master is asked for.
@@ -795,19 +833,32 @@ function Player({
      back while that is on the screen, the play starts again once, from where
      it got to. ── */
   const connected = useNetworkConnected();
+  // The viewer paused the play: it waits for them, and does not stall.
+  const [halted, setHalted] = useState(false);
   useEffect(() => {
-    if (connected || failure || !(loading || buffering)) return undefined;
+    if (connected || failure || halted || !(loading || buffering)) return undefined;
     const id = window.setTimeout(() => {
+      // A play whose screen was left is not a play that failed.
+      if (leftRef.current) return;
       playerRef.current?.pause();
       setFailure(networkFailure());
       setLoading(false);
     }, NETWORK_STALL_MS);
     return () => window.clearTimeout(id);
-  }, [connected, failure, loading, buffering]);
+  }, [connected, failure, halted, loading, buffering]);
   const networkStopped = !!failure?.network;
   useNetworkSaidHere(networkStopped);
+  /** The play goes on: from the second it reached (else where it started), as the viewer had set it. */
+  const goOn = (): void => {
+    if (leftRef.current) return;
+    onRetry(guardRef.current?.reached() ?? startedAtRef.current, {
+      audio: audioWantRef.current,
+      subtitle: subtitleRef.current,
+      quality: qualityRef.current,
+    });
+  };
   useEffect(() => {
-    if (networkStopped && connected) onRetry(guardRef.current?.position() ?? null);
+    if (networkStopped && connected) goOn();
     // Once per failure: a new attempt is a new mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [networkStopped, connected]);
@@ -1124,7 +1175,7 @@ function Player({
         online={extraId ? pickTrailer(item?.trailers) : null}
         onBack={leave}
         onRetry={
-          failure.retry ? () => onRetry(failure.network ? guardRef.current?.position() ?? null : null) : undefined
+          failure.retry ? (failure.network ? goOn : () => onRetry()) : undefined
         }
       />
     );

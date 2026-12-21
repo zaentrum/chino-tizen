@@ -69,6 +69,9 @@ export interface ProgressGuard {
   /** The position to write now, in whole seconds: one this session played
    *  to, or null when there is none (nothing played yet, or not writable). */
   position(): number | null;
+  /** The second this session played to, in whole seconds, whether it may be
+   *  written or not: where a play that stopped goes on. Null: none yet. */
+  reached(): number | null;
 }
 
 /**
@@ -96,6 +99,9 @@ export function createProgressGuard(opts: { writable: boolean }): ProgressGuard 
       if (!opts.writable || last == null) return null;
       const pos = Math.floor(last);
       return pos > 0 ? pos : null;
+    },
+    reached() {
+      return last == null ? null : Math.floor(last);
     },
   };
 }

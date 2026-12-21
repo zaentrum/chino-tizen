@@ -87,3 +87,14 @@ test('a session that may not write never writes', () => {
   g.played(42);
   assert.equal(g.position(), null);
 });
+
+test('the second reached is known whether it may be written or not', () => {
+  const g = createProgressGuard({ writable: false });
+  assert.equal(g.reached(), null);
+  g.played(42.9);
+  assert.equal(g.reached(), 42);
+  assert.equal(g.position(), null);
+  const head = createProgressGuard({ writable: true });
+  head.played(0.6);
+  assert.equal(head.reached(), 0);
+});
