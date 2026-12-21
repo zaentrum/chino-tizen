@@ -80,7 +80,7 @@ for (const [how, close] of [['done', done], ['BACK', back]] as const) {
     await type(page, 'i');
     await expect(heading(page, 'Cast & crew')).toBeVisible();
     await close(page);
-    await expectFocused(page, /^P1Person 1/, 'the first person, who stands above the titles');
+    await expectFocused(page, /^Film 1/, 'the first title, with the people under them');
 
     await press(page, 'up', 'ok');
     await expectFocused(page, '1');
@@ -123,3 +123,30 @@ for (const [where, moves, name] of [
     expect(await focused(page)).toBe(at);
   });
 }
+
+test('9.C16: the titles stand first and cast & crew under them; where only people match, they stand at the top', async ({ context, page, baseURL }) => {
+  const answers: Record<string, Answer> = { f: found(films(9), people(2)), fi: found([], people(2)) };
+  await serve(context, page, baseURL!, onSearch((route) => answers[new URL(route.request().url()).searchParams.get('q') ?? '']));
+  await openKeyboard(page);
+  await type(page, 'f');
+  await expect(heading(page, '9 results for “f”')).toBeVisible();
+  await expect(heading(page, 'Cast & crew')).toBeVisible();
+  const tops = async (...names: string[]) => Promise.all(names.map(async (n) => (await heading(page, n).boundingBox())!.y));
+  const [titlesTop, peopleTop] = await tops('9 results for “f”', 'Cast & crew');
+  expect(peopleTop, 'cast & crew under the count of the titles').toBeGreaterThan(titlesTop);
+  await done(page);
+  await expectFocused(page, /^Film 1/);
+  await press(page, 'down', 'down');
+  await expectFocused(page, /^P1Person 1/, 'DOWN from the last line of titles goes into cast & crew');
+  await press(page, 'up');
+  await expectFocused(page, /^Film 7/);
+
+  await press(page, 'up', 'up', 'ok');
+  await expectFocused(page, '1');
+  await type(page, 'i');
+  await expect(heading(page, '0 results for “fi”')).toBeVisible();
+  const [crew, count] = await tops('Cast & crew', '0 results for “fi”');
+  expect(crew, 'only people match: they stand at the top').toBeLessThan(count);
+  await done(page);
+  await expectFocused(page, /^P1Person 1/, 'the first result is the first person');
+});
