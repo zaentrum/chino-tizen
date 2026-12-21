@@ -91,7 +91,7 @@ const nameOf = (page: Page) =>
   });
 
 /** One press of `key` that moves the focus; false where it stays. */
-async function step(page: Page, key: 'up' | 'down'): Promise<boolean> {
+async function step(page: Page, key: 'up' | 'down' | 'right'): Promise<boolean> {
   const now = await nameOf(page);
   await press(page, key);
   await page.waitForTimeout(300);
@@ -104,7 +104,12 @@ async function step(page: Page, key: 'up' | 'down'): Promise<boolean> {
 async function toFocus(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   while (await step(page, 'down'));
-  for (let i = 0; i < 40 && (await nameOf(page)) !== name; i++) await step(page, 'up');
+  for (let i = 0; i < 40 && (await nameOf(page)) !== name; i++) {
+    // UP from the privacy row enters Account's row at a control of its middle:
+    // along the row to its last control, the one at the right.
+    for (let j = 0; j < 2 && ['Switch account', 'Sign out'].includes(await nameOf(page)); j++) await step(page, 'right');
+    await step(page, 'up');
+  }
   await expectFocused(page, name);
 }
 
