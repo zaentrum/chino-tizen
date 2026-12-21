@@ -42,7 +42,7 @@ import {
 import { TV_TIMERS, contentPath, type ContentAction, type ListItem } from '@/lib/contributionContent';
 import type { Contribution } from '@/lib/contributions';
 import { calls, contributionsStore, placeAccount } from '@/state/contributions';
-import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 
 /** A page's actions, and what they show: for the page of `c` opened with
@@ -215,6 +215,11 @@ export function RowActions({ item, onPick, onClose }: { item: ListItem; onPick: 
   useLayoutEffect(() => {
     focusKey(ROW_ACTIONS_FIRST_KEY);
   }, []);
+  // Read again without the action that had the focus: the first takes it.
+  const offered = item.actions.map((a) => a.key).join(' ');
+  useLayoutEffect(() => {
+    if (focusedElement() === null) focusKey(ROW_ACTIONS_FIRST_KEY);
+  }, [offered]);
   return (
     <Layer role="dialog" aria-label={actionsFor(item.title)}>
       <div className={MENU_CARD} data-row-actions="">

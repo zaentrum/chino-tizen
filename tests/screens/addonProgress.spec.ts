@@ -170,20 +170,73 @@ test('19.C21: a read keeps the focus on its row while rows before it leave; wher
   await expectFocused(page, /^Pioneer One,/);
 });
 
-test("19.C21: a row's actions open stay open while the page reads again, and give the focus to the row in its place where their row left", async ({ context, page, baseURL }) => {
-  await serve(context, page, baseURL!, server({ [KEPT]: inTurn(answerOf('kept-progress'), listWith('kept-progress-moving', without('Tears of Steel'))) }));
-  await open(page, LIST_PAGE);
-  await expectFocused(page, /^Spring,/);
-  await downTo(page, 'Tears of Steel');
+/** The recorded list `name`, the row of `title` offering `actions`. */
+const offering = (name: string, title: string, actions: unknown[]) =>
+  listWith(name, (items) => items.map((i) => (i.title === title ? { ...i, actions } : i)));
+
+/** A held OK on the row of `title`, which opens its actions. */
+async function openActions(page: Page, title: string) {
+  await downTo(page, title);
   await page.keyboard.down('Enter');
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
-  const menu = page.getByRole('dialog', { name: 'actions for Tears of Steel' });
+  const menu = page.getByRole('dialog', { name: `actions for ${title}` });
   await expect(menu).toBeVisible();
+  return menu;
+}
+
+test("19.C21: a row's actions open stay open while the page reads again, and offer and send what the row holds now", async ({ context, page, baseURL }) => {
+  const sent: string[] = [];
+  const changed = [{ key: 'start-over', label: 'start over', with: { id: 99 } }];
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({
+      [KEPT]: inTurn(answerOf('kept-progress'), offering('kept-progress-moving', 'Tears of Steel', changed)),
+      [`${KEPT}/actions/start-over`]: (route) => {
+        sent.push(route.request().postData() ?? '');
+        return { body: { done: { toast: 'Started over.' } } };
+      },
+    }),
+  );
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  const menu = await openActions(page, 'Tears of Steel');
+  await expectFocused(page, 'let go');
+  await page.clock.runFor(5_100);
+  await expect(menu.getByRole('menuitem')).toHaveText(['start over']);
+  await expectFocused(page, 'start over');
+  await press(page, 'ok');
+  await expect.poll(() => sent).toEqual(['{"id":99}']);
+  await expectFocused(page, /^Tears of Steel,/);
+});
+
+test("19.C21: a row's actions close once a read takes them all away, the focus on their row", async ({ context, page, baseURL }) => {
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({
+      [KEPT]: inTurn(answerOf('kept-progress'), offering('kept-progress-moving', 'Tears of Steel', [])),
+    }),
+  );
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await openActions(page, 'Tears of Steel');
+  await page.clock.runFor(5_100);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectFocused(page, /^Tears of Steel,/);
+});
+
+test("19.C21: a row that leaves while its actions are open closes them, the focus on the row in its place", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server({ [KEPT]: inTurn(answerOf('kept-progress'), listWith('kept-progress-moving', without('Tears of Steel'))) }));
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await openActions(page, 'Tears of Steel');
   await page.clock.runFor(5_100);
   await expect(page.locator('[data-row]')).toHaveCount(7);
-  await expect(menu).toBeVisible();
-  await back(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expectFocused(page, /^Elephants Dream,/);
 });
 
