@@ -26,6 +26,7 @@
 import { CONTRIBUTIONS_PATH, CONTRIBUTION_KEY, NOT_SHOWN, plainText, type Contribution } from './contributions.ts';
 import { ageText } from './notices.ts';
 import { CANT_REACH_SERVER } from './requests.ts';
+import { progressOf, readsAgain, thingsOf, toldOnRead, wholeCount, type Progress, type ReadsAgain, type WithProgress } from './contributionProgress.ts';
 
 // ─── the limits ──────────────────────────────────────────────────────────────
 
@@ -126,12 +127,37 @@ export interface ListItem {
   title: string;
   line: string;
   note: string;
+  /** How many more asked, beside the note's names: a whole number, 0 kept;
+   *  null where the answer has none. */
+  more: number | null;
   picture: string;
   status: Status | null;
   /** RFC 3339; '' for none. */
   time: string;
+  /** How far it is on its way, under the row's lines (19.C21); null for none. */
+  progress: Progress | null;
   open: ContentOpen | null;
   actions: ContentAction[];
+}
+
+/** One button: an action by its key and its values, so a list's rows, each
+ *  with its own values, are buttons of their own. */
+export function actionId(action: Pick<ContentAction, 'key' | 'with'>): string {
+  const names = Object.keys(action.with).sort();
+  return `${action.key} ${JSON.stringify(names.map((n) => [n, action.with[n]]))}`;
+}
+
+/** Each row of a list, as a key of its own that stays with it while rows
+ *  before it come and go: where it leads, else its title and its actions'
+ *  values; one the same as an earlier row's is told apart by its count. */
+export function rowKeys(items: readonly { title: string; open: unknown; actions: readonly Pick<ContentAction, 'key' | 'with'>[] }[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const base = item.open ? `open ${JSON.stringify(item.open)}` : `row ${JSON.stringify(item.title)} ${item.actions.map(actionId).join(' ')}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base} #${n}`;
+  });
 }
 
 export interface Detail {
@@ -140,6 +166,8 @@ export interface Detail {
   facts: Fact[];
   text: string;
   status: Status | null;
+  /** How far it is on its way, under the status (19.C21); null for none. */
+  progress: Progress | null;
   actions: ContentAction[];
   sections: CardRow[];
 }
@@ -365,9 +393,11 @@ function listItemOf(v: unknown, addon: string): ListItem | null {
     title,
     line: plainText(v.line, CONTENT_LIMITS.itemLine),
     note: plainText(v.note, CONTENT_LIMITS.itemNote),
+    more: wholeCount(v.more),
     picture: pictureOf(v.picture, addon),
     status: statusOf(v.status),
     time: timeOf(v.time),
+    progress: progressOf(v.progress),
     open,
     actions: actionsOf(v.actions),
   };
@@ -410,6 +440,7 @@ export function contentOf(raw: unknown, c: Pick<Contribution, 'addon' | 'key' | 
           facts: factsOf(raw.facts, CONTENT_LIMITS.detailFact),
           text: plainText(raw.text, CONTENT_LIMITS.detailText),
           status: statusOf(raw.status),
+          progress: progressOf(raw.progress),
           actions: actionsOf(raw.actions),
           sections: cardRowsOf(raw.sections, c.addon, CONTENT_LIMITS.sections),
         },
@@ -693,6 +724,15 @@ export function askContent(
   };
 }
 
+/** What a screen reader is told once a page read again (19.8): the words,
+ *  and the count of the tellings, so that the same words are told again. */
+export interface Told {
+  text: string;
+  at: number;
+}
+
+export const NOTHING_TOLD: Told = Object.freeze({ text: '', at: 0 });
+
 /**
  * A contribution in its place (19.5 and 19.12): its content asked for when
  * the place opens, with the values the place hands over, and the state the
@@ -705,6 +745,10 @@ export function askContent(
  * account's it was asked for: an answer that comes once another account is
  * active shows nowhere. A place that closed, or asks again, settles nothing
  * with what an earlier read answers; its timers are stopped with it.
+ *
+ * A page that shows a progress reads itself again while the app is seen
+ * (19.8, 19.C21; @/lib/contributionProgress readsAgain), and notes what a
+ * screen reader is told of each read (`told`).
  */
 export class ContentPlace {
   private readonly place: Place;
@@ -718,6 +762,17 @@ export class ContentPlace {
   private stopBlocks: (() => void) | null = null;
   private current: Shown = SHOWS_NOTHING;
   private readonly listeners = new Set<() => void>();
+  private readonly locale: string | undefined;
+  /** The reading again of a page while something on it is on its way. */
+  private pacer: ReadsAgain | null = null;
+  /** Ends the pacer's read that is under way; null for none. */
+  private pacing: (() => void) | null = null;
+  /** A read again is under way: an action's, or the pacer's. */
+  private rereading = false;
+  private seenNow = true;
+  /** The rows, or the page, as last shown; null while no content shows. */
+  private things: ReturnType<typeof thingsOf> | null = null;
+  private said: Told = NOTHING_TOLD;
 
   constructor(opts: {
     place: Place;
@@ -725,7 +780,10 @@ export class ContentPlace {
     timers: Timers;
     account: () => string | null;
     read: (account: string) => Promise<ContentRead | null>;
+    /** The person's language, for a value a screen reader is told. */
+    locale?: string;
   }) {
+    this.locale = opts.locale;
     this.place = opts.place;
     this.addonTitle = opts.addonTitle;
     this.timers = opts.timers;
@@ -753,10 +811,39 @@ export class ContentPlace {
     }
   }
 
+  /** What a screen reader is told of the last read that changed a step or
+   *  ended a progress. */
+  told(): Told {
+    return this.said;
+  }
+
+  /** The app is seen, or hidden: hidden, nothing is read again; seen again,
+   *  a page with something on its way reads at once. */
+  seen(seen: boolean): void {
+    this.seenNow = seen;
+    this.pacer?.seen(seen);
+  }
+
+  /** What shows sets the pace of reading again, and what changed is told. */
+  private follow(next: Shown): void {
+    if (this.place !== 'page') return;
+    const now =
+      next.shows === 'content'
+        ? thingsOf(next.content, (items: readonly WithProgress[]) => rowKeys(items as unknown as ListItem[]))
+        : null;
+    if (this.things && now) {
+      const said = toldOnRead(this.things, now, this.locale);
+      if (said.length > 0) this.said = { text: said.join('. '), at: this.said.at + 1 };
+    }
+    this.things = now;
+    this.pacer?.shown(now);
+  }
+
   private show(): void {
     const next = shownFor(this.place, this.contentRead, this.addonTitle, this.waited);
     if (sameShown(next, this.current)) return;
     this.current = next;
+    this.follow(next);
     this.listeners.forEach((listener) => listener());
   }
 
@@ -767,6 +854,17 @@ export class ContentPlace {
     this.contentRead = LOADING;
     this.waited = false;
     this.show();
+    if (this.place === 'page') {
+      this.pacer = readsAgain(
+        this.timers,
+        (settled) => {
+          // An action's read again is under way: it reads the same.
+          if (this.rereading) settled();
+          else this.reread(settled);
+        },
+        this.seenNow,
+      );
+    }
     const askedFor = this.accountNow();
     if (askedFor === null) return;
     this.stopBlocks = blocksAfter(this.timers, BLOCKS_AFTER_MS, () => {
@@ -802,17 +900,34 @@ export class ContentPlace {
    * it in place of an earlier one; nothing is asked where nobody is active.
    */
   readAgain(): void {
+    this.reread(null);
+  }
+
+  private reread(settled: (() => void) | null): void {
     const askedFor = this.accountNow();
-    if (askedFor === null) return;
+    if (askedFor === null) {
+      settled?.();
+      return;
+    }
     if (this.stopRead) this.stopRead();
+    // The pacer's read this one takes the place of is over for the pacer.
+    const superseded = this.pacing;
+    this.pacing = settled;
+    this.rereading = true;
+    superseded?.();
     this.stopRead = askContent(
       this.place,
       this.timers,
       () => this.read(askedFor).then((r) => r ?? LOADING),
       (r) => {
-        if (this.accountNow() !== askedFor) return;
-        this.contentRead = afterReread(this.contentRead, r);
-        this.show();
+        this.rereading = false;
+        const done = this.pacing;
+        this.pacing = null;
+        if (this.accountNow() === askedFor) {
+          this.contentRead = afterReread(this.contentRead, r);
+          this.show();
+        }
+        done?.();
       },
     );
   }
@@ -820,6 +935,11 @@ export class ContentPlace {
   /** The place went, or asks for other values: nothing answered after it
    *  settles it, and its timers stop. */
   close(): void {
+    this.pacer?.stop();
+    this.pacer = null;
+    this.pacing = null;
+    this.rereading = false;
+    this.things = null;
     if (this.stopRead) this.stopRead();
     this.stopRead = null;
     if (this.stopBlocks) this.stopBlocks();

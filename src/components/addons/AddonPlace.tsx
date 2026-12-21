@@ -25,9 +25,11 @@ import {
   type ContentAction,
   type Place,
   type Shown,
+  type Told,
 } from '@/lib/contributionContent';
 import { placeAccount, readFor } from '@/state/contributions';
 import { AddonPicture } from './AddonPicture';
+import { personsLocale } from './AddonProgress';
 import {
   CardsTemplate,
   DetailTemplate,
@@ -50,7 +52,7 @@ export function useContentPlace(
   c: Pick<Contribution, 'addon' | 'key' | 'template' | 'addonTitle'>,
   place: Place,
   values: Readonly<Record<string, string>>,
-): { shown: Shown; retry: () => void; readAgain: () => void } {
+): { shown: Shown; retry: () => void; readAgain: () => void; told: Told } {
   const { account } = useAuth();
   const sub = account ? account.sub : null;
   const path = contentPath(c, values);
@@ -62,20 +64,33 @@ export function useContentPlace(
         timers: TV_TIMERS,
         account: placeAccount,
         read: readFor({ addon: c.addon, key: c.key, template: c.template }, values),
+        locale: personsLocale(),
       }),
     // `path` stands for the addon, the key and the values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [path, place, c.template, c.addonTitle, sub],
   );
+  // Asked when it opens; a page with something on its way reads again while
+  // the app is seen, and not while it is hidden (19.8).
   useEffect(() => {
+    const seen = () => p.seen(document.visibilityState !== 'hidden');
+    seen();
     p.open();
-    return () => p.close();
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      p.close();
+    };
   }, [p]);
   const shown = useSyncExternalStore(
     (listener) => p.subscribe(listener),
     () => p.shown(),
   );
-  return { shown, retry: () => p.retry(), readAgain: () => p.readAgain() };
+  const told = useSyncExternalStore(
+    (listener) => p.subscribe(listener),
+    () => p.told(),
+  );
+  return { shown, retry: () => p.retry(), readAgain: () => p.readAgain(), told };
 }
 
 /** The picture of a template: the addon's, through AddonPicture. */

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/title?kind=movie&id=11"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "actions": [],
+    "addon": "sample",
+    "facts": [
+      { "label": "kind", "text": "film" }
+    ],
+    "key": "title",
+    "picture": "",
+    "progress": {
+      "done": 1364000000,
+      "lastReport": "2026-12-15T13:38:52Z",
+      "share": 62,
+      "state": "waiting",
+      "text": "no report",
+      "total": 2200000000
+    },
+    "sections": [],
+    "status": { "state": "warning", "text": "waiting" },
+    "template": "detail",
+    "text": "An invented film, requested to show a waiting request.",
+    "title": "Example Film"
+  }
+}

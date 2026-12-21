@@ -15,14 +15,15 @@
 // The space between things is margins, and a poster's shape a padding or a
 // height: the engines of older TVs know neither `gap` in a flex box nor
 // `aspect-ratio`.
-import type { ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Check, Circle, CircleX, Info, TriangleAlert } from 'lucide-react';
-import { useFocusable } from '@/tv/focus';
+import { focusKey as giveFocus, focusedElement, useFocusable } from '@/tv/focus';
 import { OWN_PLACES, cardFace, cardPlaces, type CardPlaces } from '@/lib/addonCards';
 import { CARD_LINE, CARD_TITLE, ROW_TITLE } from '@/components/cardFaces';
 import {
   agoText,
   dayText,
+  rowKeys,
   type Badge,
   type Card,
   type CardRow,
@@ -35,6 +36,8 @@ import {
   type Status,
   type Tone,
 } from '@/lib/contributionContent';
+import { factSpoken, focusOnRead, moreFact, spokenValue } from '@/lib/contributionProgress';
+import { AddonFact, AddonProgress, ProgressControl, personsLocale, reportedAgo } from './AddonProgress';
 
 /** Where a card or a row leads, for the slot to say. */
 export type OnOpen = (open: ContentOpen) => void;
@@ -315,9 +318,14 @@ export function RowsTemplate({
 }
 
 /** What a screen reader hears of a list's row: its title, then the rest -
- *  its line, its note, its status and how long ago. */
-export function rowSaid(item: ListItem, ago: string): string {
-  return [item.title, item.line, item.note, item.status ? statusSaid(item.status) : '', ago].filter((s) => s).join(', ');
+ *  its line, its note, how many more asked, its status, how long ago and the
+ *  value of its progress. */
+export function rowSaid(item: ListItem, ago: string, now: number): string {
+  const locale = personsLocale();
+  const more = moreFact(item.more, locale);
+  const progress = item.progress ? spokenValue(item.progress, locale, reportedAgo(now)) : '';
+  const status = item.status ? statusSaid(item.status) : '';
+  return [item.title, item.line, item.note, more ? factSpoken(more) : '', status, ago, progress].filter((s) => s).join(', ');
 }
 
 /**
@@ -336,6 +344,7 @@ export function ListRow({
   onActions,
   autoFocus,
   focusKey,
+  onFocus,
   picture,
 }: {
   item: ListItem;
@@ -344,13 +353,16 @@ export function ListRow({
   onActions?: OnActions;
   autoFocus?: boolean;
   focusKey?: string;
+  onFocus?: () => void;
   picture: (path: string) => ReactNode;
 }) {
   const open = item.open;
   const row = focusKey ?? '';
   const onHold = item.actions.length > 0 && onActions ? () => onActions(item, row) : undefined;
   const onEnter = open && onOpen ? () => onOpen(open) : onHold;
-  const { ref, focused } = useFocusable({ onEnter, onHold, autoFocus, focusKey });
+  const { ref, focused } = useFocusable({ onEnter, onHold, autoFocus, focusKey, onFocus });
+  const titleId = useId();
+  const more = moreFact(item.more, personsLocale());
   const ago = item.time ? agoText(item.time, now) : '';
   return (
     <div
@@ -358,14 +370,31 @@ export function ListRow({
       data-focused={focused}
       data-row=""
       role={open ? 'link' : 'group'}
-      aria-label={rowSaid(item, ago)}
+      aria-label={rowSaid(item, ago, now)}
       className={`mb-[16px] flex cursor-default select-none items-center px-4 py-3 last:mb-0 ${focused ? 'bg-surface-2' : 'bg-surface'}`}
     >
       <div className="mr-6 w-[80px] shrink-0">{picture(item.picture)}</div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-xl font-medium text-fg">{item.title}</div>
+        <div id={titleId} className="truncate text-xl font-medium text-fg">
+          {item.title}
+        </div>
         {item.line ? <div className="truncate text-base text-muted">{item.line}</div> : null}
-        {item.note ? <div className="mt-1 line-clamp-2 text-base text-text">{item.note}</div> : null}
+        {more ? (
+          <div className="mt-1 flex items-baseline">
+            {item.note ? <div className="mr-6 line-clamp-2 min-w-0 text-base text-text">{item.note}</div> : null}
+            <span className="shrink-0">
+              <AddonFact label={more.label} value={more.value} />
+            </span>
+          </div>
+        ) : item.note ? (
+          <div className="mt-1 line-clamp-2 text-base text-text">{item.note}</div>
+        ) : null}
+        {item.progress ? (
+          <>
+            <AddonProgress progress={item.progress} now={now} className="mt-3" />
+            <ProgressControl progress={item.progress} labelledBy={titleId} now={now} />
+          </>
+        ) : null}
       </div>
       {item.status || ago ? (
         <div className="ml-2 flex shrink-0 items-center">
@@ -381,7 +410,10 @@ export function ListRow({
   );
 }
 
-/** `list`: rows of one thing each, up to 50; the focus starts on the first. */
+/** `list`: rows of one thing each, up to 50; the focus starts on the first.
+ *  A row keeps its key, and with it the focus, while rows before it come and
+ *  go; where the row that had the focus left the list, the row that took its
+ *  place takes it, else the last (19.8). */
 export function ListTemplate({
   items,
   now,
@@ -397,23 +429,47 @@ export function ListTemplate({
   focusFirst?: boolean;
   picture: (path: string) => ReactNode;
 }) {
+  const keys = rowKeys(items);
+  // The row that last had the focus, and where it stood.
+  const focused = useRef<{ key: string; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const had = focused.current;
+    if (!had) return;
+    const at = keys.indexOf(had.key);
+    if (at >= 0) {
+      had.at = at;
+      return;
+    }
+    focused.current = null;
+    // The focus moved elsewhere meanwhile: it stays there.
+    if (focusedElement() !== null) return;
+    const to = focusOnRead(had.key, had.at, keys);
+    if (to.to === 'row') giveFocus(rowFocusKey(keys[to.index]));
+  }, [keys.join('\n')]);
   return (
     <div className="flex flex-col">
       {items.map((item, i) => (
         <ListRow
-          key={`${i}:${item.title}`}
+          key={keys[i]}
           item={item}
           now={now}
           onOpen={onOpen}
           onActions={onActions}
           autoFocus={focusFirst && i === 0}
-          focusKey={`list/${i}`}
+          focusKey={rowFocusKey(keys[i])}
+          onFocus={() => {
+            focused.current = { key: keys[i], at: i };
+          }}
           picture={picture}
         />
       ))}
     </div>
   );
 }
+
+/** The focusKey of the list's row with the key `key` (rowKeys). */
+export const ROW_FOCUS = 'list/';
+export const rowFocusKey = (key: string): string => ROW_FOCUS + key;
 
 /** An action's look: the design system's danger button for one the addon
  *  marks so, its emphasized one for the first, its default one else. */
@@ -517,6 +573,7 @@ export function DetailTemplate({
   notice?: ReactNode;
   picture: (path: string) => ReactNode;
 }) {
+  const titleId = useId();
   const facts = factsLine(detail.facts, now);
   // The sections of a page for one thing count as one content (19.C20).
   const sectionPlaces = cardPlaces(detail.sections.map((row) => row.items));
@@ -527,7 +584,11 @@ export function DetailTemplate({
       <div className="flex">
         <div className="mr-10 w-[240px] shrink-0">{picture(detail.picture)}</div>
         <div className="min-w-0 max-w-4xl flex-1">
-          {detail.title ? <h1 className="text-4xl font-bold text-fg">{detail.title}</h1> : null}
+          {detail.title ? (
+            <h1 id={titleId} className="text-4xl font-bold text-fg">
+              {detail.title}
+            </h1>
+          ) : null}
           {facts ? (
             <div className="mt-3 font-mono text-lg text-muted" aria-label={factsSaid(detail.facts, now)} data-facts="">
               {facts}
@@ -537,6 +598,12 @@ export function DetailTemplate({
           {detail.status ? (
             <div className="mt-5">
               <AddonStatus status={detail.status} />
+            </div>
+          ) : null}
+          {detail.progress ? (
+            <div className="mt-5">
+              <AddonProgress progress={detail.progress} now={now} />
+              <ProgressControl progress={detail.progress} labelledBy={detail.title ? titleId : undefined} now={now} />
             </div>
           ) : null}
           {detail.actions.length > 0 ? (

@@ -1,0 +1,282 @@
+// A progress in what an addon adds (docs/chino, addons in the apps, 19.6,
+// 19.8, 19.12 and 19.13, figure 19.21; change 19.C21), on the app's own
+// screens, against what portal-api answered with the sample addon playing
+// its requests (tests/fixtures/recorded/, kept-progress*, title-progress*),
+// and four requests written in its shape (facts-*). The page's clock is
+// stopped: a test moves it to the next read.
+import { expect, test, type Page } from '@playwright/test';
+import { addonServer, answerOf, recorded } from '../fixtures/addons';
+import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
+import { asChromium56InPlace, drawn } from '../fixtures/oldEngine';
+import { back, expectFocused, hold, press, still, stopClock } from '../fixtures/remote';
+
+const OF = '/api/portal/contributions/chino/sample';
+const KEPT = `${OF}/kept`;
+const TITLE = `${OF}/title`;
+const LIST_PAGE = '/addon/sample/kept';
+const SINTEL_PAGE = '/addon/sample/title?id=3&kind=movie';
+const UNDER_THE_BAR = { x: 0, y: 88, width: 1920, height: 992 };
+const NOW = Date.parse('2026-12-15T14:00:00Z');
+
+const asked = (seen: Seen[], path: string) => seen.filter((s) => s.path.split('?')[0] === path).length;
+
+/** `answers` in turn, the last again after them. */
+function inTurn(...answers: Answer[]) {
+  let n = 0;
+  return () => answers[Math.min(n++, answers.length - 1)];
+}
+
+interface Row {
+  title: string;
+  actions?: unknown[];
+  progress?: Record<string, unknown>;
+}
+
+/** The recorded list `name` with its rows as `rows` makes them. */
+function listWith(name: string, rows: (items: Row[]) => Row[]): Answer {
+  const a = answerOf(name);
+  const body = a.body as { items: Row[] };
+  return { ...a, body: { ...body, items: rows(body.items) } };
+}
+const without = (...titles: string[]) => (items: Row[]) => items.filter((i) => titles.indexOf(i.title) < 0);
+
+async function open(page: Page, path: string): Promise<void> {
+  await stopClock(page, NOW);
+  await page.goto(path);
+}
+
+const row = (page: Page, title: string) => page.locator('[data-row]').filter({ has: page.getByText(title, { exact: true }) });
+const line = (page: Page, title: string) => row(page, title).locator('[data-progress-line]');
+const bar = (page: Page, title: string) => row(page, title).locator('[data-progress-bar] > div');
+/** DOWN to the row of `title`. */
+async function downTo(page: Page, title: string): Promise<void> {
+  const at = await page.locator('[data-row]').evaluateAll((els, t) => els.findIndex((el) => el.getAttribute('aria-label')!.indexOf(`${t},`) === 0), title);
+  for (let i = 0; i < at; i++) await press(page, 'down');
+  await expectFocused(page, new RegExp(`^${title},`));
+}
+
+/** The page is hidden, or seen again, as a TV's app is when another shows. */
+async function seen(page: Page, visible: boolean): Promise<void> {
+  await page.evaluate((v) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (v ? 'visible' : 'hidden') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, visible);
+}
+
+/** Notes every text the live region of the progress ever holds. */
+async function listen(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const region = document.querySelector('[data-said="progress"]')!;
+    const heard: string[] = [];
+    (window as unknown as { heard: string[] }).heard = heard;
+    new MutationObserver(() => heard.push(region.textContent ?? '')).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard.filter((t) => t !== ''));
+}
+
+const server = (more: Answers = {}): Answers => addonServer({ [KEPT]: answerOf('kept-progress'), [TITLE]: answerOf('title-progress-sintel'), ...more });
+
+test("19.C21: a list's rows draw the bar and the value line in their state, and the small loader where the share isn't known", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server());
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await expect(line(page, 'Sintel')).toHaveText('2% · 0.1 of 2.2 GB · 12 MB/s · about 3 minutes left');
+  await expect(line(page, 'Pioneer One')).toHaveText('50% · 3 of 6 episodes');
+  await expect(line(page, 'Elephants Dream')).toHaveText('62% · 1.0 of 1.6 GB · waiting for a source');
+  await expect(line(page, 'Tears of Steel')).toHaveText('38% · 0.8 of 2.1 GB · the copy broke off');
+  await expect(line(page, 'Big Buck Bunny')).toHaveText('30 MB · 6 MB/s');
+  await expect(bar(page, 'Sintel')).toHaveAttribute('style', 'width: 2%;');
+  await expect(bar(page, 'Sintel')).toHaveCSS('background-color', 'rgb(88, 166, 255)');
+  await expect(bar(page, 'Elephants Dream')).toHaveCSS('background-color', 'rgb(174, 184, 194)');
+  await expect(bar(page, 'Tears of Steel')).toHaveCSS('background-color', 'rgb(248, 81, 73)');
+  await expect(bar(page, 'Big Buck Bunny')).toHaveCount(0);
+  await expect(row(page, 'Big Buck Bunny').locator('[data-progress-loader]')).toHaveCount(1);
+  await expect(page.locator('[data-progress-loader]')).toHaveCount(1);
+  await expect(row(page, 'Spring').locator('[data-progress], progress')).toHaveCount(0);
+  // For a screen reader: the platform's progress control, named by the
+  // row's title, with its value in words; the row says it too.
+  const control = page.getByRole('progressbar', { name: 'Sintel', exact: true, includeHidden: true });
+  await expect(control).toHaveAttribute('aria-valuetext', '2%, 0.1 of 2.2 GB');
+  await expect(control).toHaveAttribute('value', '2');
+  await expect(row(page, 'Big Buck Bunny').locator('progress')).not.toHaveAttribute('value', /.*/);
+  await expect(row(page, 'Sintel')).toHaveAttribute('aria-label', /^Sintel, 2010, .*on its way, .*, 2%, 0\.1 of 2\.2 GB$/);
+  // The bar takes no focus: DOWN goes from row to row.
+  await downTo(page, 'Sintel');
+  await expect(page).toHaveScreenshot('progress-list-focused.png', { clip: UNDER_THE_BAR });
+});
+
+test('19.C21: the page reads again every 5 seconds while one moves, every 30 while all wait, and no more once none is on its way', async ({ context, page, baseURL }) => {
+  const seenBy = await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [KEPT]: inTurn(answerOf('kept-progress'), answerOf('kept-progress-moving'), answerOf('kept-progress-waiting'), answerOf('kept')) }),
+  );
+  await open(page, LIST_PAGE);
+  await expect(line(page, 'Sintel')).toContainText('2%');
+  await page.clock.runFor(4_900);
+  expect(asked(seenBy, KEPT)).toBe(1);
+  await page.clock.runFor(200);
+  await expect(line(page, 'Sintel')).toContainText('10% · 0.2 of 2.2 GB');
+  await expect(page.locator('[data-state="blocks"]')).toHaveCount(0);
+  await page.clock.runFor(5_100);
+  await expect(line(page, 'Sintel')).toHaveCount(0);
+  expect(asked(seenBy, KEPT)).toBe(3);
+  await page.clock.runFor(29_000);
+  expect(asked(seenBy, KEPT)).toBe(3);
+  await page.clock.runFor(1_100);
+  await expect(page.locator('[data-progress]')).toHaveCount(0);
+  expect(asked(seenBy, KEPT)).toBe(4);
+  await page.clock.runFor(120_000);
+  expect(asked(seenBy, KEPT)).toBe(4);
+});
+
+test('19.C21: hidden, the app reads nothing; seen again, it reads at once', async ({ context, page, baseURL }) => {
+  const seenBy = await serve(context, page, baseURL!, server({ [KEPT]: inTurn(answerOf('kept-progress'), answerOf('kept-progress-moving')) }));
+  await open(page, LIST_PAGE);
+  await expect(line(page, 'Sintel')).toContainText('2%');
+  await seen(page, false);
+  await page.clock.runFor(120_000);
+  expect(asked(seenBy, KEPT)).toBe(1);
+  await seen(page, true);
+  await expect(line(page, 'Sintel')).toContainText('10%');
+  expect(asked(seenBy, KEPT)).toBe(2);
+});
+
+test('19.C21: a read keeps the focus on its row while rows before it leave; where its row leaves, on the row in its place', async ({ context, page, baseURL }) => {
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({
+      [KEPT]: inTurn(
+        answerOf('kept-progress'),
+        listWith('kept-progress-moving', without('Spring', 'HERO')),
+        listWith('kept-progress-moving', without('Spring', 'HERO', 'Tears of Steel')),
+      ),
+    }),
+  );
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await downTo(page, 'Tears of Steel');
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-row]')).toHaveCount(6);
+  await expectFocused(page, /^Tears of Steel,/);
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-row]')).toHaveCount(5);
+  // The row that took its place, not the first.
+  await expectFocused(page, /^Elephants Dream,/);
+  await press(page, 'up');
+  await expectFocused(page, /^Pioneer One,/);
+});
+
+test("19.C21: a row's actions open stay open while the page reads again, and give the focus to the row in its place where their row left", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server({ [KEPT]: inTurn(answerOf('kept-progress'), listWith('kept-progress-moving', without('Tears of Steel'))) }));
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await downTo(page, 'Tears of Steel');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  const menu = page.getByRole('dialog', { name: 'actions for Tears of Steel' });
+  await expect(menu).toBeVisible();
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-row]')).toHaveCount(7);
+  await expect(menu).toBeVisible();
+  await back(page);
+  await expectFocused(page, /^Elephants Dream,/);
+});
+
+test("19.C21: a screen reader is told a row's step and a progress's end, once, never a number", async ({ context, page, baseURL }) => {
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [KEPT]: inTurn(answerOf('kept-progress'), answerOf('kept-progress-moving'), answerOf('kept-progress-sintel-ready')) }),
+  );
+  await open(page, LIST_PAGE);
+  await expect(line(page, 'Sintel')).toContainText('2%');
+  const said = await listen(page);
+  await expect(page.locator('[data-said="progress"]')).toHaveAttribute('aria-live', 'polite');
+  await page.clock.runFor(5_100);
+  await expect(line(page, 'Sintel')).toContainText('10%');
+  expect(await said()).toEqual([]);
+  await page.clock.runFor(5_100);
+  await expect(line(page, 'Sintel')).toHaveCount(0);
+  await expect.poll(said).toEqual(['Sintel, kept']);
+  await page.clock.runFor(10_200);
+  expect(await said()).toEqual(['Sintel, kept']);
+});
+
+test('19.C21: a page for one thing draws its progress under the status, reads again, and drops the bar once the title is ready', async ({ context, page, baseURL }) => {
+  const seenBy = await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [TITLE]: inTurn(answerOf('title-progress-sintel'), answerOf('title-progress-sintel-moving'), answerOf('title-progress-sintel-ready')) }),
+  );
+  await open(page, SINTEL_PAGE);
+  await expectFocused(page, 'let go');
+  const lineOf = page.locator('[data-progress-line]');
+  await expect(lineOf).toHaveText('2% · 0.1 of 2.2 GB · 12 MB/s · about 3 minutes left');
+  const control = page.getByRole('progressbar', { name: 'Sintel', exact: true, includeHidden: true });
+  await expect(control).toHaveAttribute('aria-valuetext', '2%, 0.1 of 2.2 GB');
+  const status = (await page.locator('[data-state="information"]').boundingBox())!;
+  const track = (await page.locator('[data-progress-bar]').boundingBox())!;
+  const button = (await page.locator('[data-look]').boundingBox())!;
+  expect(track.y).toBeGreaterThan(status.y + status.height);
+  expect(button.y).toBeGreaterThan(track.y + track.height);
+  await expect(page).toHaveScreenshot('progress-detail.png', { clip: UNDER_THE_BAR });
+  const said = await listen(page);
+  await page.clock.runFor(5_100);
+  await expect(lineOf).toContainText('10%');
+  await expectFocused(page, 'let go');
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-progress], progress')).toHaveCount(0);
+  await expect.poll(said).toEqual(['Sintel, kept']);
+  await expectFocused(page, 'let go');
+  await page.clock.runFor(120_000);
+  expect(asked(seenBy, TITLE)).toBe(3);
+});
+
+test('19.C21: how many failed, the last report and how many more, each a fact with its label; 0 stays 0', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server({ [KEPT]: answerOf('facts-admin-list') }));
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Example Series,/);
+  const facts = (title: string) => row(page, title).locator('[data-progress-fact]');
+  await expect(facts('Example Series')).toHaveText(['more3', 'failed1']);
+  await expect(facts('Example Film')).toHaveText(['more0', 'last report21m']);
+  await expect(facts('Another Example Series')).toHaveText(['more2', 'failed0']);
+  await expect(facts('Example Short')).toHaveText(['more0']);
+  await expect(row(page, 'Example Film').locator('time')).toHaveAttribute('datetime', recordedLastReport());
+  await expect(row(page, 'Example Series')).toHaveAttribute('aria-label', /, more: 3, .*, 37%, 3 of 8 episodes, some failed, failed: 1$/);
+  await expect(row(page, 'Example Film')).toHaveAttribute('aria-label', /, last report: 21m$/);
+  await expect(page).toHaveScreenshot('progress-facts.png', { clip: UNDER_THE_BAR });
+});
+
+function recordedLastReport(): string {
+  const body = recorded('facts-admin-list').body as { items: { progress?: { lastReport?: string } }[] };
+  return body.items.map((i) => i.progress?.lastReport).filter(Boolean)[0]!;
+}
+
+test('19.C21: a progress is laid out the same where the engine knows no gap, aspect-ratio or grid', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server({ [KEPT]: answerOf('facts-admin-list') }));
+  await page.goto(LIST_PAGE);
+  await expectFocused(page, /^Example Series,/);
+  await expect(page.locator('[data-progress-bar]')).toHaveCount(3);
+  await still(page);
+  const before = await drawn(page);
+  await asChromium56InPlace(page);
+  await still(page);
+  expect(await drawn(page)).toEqual(before);
+});
+
+test('19.C21: a held OK still opens the actions of a row with a progress', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server());
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await downTo(page, 'Sintel');
+  await page.clock.resume();
+  await hold(page, 'ok', 800);
+  await expect(page.getByRole('dialog', { name: 'actions for Sintel' })).toBeVisible();
+});

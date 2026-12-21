@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/title?kind=series&id=12"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "actions": [],
+    "addon": "sample",
+    "facts": [
+      { "label": "kind", "text": "series" }
+    ],
+    "key": "title",
+    "picture": "",
+    "progress": {
+      "episodes": { "done": 3, "of": 8 },
+      "failed": 1,
+      "share": 37,
+      "state": "active",
+      "text": "some failed"
+    },
+    "sections": [],
+    "status": { "state": "information", "text": "on its way" },
+    "template": "detail",
+    "text": "An invented series, requested to show one that is on its way with a failed part.",
+    "title": "Example Series"
+  }
+}
