@@ -13,6 +13,7 @@ import text from '@/content/privacy.md?raw';
 import { blocks, type Block, type Inline } from '@/lib/markdown';
 import { PRIVACY, PRIVACY_ADDRESS, PRIVACY_ADDRESS_NAME } from '@/lib/privacyWords';
 import { backOrHome } from '@/router';
+import { useCoversTopBar } from '@/state/network';
 import { focusKey, focusedKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 
@@ -24,6 +25,7 @@ const PAGE: Block[] = blocks(text);
 
 export default function PrivacyScreen(): JSX.Element {
   const page = useRef<HTMLDivElement | null>(null);
+  useCoversTopBar();
   // The control that opened this screen, by its key: the focus goes back to it.
   const [from] = useState(() => focusedKey());
   const { ref } = useFocusable({ autoFocus: true, autoFocusScroll: false });

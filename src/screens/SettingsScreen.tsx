@@ -33,6 +33,7 @@ import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, navigate } from '@/router';
+import { useCoversTopBar } from '@/state/network';
 import { useSettings } from '@/state/settings';
 import { authStore, useAuth } from '@/auth/session';
 import { serverConfigStore } from '@/state/serverConfig';
@@ -628,6 +629,7 @@ function LangPill({
  *  player MenuPopover idiom). The first focusable inside gets autoFocus; BACK
  *  is handled by the parent (which closes the open overlay first). */
 function DialogCard({ children }: { children: React.ReactNode }): JSX.Element {
+  useCoversTopBar();
   return (
     <div className={`fixed inset-0 flex items-center justify-center ${DIALOG_SCRIM}`}>
       <div className={`flex flex-col space-y-1 ${MENU_CARD}`}>

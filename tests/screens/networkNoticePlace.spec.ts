@@ -6,6 +6,7 @@
 // 1280 × 720 (the app draws in the same pixels at both).
 import { expect, test, type Page } from '@playwright/test';
 import { launch } from '../fixtures/network';
+import { back, expectFocused, focused, press } from '../fixtures/remote';
 import { SCREENS, settled, type Screen } from '../fixtures/screens';
 
 const SIZES = [
@@ -114,6 +115,58 @@ async function barRow(page: Page): Promise<Row> {
       cluster: box(bar.lastElementChild!),
       content: { ...b, bottom: b.bottom - border },
     };
+  });
+}
+
+/** DOWN until the focus is on `name`; each press waits for the focus to move. */
+async function downTo(page: Page, name: string): Promise<void> {
+  for (let i = 0; i < 40 && (await focused(page)) !== name; i++) {
+    const now = await focused(page);
+    await press(page, 'down');
+    await expect.poll(() => focused(page)).not.toBe(now);
+  }
+  await expectFocused(page, name);
+}
+
+/** Exactly one notice is in the page, in the form `place`. */
+async function noticeIs(page: Page, place: 'bar' | 'float'): Promise<void> {
+  const all = page.locator('[data-network-notice]');
+  await expect(all).toHaveCount(1);
+  await expect(all).toHaveAttribute('data-network-notice', place);
+}
+
+// A layer over the whole screen covers the top bar that stays mounted under it:
+// the notice floats while the layer is there, and is the bar's field again after.
+const LAYERS = [
+  {
+    name: 'the privacy screen',
+    row: 'Privacy policy',
+    shown: (page: Page) => expect(page.getByRole('main', { name: 'Privacy' })).toBeVisible(),
+    gone: (page: Page) => expect(page.getByRole('main', { name: 'Privacy' })).toHaveCount(0),
+  },
+  {
+    name: 'the box of the account switch',
+    row: 'Switch account',
+    shown: (page: Page) => expect(page.getByText('Add account')).toBeVisible(),
+    gone: (page: Page) => expect(page.getByText('Add account')).toHaveCount(0),
+  },
+] as const;
+
+for (const layer of LAYERS) {
+  test(`${layer.name} opened from settings: the notice floats, and is the top bar's field again after BACK`, async ({ context, page, baseURL }) => {
+    const settings = screenNamed('settings');
+    const net = await launch(context, page, baseURL!, settings, false);
+    await settings.drawn(page);
+    await settled(page);
+    await net.set(true);
+    await noticeIs(page, 'bar');
+    await downTo(page, layer.row);
+    await press(page, 'ok');
+    await layer.shown(page);
+    await noticeIs(page, 'float');
+    await back(page);
+    await layer.gone(page);
+    await noticeIs(page, 'bar');
   });
 }
 
