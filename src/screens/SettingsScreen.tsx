@@ -267,12 +267,7 @@ export default function SettingsScreen(): JSX.Element {
 
           <Section title={PRIVACY}>
             <RowShell>
-              <ActionButton
-                label={PRIVACY_POLICY}
-                focusKey={PRIVACY_FROM_SETTINGS}
-                icon={<ShieldCheck className="h-5 w-5" />}
-                onEnter={() => navigate('/privacy')}
-              />
+              <PolicyRow />
             </RowShell>
           </Section>
 
@@ -370,6 +365,32 @@ function AddonRow({ name, adds }: { name: string; adds: string }): JSX.Element {
         <span className="font-medium">{name}</span>
         <span className="text-base text-muted">{adds}</span>
       </div>
+    </div>
+  );
+}
+
+/** The privacy policy's row: the whole row takes the focus, ringed as an
+ *  addon's row is, with the icon and the label at its left. The box spans
+ *  the row, so that DOWN from any control above it, and UP from the one
+ *  below, lands on it whatever side of the row they lie on. OK opens the
+ *  policy. */
+function PolicyRow(): JSX.Element {
+  const { ref, focused } = useFocusable({
+    onEnter: () => navigate('/privacy'),
+    focusKey: PRIVACY_FROM_SETTINGS,
+  });
+  return (
+    <div
+      ref={ref}
+      data-focused={focused}
+      className={`-mx-4 -my-2.5 flex flex-1 scroll-my-1 cursor-default select-none items-center px-4 py-2.5 text-lg font-medium ${
+        focused ? 'ring-2 ring-accent' : ''
+      }`}
+    >
+      <span className="mr-2 inline-flex shrink-0">
+        <ShieldCheck className="h-5 w-5" />
+      </span>
+      {PRIVACY_POLICY}
     </div>
   );
 }

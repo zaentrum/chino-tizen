@@ -58,7 +58,7 @@ export default function PrivacyScreen(): JSX.Element {
     <main
       data-focus-layer=""
       aria-labelledby="privacy-title"
-      className="fixed left-0 top-0 z-50 flex h-full w-full flex-col bg-bg px-24 pt-12 text-text"
+      className="fixed left-0 top-0 z-50 flex h-full w-full flex-col bg-bg px-24 py-12 text-text"
     >
       <div className="flex w-full max-w-5xl flex-col">
         <h1 id="privacy-title" className="text-4xl font-bold text-fg">
@@ -150,7 +150,7 @@ function Pieces({ of }: { of: Inline[] }): JSX.Element {
           {piece.kind === 'bold' ? (
             <strong className="font-semibold text-fg">{piece.text}</strong>
           ) : piece.kind === 'address' ? (
-            <span className="break-all text-accent">{piece.text}</span>
+            <span className="break-words text-accent">{piece.text}</span>
           ) : (
             piece.text
           )}

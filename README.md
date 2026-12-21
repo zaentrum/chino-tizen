@@ -37,6 +37,8 @@ and from a `Privacy` control on each sign-in screen. The text is
 [zaentrum](https://github.com/zaentrum/zaentrum) repository (published at
 https://zaentrum.github.io/docs/privacy/), unchanged. A new copy is a chosen
 change: `src/lib/markdown.test.ts` pins its first heading and its date.
+The same test holds a digest of the whole file, a constant that is changed
+together with the copy.
 
 ## Addons
 

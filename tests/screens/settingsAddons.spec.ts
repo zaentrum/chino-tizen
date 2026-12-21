@@ -156,7 +156,7 @@ test("the group takes no move from settings' own controls: UP, DOWN, LEFT and RI
     // From there, beside it and back up the page to the rail.
     seen.push(...(await walk(page, 'left', 'right')));
     await toTheLast(page);
-    seen.push(...(await walk(page, 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up')));
+    seen.push(...(await walk(page, 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up')));
     moves.push(seen);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.unrouteAll({ behavior: 'ignoreErrors' });

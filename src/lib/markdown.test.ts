@@ -3,6 +3,7 @@
 // the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { blocks, inlines, plainText } from './markdown.ts';
@@ -116,4 +117,13 @@ test('the copy of the page: its first heading and its date are pinned, so that a
   const tables = all.filter((b) => b.kind === 'table');
   assert.equal(tables.length, 1);
   assert.equal(tables[0].kind === 'table' && tables[0].head.length, 3);
+});
+
+// Change this constant together with the copy, on purpose: any other change
+// of the copy fails here.
+const COPY_SHA256 = 'c1bcd7f81f884cad4b655562b579255226213637eb964b77dfcedc9d8bdcfee6';
+
+test('the copy of the page is pinned whole: a digest of its bytes', () => {
+  const bytes = readFileSync(join(import.meta.dirname, '..', 'content', 'privacy.md'));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), COPY_SHA256);
 });
