@@ -14,9 +14,9 @@ export function NetworkNotice(): JSX.Element | null {
     <div
       role="status"
       data-network-notice=""
-      className="pointer-events-none fixed inset-x-0 top-6 z-[100] flex justify-center"
+      className="pointer-events-none fixed right-24 top-14 z-[100]"
     >
-      <div className="flex items-center space-x-4 bg-surface px-6 py-3 text-xl ring-1 ring-border-2">
+      <div className="flex items-center space-x-4 bg-surface px-6 py-1 text-xl leading-none ring-1 ring-border-2">
         <span className="text-muted">{NETWORK_WORDS.name}</span>
         <span className="font-semibold text-white">{NETWORK_WORDS.lost}</span>
       </div>

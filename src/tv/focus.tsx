@@ -629,6 +629,8 @@ function createDriver(): FocusDriver {
   const engine: FocusEngine = {
     register(f) {
       registry.set(f.el, f);
+      // Marks what can take the focus, for the screen tests that measure it.
+      f.el.setAttribute('data-focusable', '');
     },
     unregister(el) {
       // The rail as it shows now, where the item going is still in it.
