@@ -164,9 +164,11 @@ export const SCREENS: Screen[] = [
       await done(page);
       await expect(page.getByText('Person 3')).toBeVisible();
       // Done hands the focus to the first title found (9.C16: titles stand before the people), which then
-      // wears the focus's border (a render after the focus has moved).
+      // wears the focus as a title card does: the ring (outline) of the focus colour, not a border.
       await expectFocused(page, /^Film 1/);
-      await expect(page.locator('[data-focused="true"]')).toHaveCSS('border-top-color', 'rgb(88, 166, 255)');
+      const ring = page.locator('[data-focused="true"]');
+      await expect(ring).toHaveCSS('outline-style', 'solid');
+      await expect(ring).toHaveCSS('outline-color', 'rgb(88, 166, 255)');
     },
   },
   { name: 'the watchlist', answers: LIBRARY, path: '/watchlist', drawn: sees('Show 1') },
