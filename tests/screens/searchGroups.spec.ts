@@ -61,7 +61,8 @@ test("a group stands after the library's results: DOWN moves from them into it a
   await expect(page.locator('[data-picture="shown"]')).toHaveCount(3);
   await expect(page).toHaveScreenshot('search-group-focused.png', { clip: CONTENT });
   await press(page, 'up');
-  await expectFocused(page, /^Film 8/);
+  // 9.C16: cast & crew stands directly above the group, so UP from it reaches the person above.
+  await expectFocused(page, /Person 2/);
 });
 
 test('a short last line of titles is not passed over on the way to the group, nor on the way back', async ({ context, page, baseURL }) => {
