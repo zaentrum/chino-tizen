@@ -138,7 +138,10 @@ export default function SettingsScreen(): JSX.Element {
       <div className="flex-1 overflow-y-auto px-12 py-8">
         <h1 className="mb-8 text-4xl font-bold">Settings</h1>
 
-        <div className="flex max-w-3xl flex-col space-y-8">
+        {/* Settings are read line by line: UP and DOWN go to the next line
+            of controls, so that a row as wide as the page is never reached
+            past a shorter line of chips. */}
+        <div className="flex max-w-3xl flex-col space-y-8" data-focus-lines="">
           <Section
             title="Binge watching"
             subtitle="Skip recurring parts back-to-back without leaving the player. A short countdown gives you a chance to cancel before each skip fires."
@@ -289,10 +292,9 @@ export default function SettingsScreen(): JSX.Element {
           </Section>
 
           {/* The last controls, and what the server's addons add after
-              them, read line by line: it comes into view with them; DOWN
-              enters it at the last controls only, walks its rows, and on
+              them: it comes into view with them; DOWN walks its rows, and on
               the last stays there and shows the page's end. */}
-          <div data-view-whole="" data-focus-lines="">
+          <div data-view-whole="">
             <Section
               title="Feedback"
               subtitle="Something not working? File a bug straight to the dev backlog — no typing needed, device and app details ride along automatically."

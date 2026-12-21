@@ -245,8 +245,9 @@ test('16.C28: the choice last known on the TV is shown while the server is asked
   await page.goto('/settings');
   await expect(page.getByRole('switch', { name: 'top rated', exact: true })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('switch', { name: 'next up', exact: true })).toHaveAttribute('aria-checked', 'true');
-  // DOWN from the top bar passes the language pills to the account's buttons.
-  for (let i = 0; i < 12 && (await nameOf(page)) !== 'Switch account'; i++) await step(page, 'down');
+  // DOWN from the top bar passes the language pills and home's switches to
+  // the account's buttons.
+  for (let i = 0; i < 20 &&(await nameOf(page)) !== 'Switch account'; i++) await step(page, 'down');
   await expectFocused(page, 'Switch account');
   await press(page, 'right');
   await expectFocused(page, 'Sign out');

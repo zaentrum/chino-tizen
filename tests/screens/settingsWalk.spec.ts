@@ -8,7 +8,7 @@ import { serve } from '../fixtures/fakeServer';
 import { expectFocused, focused, press, still } from '../fixtures/remote';
 
 const EVERYTHING = {
-  '/api/config': { body: { features: { watchlist_kinds: true, home_rows: true } } },
+  '/api/config': { body: { features: { extensions: true, watchlist_kinds: true, home_rows: true } } },
   '/api/v1/me/settings': { body: { watchlist_by_kind: false, home_rows_hidden: [] } },
 };
 
@@ -70,9 +70,9 @@ test('each language chip of the line above a switch reaches it with DOWN, and UP
   await expectFocused(page, SWITCH);
   await press(page, 'up');
   await still(page);
-  // The subtitle languages' last line, from its left end to its right.
-  for (let i = 0; i < 12; i++) await press(page, 'left');
-  await still(page);
+  // UP enters the subtitle languages' last line at its left end (never press
+  // LEFT there: it would open the rail). Then chip by chip to its right end.
+  const first = await focused(page);
   const seen: string[] = [];
   for (let i = 0; i < 12; i++) {
     const chip = await focused(page);
@@ -81,11 +81,9 @@ test('each language chip of the line above a switch reaches it with DOWN, and UP
     await press(page, 'down');
     await expectFocused(page, SWITCH, `DOWN from ${chip}`);
     await press(page, 'up');
-    await still(page);
-    expect(await focused(page), 'UP goes to a language').not.toBe(SWITCH);
-    for (let j = 0; j < 12; j++) await press(page, 'left');
+    await expectFocused(page, first, 'UP goes back to the chips');
     for (let j = 0; j < seen.length; j++) await press(page, 'right');
     await still(page);
   }
-  expect(seen.length, 'chips on the line').toBeGreaterThan(0);
+  expect(seen.length, 'chips on the line').toBeGreaterThan(1);
 });
