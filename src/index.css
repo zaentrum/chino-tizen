@@ -218,6 +218,17 @@ h6 {
   height: 84px;
 }
 
+/* The design system's TV focus for a button on its own: the ring outside it,
+   the lighter surface, 5 % larger (sign in on a TV, 3.C7). */
+.tv-focus-lift {
+  transition: transform 150ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+.tv-focus-lift[data-focused='true'] {
+  background-color: #2a3142;
+  transform: scale(1.05);
+}
+
 .tv-rail-cell {
   position: relative;
   flex-shrink: 0;
