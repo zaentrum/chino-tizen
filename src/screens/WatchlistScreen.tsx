@@ -346,7 +346,7 @@ function SeeAllCard({ onEnter }: { onEnter: () => void }): JSX.Element {
       {/* Match the 2:3 poster aspect so the card lines up with its neighbours. */}
       <div className="flex h-[16.5rem] w-full flex-col items-center justify-center space-y-2 text-accent">
         <ArrowLeft className="h-7 w-7 rotate-180" />
-        <span className="text-lg font-medium">See all</span>
+        <span className="text-lg font-medium">see all</span>
       </div>
     </div>
   );
