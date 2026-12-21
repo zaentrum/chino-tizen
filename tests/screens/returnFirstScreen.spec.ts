@@ -232,7 +232,7 @@ test('the privacy policy open over the server screen: RETURN closes the policy o
   await standIn(page);
   await launch(context, page, baseURL!, screenNamed('adding a server'), false);
   await expect(page.getByText('connect to a server')).toBeVisible();
-  await downTo(page, 'Privacy');
+  await downTo(page, 'privacy');
   await press(page, 'ok');
   await expect(page.getByRole('main', { name: 'Privacy' })).toBeVisible();
   await back(page);
@@ -247,7 +247,7 @@ test('the privacy policy open over the sign-in code: RETURN closes the policy on
   const screen = screenNamed('the sign-in code');
   await launch(context, page, baseURL!, screen, false);
   await screen.drawn(page);
-  await downTo(page, 'Privacy');
+  await downTo(page, 'privacy');
   await press(page, 'ok');
   await expect(page.getByRole('main', { name: 'Privacy' })).toBeVisible();
   await back(page);

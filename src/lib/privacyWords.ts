@@ -1,9 +1,11 @@
 // The words the app adds around the privacy page, and where the page is
 // published. The page's own text is src/content/privacy.md, shown as it is.
 
-/** The screen's title, settings' section, and the control on the sign-in
- *  screens. */
+/** The screen's title and settings' section. */
 export const PRIVACY = 'Privacy';
+
+/** The control on the screens before sign-in, lowercase as the buttons there. */
+export const PRIVACY_CONTROL = 'privacy';
 
 /** Settings' row that opens the screen. */
 export const PRIVACY_POLICY = 'Privacy policy';

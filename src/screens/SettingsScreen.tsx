@@ -460,7 +460,10 @@ function ActionButton({
   );
 }
 
-/** Two-state ON/OFF toggle. ENTER flips the value in place. */
+/** Two-state ON/OFF toggle. ENTER flips the value in place. The whole row
+ *  takes the focus and is the switch, ringed as the privacy row is: its box
+ *  spans the row, so that UP and DOWN from any control above or below land
+ *  on it, whatever side of the row they lie on. */
 function ToggleRow({
   label,
   help,
@@ -479,11 +482,7 @@ function ToggleRow({
 }): JSX.Element {
   const { ref, focused } = useFocusable({ onEnter: () => (busy ? undefined : onChange(!value)), autoFocus });
   return (
-    <div className="flex items-center space-x-6 px-5 py-4">
-      <div className="flex flex-1 flex-col">
-        <span className="font-medium">{label}</span>
-        {help ? <span className="text-base text-muted">{help}</span> : null}
-      </div>
+    <div className={ROW}>
       <div
         ref={ref}
         data-focused={focused}
@@ -491,11 +490,21 @@ function ToggleRow({
         aria-label={label}
         aria-checked={value}
         aria-busy={busy ? true : undefined}
-        className={`inline-flex w-20 cursor-default select-none items-center justify-center rounded-lg px-4 py-2.5 text-lg font-semibold transition-colors ${
-          value ? 'bg-accent text-bg' : 'bg-surface-2 text-text'
-        } ${focused ? 'ring-2 ring-accent' : ''} ${busy ? 'opacity-60' : ''}`}
+        className={`-mx-4 -my-2.5 flex flex-1 scroll-my-1 cursor-default select-none items-center space-x-6 px-4 py-2.5 ${
+          focused ? 'ring-2 ring-accent' : ''
+        }`}
       >
-        {value ? 'ON' : 'OFF'}
+        <div className="flex flex-1 flex-col">
+          <span className="font-medium">{label}</span>
+          {help ? <span className="text-base text-muted">{help}</span> : null}
+        </div>
+        <div
+          className={`inline-flex w-20 items-center justify-center rounded-lg px-4 py-2.5 text-lg font-semibold transition-colors ${
+            value ? 'bg-accent text-bg' : 'bg-surface-2 text-text'
+          } ${busy ? 'opacity-60' : ''}`}
+        >
+          {value ? 'ON' : 'OFF'}
+        </div>
       </div>
     </div>
   );

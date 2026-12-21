@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import { useFocusable } from '@/tv/focus';
 import { navigate } from '@/router';
-import { PRIVACY, PRIVACY_FROM_SIGN_IN } from '@/lib/privacyWords';
+import { PRIVACY_CONTROL, PRIVACY_FROM_SIGN_IN } from '@/lib/privacyWords';
 import { QUESTION_BUTTON, QUESTION_BUTTON_LOOK } from '@/components/dialogFaces';
 
 interface FocusButtonProps {
@@ -69,7 +69,7 @@ export function FocusButton({
 export function PrivacyButton(): JSX.Element {
   return (
     <FocusButton focusKey={PRIVACY_FROM_SIGN_IN} onEnter={() => navigate('/privacy')}>
-      {PRIVACY}
+      {PRIVACY_CONTROL}
     </FocusButton>
   );
 }

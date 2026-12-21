@@ -214,14 +214,14 @@ test('on the screen that asks for a server, Privacy is reached with the remote, 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
   await expectFocused(page, /media\.example\.com/);
-  await downTo(page, 'Privacy');
+  await downTo(page, 'privacy');
   await press(page, 'ok');
   await expect(policy(page)).toBeVisible();
   await expect(page).toHaveURL(/\/privacy$/);
   await back(page);
   await expect(policy(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
-  await expectFocused(page, 'Privacy');
+  await expectFocused(page, 'privacy');
   await expect(page).toHaveScreenshot('add-server-privacy.png');
 });
 
@@ -232,7 +232,7 @@ test('on the sign-in screen, Privacy opens the policy, and BACK returns to the s
   await expect(code).toHaveText([...'CODE1XYZ']);
   await expectFocused(page, 'change server');
   await press(page, 'down');
-  await expectFocused(page, 'Privacy');
+  await expectFocused(page, 'privacy');
   await still(page);
   await expect(page).toHaveScreenshot('sign-in-privacy.png');
   await press(page, 'ok');
@@ -240,7 +240,7 @@ test('on the sign-in screen, Privacy opens the policy, and BACK returns to the s
   await back(page);
   await expect(policy(page)).toHaveCount(0);
   await expect(code).toHaveText([...'CODE1XYZ']);
-  await expectFocused(page, 'Privacy');
+  await expectFocused(page, 'privacy');
   expect(sent.codes(), 'one code asked for').toBe(1);
 });
 
@@ -332,7 +332,7 @@ for (const from of ['settings', 'sign-in'] as const) {
       await expect(page.locator('[data-code-box]').first()).toBeVisible();
       await expectFocused(page, 'change server');
       await press(page, 'down');
-      await expectFocused(page, 'Privacy');
+      await expectFocused(page, 'privacy');
     }
     const before = await behind(page);
     await press(page, 'ok');
