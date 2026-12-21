@@ -138,10 +138,7 @@ export default function DeviceCodeScreen(): JSX.Element {
               </div>
             </div>
             <div className="!mt-7 flex items-center space-x-3 text-muted">
-              <div
-                className="h-4 w-4 animate-spin rounded-full border-2 border-border-2 border-t-accent"
-                aria-hidden="true"
-              />
+              <div className="tv-waiting-ring" aria-hidden="true" />
               <p>Waiting for you to sign in…</p>
             </div>
           </div>
