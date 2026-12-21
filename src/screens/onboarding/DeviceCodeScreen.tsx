@@ -12,8 +12,9 @@ import type { Account, ServerConfig, Tokens } from '@/auth/types';
 import { FocusButton, OnboardingSpinner } from './shared';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, back } from '@/router';
+import { navigate, back, replace } from '@/router';
 import { serverConfigStore } from '@/state/serverConfig';
+import { qrModules } from '@/lib/qr';
 
 type State =
   | { phase: 'starting' }
@@ -105,24 +106,44 @@ export default function DeviceCodeScreen(): JSX.Element {
     };
   }, [attempt]);
 
+  const cfg = serverConfigStore.get();
+  const host = cfg?.apiBase?.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') ?? '';
+
+  // change server: back to connect to a server, as settings' does. The code
+  // asked for is this server's, so no more asking after it.
+  const changeServer = (): void => {
+    liveAttempt.current = -1;
+    serverConfigStore.clear();
+    // This screen is at '/', and the gate draws again only when the path
+    // changes: the way to connect to a server is the same screen at /connect.
+    replace('/connect');
+  };
+
   return (
     <div className="flex min-h-screen items-center justify-center p-16">
       <div className="flex flex-col items-center space-y-6">
-        <h1 className="text-3xl font-semibold text-text">Sign in</h1>
+        <h1 className="font-mono text-3xl font-semibold text-text">{`sign in to ${host}`}</h1>
 
         {state.phase === 'starting' || state.phase === 'done' ? <OnboardingSpinner /> : null}
 
         {state.phase === 'waiting' ? (
           <div className="flex flex-col items-center space-y-5">
-            <p className="text-center text-muted">
-              On your phone or computer, open
-            </p>
-            <p className="text-2xl text-accent">{state.verificationUri}</p>
-            <p className="text-center text-muted">and enter this code:</p>
-            <CodeChips code={state.userCode} />
-            <p className="!mt-7 text-center text-sm text-muted">
-              Waiting for you to sign in…
-            </p>
+            <div className="flex items-center space-x-12">
+              <PictureCode text={state.verificationUriComplete ?? state.verificationUri} />
+              <div className="flex flex-col items-start space-y-4">
+                <p className="text-muted">Scan this with your phone's camera, or open</p>
+                <p className="font-mono text-2xl text-accent">{addressToType(state.verificationUri)}</p>
+                <p className="text-muted">on a phone or a computer and enter</p>
+                <CodeChips code={state.userCode} />
+              </div>
+            </div>
+            <div className="!mt-7 flex items-center space-x-3 text-muted">
+              <div
+                className="h-4 w-4 animate-spin rounded-full border-2 border-border-2 border-t-accent"
+                aria-hidden="true"
+              />
+              <p>Waiting for you to sign in…</p>
+            </div>
           </div>
         ) : null}
 
@@ -134,24 +155,68 @@ export default function DeviceCodeScreen(): JSX.Element {
             </FocusButton>
           </div>
         ) : null}
+
+        <FocusButton onEnter={changeServer} autoFocus={state.phase !== 'error'} className="tv-focus-lift">
+          change server
+        </FocusButton>
       </div>
     </div>
   );
 }
 
-/** Renders each code character as a large, room-readable chip. Mirrors the
- *  CodeChips affordance in androidtv DeviceCodeScreen.kt. */
+/** The address of the sign-in's page that takes codes, as it is shown to be
+ *  typed on another device: without its https:// (figure 3.7). */
+export function addressToType(uri: string): string {
+  return uri.trim().replace(/^https:\/\//i, '');
+}
+
+/** The picture code: dark on white with a white margin, as cameras read it
+ *  best. */
+function PictureCode({ text }: { text: string }): JSX.Element | null {
+  const modules = qrModules(text);
+  if (!modules) return null;
+  const n = modules.length;
+  const cells: string[] = [];
+  modules.forEach((row, y) =>
+    row.forEach((dark, x) => {
+      if (dark) cells.push(`M${x} ${y}h1v1h-1z`);
+    }),
+  );
+  return (
+    <div className="shrink-0 bg-white p-4" data-picture-code>
+      <svg
+        width="256"
+        height="256"
+        viewBox={`0 0 ${n} ${n}`}
+        shapeRendering="crispEdges"
+        aria-hidden="true"
+      >
+        <path d={cells.join('')} fill="#000" />
+      </svg>
+    </div>
+  );
+}
+
+/** Renders each code letter in a box of its own, large enough to read from
+ *  across the room; the dash between the halves stands between the boxes. */
 function CodeChips({ code }: { code: string }): JSX.Element {
   return (
-    <div className="flex space-x-2">
-      {code.split('').map((c, i) => (
-        <div
-          key={`${c}-${i}`}
-          className="flex h-[4.5rem] w-14 items-center justify-center rounded-lg border border-border-2 bg-surface-2 text-4xl font-bold text-text"
-        >
-          {c}
-        </div>
-      ))}
+    <div className="flex items-center space-x-2">
+      {code.trim().split('').map((c, i) =>
+        c === '-' ? (
+          <span key={`${c}-${i}`} className="text-4xl font-bold text-muted">
+            -
+          </span>
+        ) : (
+          <div
+            key={`${c}-${i}`}
+            data-code-box
+            className="flex h-[4.5rem] w-14 items-center justify-center border border-border-2 bg-surface-2 font-mono text-4xl font-bold text-text"
+          >
+            {c}
+          </div>
+        ),
+      )}
     </div>
   );
 }

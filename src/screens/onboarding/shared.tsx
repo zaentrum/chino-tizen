@@ -18,6 +18,8 @@ interface FocusButtonProps {
   full?: boolean;
   /** Destructive styling for "Remove" confirmations. */
   variant?: 'default' | 'danger' | 'primary';
+  /** More classes, for a button that has a face of its own. */
+  className?: string;
 }
 
 /** A D-pad focusable button. Disabled buttons are skipped by the focus engine. */
@@ -28,6 +30,7 @@ export function FocusButton({
   autoFocus,
   full,
   variant = 'default',
+  className,
 }: FocusButtonProps): JSX.Element {
   const { ref, focused } = useFocusable({
     onEnter: () => {
@@ -47,6 +50,7 @@ export function FocusButton({
         full ? 'w-full' : '',
         disabled ? 'cursor-default opacity-50' : '',
         variant === 'primary' ? 'tv-primary border-accent bg-accent text-bg' : QUESTION_BUTTON_LOOK[variant],
+        className ?? '',
       ].join(' ')}
     >
       {children}
