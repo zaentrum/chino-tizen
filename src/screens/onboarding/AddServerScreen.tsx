@@ -15,6 +15,16 @@ import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
 import { serverConfigStore } from '@/state/serverConfig';
 
+/** The words of connect to a server (docs/chino, getting started, 3.9). */
+const SERVER_WORDS = {
+  heading: 'connect to a server',
+  changeHeading: 'change server',
+  field: 'Server address',
+  hint: 'The app adds https:// when you leave it out.',
+  placeholder: 'media.example.com',
+  connect: 'connect',
+} as const;
+
 /** Human-readable copy per failure kind. Mirrors ServerSetupViewModel.messageFor. */
 function messageFor(kind: BootstrapErrorKind): string {
   switch (kind) {
@@ -88,15 +98,14 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
     <div className="flex min-h-screen items-center justify-center p-16">
       <div className="flex w-[40rem] flex-col items-center space-y-5">
         <h1 className="text-3xl font-semibold text-text">
-          {changeServer ? 'Change server' : 'Connect to your server'}
+          {changeServer ? SERVER_WORDS.changeHeading : SERVER_WORDS.heading}
         </h1>
-        <p className="text-center text-muted">Enter the address of your Chino server.</p>
 
-        {/* URL field — focusable; ENTER opens the on-screen keyboard. */}
+        {/* URL field — has the focus as the screen opens; OK opens the keyboard. */}
         <UrlField value={url} onEnter={() => setEditing(true)} />
 
-        <FocusButton onEnter={() => void connect(url)} disabled={probing || url.trim() === ''} autoFocus>
-          {probing ? 'Connecting…' : 'Connect'}
+        <FocusButton onEnter={() => void connect(url)} disabled={probing || url.trim() === ''} variant="primary" full>
+          {probing ? 'Connecting…' : SERVER_WORDS.connect}
         </FocusButton>
 
         {probing ? <OnboardingSpinner /> : null}
@@ -138,29 +147,39 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
             void connect(url);
           }}
           onClose={() => setEditing(false)}
-          title="Server address"
-          placeholder="https://media.example.com"
+          title={SERVER_WORDS.field}
+          placeholder={SERVER_WORDS.placeholder}
         />
       ) : null}
     </div>
   );
 }
 
-/** Read-only display of the typed URL; activating it opens the keyboard. */
+/** Read-only display of the typed URL, in the design system's field: its
+ *  label above, its hint under. It has the focus as the screen opens; OK opens
+ *  the keyboard. */
 function UrlField({ value, onEnter }: { value: string; onEnter: () => void }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus: true });
   return (
-    <button
-      ref={ref}
-      type="button"
-      data-focused={focused}
-      className="flex h-14 w-full items-center rounded-lg border-2 border-border-2 bg-surface px-4 text-left text-xl outline-none"
-    >
-      {value ? (
-        <span className="break-all text-text">{value}</span>
-      ) : (
-        <span className="text-muted">https://media.example.com</span>
-      )}
-    </button>
+    <div className="w-full">
+      <span id="server-field-label" className="mb-1 block text-base font-medium text-text">
+        {SERVER_WORDS.field}
+      </span>
+      <button
+        ref={ref}
+        type="button"
+        data-focused={focused}
+        aria-labelledby="server-field-label server-field-value"
+        aria-describedby="server-field-hint"
+        className="tv-field flex w-full items-center rounded-lg border-2 border-border-2 bg-surface px-4 text-left text-xl outline-none"
+      >
+        <span id="server-field-value" className={value ? 'break-all text-text' : 'text-dim'}>
+          {value || SERVER_WORDS.placeholder}
+        </span>
+      </button>
+      <p id="server-field-hint" className="mt-1 text-sm text-muted">
+        {SERVER_WORDS.hint}
+      </p>
+    </div>
   );
 }
