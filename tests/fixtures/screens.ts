@@ -174,7 +174,7 @@ export const SCREENS: Screen[] = [
   { name: 'settings', answers: LIBRARY, path: '/settings', drawn: sees(/sign out/i) },
   { name: 'deleting the account', answers: LIBRARY, path: '/settings/delete-account', drawn: sees(/delete/i) },
   { name: 'zap', answers: LIBRARY, path: '/zap', drawn: sees(/^Film \d$/) },
-  { name: 'adding a server', answers: {}, path: '/', start: 'no server', drawn: sees('Connect to your server') },
+  { name: 'adding a server', answers: {}, path: '/', start: 'no server', drawn: sees('connect to a server') },
   {
     name: 'the sign-in code',
     answers: {

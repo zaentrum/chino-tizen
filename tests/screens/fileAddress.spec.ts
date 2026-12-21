@@ -15,7 +15,7 @@ test('from a file: address a current engine runs the module script and asks for 
   });
   await page.goto(pathToFileURL(resolve('dist/index.html')).href);
   // A TV with no server added yet: the app asks for one.
-  await expect(page.getByText('Connect to your server')).toBeVisible();
+  await expect(page.getByText('connect to a server')).toBeVisible();
   expect(scripts.some((s) => /\/assets\/index-[^/]*\.js$/.test(s) && !s.includes('-legacy')), 'the module script').toBe(true);
   expect(scripts.filter((s) => s.includes('-legacy')), 'no classic script').toEqual([]);
 });

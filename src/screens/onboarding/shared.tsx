@@ -17,7 +17,7 @@ interface FocusButtonProps {
   /** Stretch to fill the parent width (used for stacked recent-server rows). */
   full?: boolean;
   /** Destructive styling for "Remove" confirmations. */
-  variant?: 'default' | 'danger';
+  variant?: 'default' | 'danger' | 'primary';
 }
 
 /** A D-pad focusable button. Disabled buttons are skipped by the focus engine. */
@@ -46,7 +46,7 @@ export function FocusButton({
         QUESTION_BUTTON,
         full ? 'w-full' : '',
         disabled ? 'cursor-default opacity-50' : '',
-        QUESTION_BUTTON_LOOK[variant],
+        variant === 'primary' ? 'tv-primary border-accent bg-accent text-bg' : QUESTION_BUTTON_LOOK[variant],
       ].join(' ')}
     >
       {children}
