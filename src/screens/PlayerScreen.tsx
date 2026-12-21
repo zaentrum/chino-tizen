@@ -1173,6 +1173,18 @@ function Player({
     leave();
   });
 
+  // STOP: ends the play at once, from playing, paused or waiting for data,
+  // and goes back to the screen before, as BACK does: the position is saved,
+  // and nothing waits for the stream. A menu does not hold it back. Over the
+  // error screen there is no play to end.
+  useRemoteKey(TVKey.MEDIA_STOP, (e) => {
+    if (failure) return;
+    e.preventDefault();
+    playerRef.current?.pause();
+    postProgressNow();
+    leave();
+  });
+
   /* ──────────────────────────────  render  ─────────────────────────────── */
 
   if (failure) {

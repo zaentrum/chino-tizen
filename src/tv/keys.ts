@@ -25,26 +25,26 @@ export const TVKey = {
   COLOR_BLUE: 406,
 } as const;
 
+// The keys registered with the TV: only those a screen the app shows handles
+// (the player: play, pause, play/pause, stop, rewind, fast forward; the zap
+// screen: channel up and down). The test of this file holds the list to that.
+export const REGISTERED_KEYS = [
+  'MediaPlayPause',
+  'MediaPlay',
+  'MediaPause',
+  'MediaStop',
+  'MediaRewind',
+  'MediaFastForward',
+  'ChannelUp',
+  'ChannelDown',
+] as const;
+
 // Register the extra remote keys so they reach our keydown handler. Names are
 // the Tizen TV input-device key names. Safe no-op off-device.
 export function registerRemoteKeys(): void {
   const dev = window.tizen?.tvinputdevice;
   if (!dev) return;
-  const want = [
-    'MediaPlayPause',
-    'MediaPlay',
-    'MediaPause',
-    'MediaStop',
-    'MediaRewind',
-    'MediaFastForward',
-    'ChannelUp',
-    'ChannelDown',
-    'ColorF0Red',
-    'ColorF1Green',
-    'ColorF2Yellow',
-    'ColorF3Blue',
-  ];
-  for (const name of want) {
+  for (const name of REGISTERED_KEYS) {
     try {
       dev.registerKey(name);
     } catch {
