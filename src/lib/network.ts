@@ -58,11 +58,15 @@ function startTv(
   }
   try {
     const connected = !!tv.isConnectedToGateway();
+    // Lost means the TV does not reach its gateway, at the start and after
+    // every change alike. The app's server often stands in the viewer's home:
+    // a state that only says the internet is gone leaves it reachable.
     const id = tv.addNetworkStateChangeListener((state) => {
       if (state === INTERNET_CONNECTED || state === GATEWAY_CONNECTED) set(true);
-      else if (state === GATEWAY_DISCONNECTED || state === INTERNET_DISCONNECTED) set(false);
+      else if (state === GATEWAY_DISCONNECTED) set(false);
       else {
-        // A cable or a wifi module attached or detached: the gateway says.
+        // The internet gone, or a cable or a wifi module attached or detached:
+        // the state does not say whether the gateway is reached, the gateway does.
         try {
           set(!!tv.isConnectedToGateway?.());
         } catch {

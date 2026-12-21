@@ -60,7 +60,58 @@ test('the TV connected: the state is the TV\'s, lost and back as it says', () =>
   assert.equal(net.connected(), true);
   send(INTERNET_DISCONNECTED);
   send(GATEWAY_CONNECTED);
-  assert.deepEqual(seen, [false, true, false, true]);
+  assert.deepEqual(seen, [false, true]);
+});
+
+// Home network up or down × internet up or down, on a TV: lost is the gateway
+// not reached, and the same at the start and as a change.
+const SITUATIONS: { name: string; gateway: boolean; state: number }[] = [
+  { name: 'home network up, internet up', gateway: true, state: INTERNET_CONNECTED },
+  { name: 'home network up, internet down', gateway: true, state: INTERNET_DISCONNECTED },
+  { name: 'home network down, internet up', gateway: false, state: GATEWAY_DISCONNECTED },
+  { name: 'home network down, internet down', gateway: false, state: INTERNET_DISCONNECTED },
+];
+
+for (const { name, gateway, state } of SITUATIONS) {
+  test(`${name}: at the start the TV is ${gateway ? 'connected' : 'lost'}`, () => {
+    const { tv } = stubTv(gateway);
+    assert.equal(createNetwork({ tv }).connected(), gateway);
+  });
+
+  test(`${name}: as a change the TV is ${gateway ? 'connected' : 'lost'}, as at the start`, () => {
+    const { tv, send } = stubTv(!gateway);
+    const net = createNetwork({ tv });
+    assert.equal(net.connected(), !gateway);
+    tv.connected = gateway;
+    send(state);
+    assert.equal(net.connected(), gateway);
+  });
+}
+
+test('the internet gone with the gateway up is not lost, and the gateway gone after it is', () => {
+  const { tv, send } = stubTv(true);
+  const net = createNetwork({ tv });
+  const seen: boolean[] = [];
+  net.subscribe((c) => seen.push(c));
+  send(INTERNET_DISCONNECTED);
+  assert.equal(net.connected(), true);
+  tv.connected = false;
+  send(GATEWAY_DISCONNECTED);
+  assert.equal(net.connected(), false);
+  tv.connected = true;
+  send(INTERNET_DISCONNECTED);
+  assert.equal(net.connected(), true);
+  assert.deepEqual(seen, [false, true]);
+});
+
+test('the browser fall-back: online and offline, at the start and as a change', () => {
+  for (const onLine of [true, false]) {
+    const e = stubEvents();
+    const net = createNetwork({ events: e.events, navigator: { onLine } });
+    assert.equal(net.connected(), onLine);
+    e.fire(onLine ? 'offline' : 'online');
+    assert.equal(net.connected(), !onLine);
+  }
 });
 
 test('the TV not connected at the start: the state is lost', () => {
@@ -73,6 +124,7 @@ test('a state that is told twice is one change', () => {
   const net = createNetwork({ tv });
   const seen: boolean[] = [];
   net.subscribe((c) => seen.push(c));
+  tv.connected = false;
   send(GATEWAY_DISCONNECTED);
   send(INTERNET_DISCONNECTED);
   assert.deepEqual(seen, [false]);
