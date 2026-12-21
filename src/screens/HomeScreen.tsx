@@ -5,9 +5,9 @@
 //   │ Side │ TopBar (search · notices · account)            │
 //   │ Rail ├───────────────────────────────────────────────┤
 //   │      │ Hero banner (auto-rotating, pauses on focus)   │
-//   │      │ Continue Watching · Next Up                    │
-//   │      │ Recently added — Movies / Shows                │
-//   │      │ Top Rated                                      │
+//   │      │ continue watching · next up                    │
+//   │      │ recently added movies / shows                  │
+//   │      │ top rated                                      │
 //   │      │ By genre rails…                                │
 //   └──────┴───────────────────────────────────────────────┘
 //
@@ -15,8 +15,8 @@
 //   - hero pool = top-rated movies (rating>=7), fall back to recent movies;
 //   - the slim /items list omits the description, so we fan out getItem(id)
 //     detail fetches to fill each hero entry's overview (mirror androidtv);
-//   - continue-watching is split into "Continue Watching" (in-progress) and
-//     "Next Up" (server-substituted, up_next:true) shelves;
+//   - continue-watching is split into "continue watching" (in-progress) and
+//     "next up" (server-substituted, up_next:true) shelves;
 //   - "Recently added" rails request unwatched=true so finished titles drop
 //     off the Home surface (Browse/Search leave it off for re-watch).
 //
@@ -38,7 +38,7 @@ import { navigate } from '@/router';
 import { Frame } from '@/components/Frame';
 import { MediaRow } from '@/components/MediaRow';
 import { Spinner } from '@/components/Spinner';
-import { hiddenInUse, rowShown } from '@/lib/homeRows';
+import { HOME_ROWS, hiddenInUse, rowShown } from '@/lib/homeRows';
 import { homeRows, useHomeRows } from '@/state/homeRows';
 
 // Home rails are capped at 20 (web/androidtv #150 parity) — no inline paging on
@@ -69,6 +69,11 @@ interface HomeData {
   recentSeries: Item[];
   topRated: Item[];
   genreRails: GenreRail[];
+}
+
+/** A row's name as 4.9 words it: the one settings' switch has. */
+function rowName(id: string): string {
+  return HOME_ROWS.find((r) => r.id === id)?.name ?? id;
 }
 
 /**
@@ -349,7 +354,8 @@ export default function HomeScreen(): JSX.Element {
 
         {cwRows.length > 0 && rowShown(hidden, 'continue-watching') ? (
           <MediaRow
-            title="Continue Watching"
+            title={rowName('continue-watching')}
+            mono
             items={cwRows}
             streamToken={data.streamToken}
             onSelect={onSelect}
@@ -358,7 +364,8 @@ export default function HomeScreen(): JSX.Element {
 
         {nextUpRows.length > 0 && rowShown(hidden, 'next-up') ? (
           <MediaRow
-            title="Next Up"
+            title={rowName('next-up')}
+            mono
             items={nextUpRows}
             streamToken={data.streamToken}
             onSelect={onSelect}
@@ -367,7 +374,8 @@ export default function HomeScreen(): JSX.Element {
 
         {data.recentMovies.length > 0 && rowShown(hidden, 'recently-added-movies') ? (
           <MediaRow
-            title="Recently added — Movies"
+            title={rowName('recently-added-movies')}
+            mono
             items={data.recentMovies}
             streamToken={data.streamToken}
             onSelect={onSelect}
@@ -376,7 +384,8 @@ export default function HomeScreen(): JSX.Element {
 
         {data.recentSeries.length > 0 && rowShown(hidden, 'recently-added-shows') ? (
           <MediaRow
-            title="Recently added — Shows"
+            title={rowName('recently-added-shows')}
+            mono
             items={data.recentSeries}
             streamToken={data.streamToken}
             onSelect={onSelect}
@@ -385,7 +394,8 @@ export default function HomeScreen(): JSX.Element {
 
         {data.topRated.length > 0 && rowShown(hidden, 'top-rated') ? (
           <MediaRow
-            title="Top Rated"
+            title={rowName('top-rated')}
+            mono
             items={data.topRated}
             streamToken={data.streamToken}
             onSelect={onSelect}
