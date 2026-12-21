@@ -1,7 +1,8 @@
 // What the connected server offers that the TV shows only where it does
 // (GET /api/config, its `features`): for now, what the server's addons add
 // to the app (`features.extensions`, docs/chino, addons in the apps 19.4.1),
-// and whether it keeps the choice of home's rows (`features.home_rows`, 16.C28).
+// whether it keeps the choice of home's rows (`features.home_rows`, 16.C28)
+// and Separate movies and shows (`features.watchlist_kinds`, 16.C25).
 // Only an explicit true switches it on: a server that predates the flag, or
 // sends anything else, offers nothing.
 //
@@ -29,11 +30,20 @@ export function homeRowsOffered(raw: unknown): boolean {
   return (features as { home_rows?: unknown }).home_rows === true;
 }
 
+/** Whether /api/config's answer says `features.watchlist_kinds: true` (16.C25):
+ *  the server keeps Separate movies and shows and can fill a list by kind. */
+export function watchlistKindsOffered(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const features = (raw as { features?: unknown }).features;
+  if (!features || typeof features !== 'object') return false;
+  return (features as { watchlist_kinds?: unknown }).watchlist_kinds === true;
+}
+
 export class ServerFeatures {
   private readonly apiBase: () => string | null;
   private readonly fetchConfig: (apiBase: string) => Promise<unknown>;
   // The server's answer, for the API base it was asked of.
-  private answer: { apiBase: string; extensions: boolean; homeRows: boolean } | null = null;
+  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean } | null = null;
   private asking: { apiBase: string; done: Promise<void> } | null = null;
 
   constructor(apiBase: () => string | null, fetchConfig: (apiBase: string) => Promise<unknown>) {
@@ -64,6 +74,13 @@ export class ServerFeatures {
     return this.answer && base !== null && this.answer.apiBase === base ? this.answer.homeRows : null;
   }
 
+  /** Whether the server keeps Separate movies and shows (`features.watchlist_kinds`),
+   *  asking nothing: null where it hasn't answered yet. */
+  watchlistKinds(): boolean | null {
+    const base = this.base();
+    return this.answer && base !== null && this.answer.apiBase === base ? this.answer.watchlistKinds : null;
+  }
+
   /** Asks the server, where it hasn't answered in this session; one ask at a
    *  time. Never rejects. */
   learn(): Promise<void> {
@@ -82,7 +99,7 @@ export class ServerFeatures {
     try {
       const raw = await this.fetchConfig(base);
       // Another server connected meanwhile: the answer is the old one's.
-      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw) };
+      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw) };
     } catch {
       /* no answer: asked again next time */
     }

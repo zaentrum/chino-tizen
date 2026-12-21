@@ -46,6 +46,8 @@ import { ADDONS, ADDONS_SENTENCE, addonsGroup, addsText } from '@/lib/serverAdds
 import { useContributions } from '@/state/contributions';
 import { HOME_ROWS, HOME_ROWS_LINE, SAVE_FAILED, rowShown } from '@/lib/homeRows';
 import { homeRows, useHomeRows } from '@/state/homeRows';
+import { WATCHLIST_GROUP, WATCHLIST_LINE, WATCHLIST_SAVE_FAILED, WATCHLIST_SWITCH } from '@/lib/watchlistKind';
+import { watchlistKind, useWatchlistKind } from '@/state/watchlistKind';
 
 // Shared ISO-639-1 choices offered by both language pickers. The leading
 // sentinel differs: subtitles offer "Off" (disable), audio offers "Original"
@@ -79,6 +81,11 @@ export default function SettingsScreen(): JSX.Element {
   const choice = useHomeRows();
   useEffect(() => {
     void homeRows.read();
+  }, []);
+  // The account's Separate movies and shows (16.C25), kept by the server too.
+  const kind = useWatchlistKind();
+  useEffect(() => {
+    void watchlistKind.read();
   }, []);
   // Opened from home's "manage home": the focus goes to the group (4.C26).
   const atHome = window.location.search.indexOf('group=home') >= 0;
@@ -186,6 +193,23 @@ export default function SettingsScreen(): JSX.Element {
               onChange={(code) => set({ preferredSubtitleLang: code })}
             />
           </Section>
+
+          {kind.offered === true ? (
+            <Section title={WATCHLIST_GROUP}>
+              <ToggleRow
+                label={WATCHLIST_SWITCH}
+                help={WATCHLIST_LINE}
+                value={kind.on}
+                busy={kind.reading || kind.saving}
+                onChange={(on) => void watchlistKind.set(on)}
+              />
+              {kind.failed ? (
+                <p role="alert" data-banner="" className="mx-5 mb-2 border border-signal-amber bg-signal-amber/10 px-4 py-3 text-lg text-text">
+                  {WATCHLIST_SAVE_FAILED}
+                </p>
+              ) : null}
+            </Section>
+          ) : null}
 
           {choice.offered === true ? (
             <Section title="Home" subtitle={HOME_ROWS_LINE}>
