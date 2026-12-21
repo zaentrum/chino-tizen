@@ -9,6 +9,7 @@
 import { useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { Delete, CornerDownLeft, Space } from 'lucide-react';
+import { useCoversTopBar } from '@/state/network';
 
 interface KeyboardOverlayProps {
   /** Current text value (controlled). */
@@ -50,6 +51,7 @@ export default function KeyboardOverlay({
   placeholder,
 }: KeyboardOverlayProps): JSX.Element {
   useRemoteKey(TVKey.BACK, () => onClose());
+  useCoversTopBar();
 
   const typeChar = (c: string): void => onChange(value + c);
   const backspace = (): void => onChange(value.slice(0, -1));

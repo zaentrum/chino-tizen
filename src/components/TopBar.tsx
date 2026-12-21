@@ -15,6 +15,8 @@ import { navigate } from '@/router';
 import { useFocusable } from '@/tv/focus';
 import { useAuth } from '@/auth/session';
 import { useNotices } from '@/state/notices';
+import { useTopBarShown } from '@/state/network';
+import { NetworkNoticeInBar } from '@/components/NetworkNotice';
 import { badgeText, bellLabel } from '@/lib/notices';
 import { QuietBoundary } from '@/components/QuietBoundary';
 import { AccountAvatar } from '@/components/AccountAvatar';
@@ -75,6 +77,7 @@ export function TopBar() {
   const { account } = useAuth();
   const search = useFocusable({ onEnter: () => navigate('/search') });
   const avatar = useFocusable({ onEnter: () => navigate('/settings') });
+  useTopBarShown();
 
   return (
     <div className="flex h-16 w-full shrink-0 items-center border-b border-border-2 bg-bg px-4">
@@ -83,13 +86,15 @@ export function TopBar() {
       <div
         ref={search.ref}
         data-focused={search.focused}
-        className={`flex h-11 max-w-xl flex-1 cursor-default items-center space-x-3 rounded-lg border bg-surface px-4 transition-colors ${
+        className={`flex h-11 min-w-0 max-w-xl flex-1 cursor-default items-center space-x-3 rounded-lg border bg-surface px-4 transition-colors ${
           search.focused ? 'border-accent' : 'border-border-2'
         }`}
       >
         <Search className="h-5 w-5 shrink-0 text-text" />
         <span className="truncate text-muted">Search movies, shows…</span>
       </div>
+
+      <NetworkNoticeInBar />
 
       {/* Right cluster — notices bell + account, at the bar's right end as in
           chino's other apps. */}

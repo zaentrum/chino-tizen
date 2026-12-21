@@ -1,8 +1,9 @@
-// Where the notice lies while the network is lost: its box keeps 5 % of the
-// picture's height from the top and the bottom and 5 % of its width from the
-// sides, and it covers nothing that can take the focus - on every screen
-// there is, at 1920 × 1080 and at 1280 × 720 (the app draws in the same
-// pixels at both).
+// Where the notice lies while the network is lost: on a screen with the top
+// bar it is a field of the bar, between its search field and its bell; on one
+// without, or with a layer over the bar, it floats at the top right, 5 % of
+// the screen from the top and from the right edge. Never both, never over a
+// control - on every kind of screen there is, at 1920 × 1080 and at
+// 1280 × 720 (the app draws in the same pixels at both).
 import { expect, test, type Page } from '@playwright/test';
 import { launch } from '../fixtures/network';
 import { SCREENS, settled, type Screen } from '../fixtures/screens';
@@ -86,28 +87,59 @@ async function focusableBoxes(page: Page): Promise<(Box & { what: string })[]> {
   });
 }
 
+/** The screens with the top bar in view: the notice is a field of the bar. The rest float. */
+const IN_THE_BAR = new Set(['home', 'movies', 'settings']);
+
+interface Row {
+  bar: Box;
+  search: Box;
+  cluster: Box;
+  /** The row's content: inside the bar's lower border. */
+  content: Box;
+}
+
+/** The boxes of the bar's row: the bar itself, its search field, its right cluster, and the room inside its border. */
+async function barRow(page: Page): Promise<Row> {
+  return page.evaluate(() => {
+    const bar = document.querySelector('[data-network-notice]')!.parentElement!;
+    const box = (el: Element): Box => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const border = parseFloat(getComputedStyle(bar).borderBottomWidth) || 0;
+    const b = box(bar);
+    return {
+      bar: b,
+      search: box(bar.firstElementChild!),
+      cluster: box(bar.lastElementChild!),
+      content: { ...b, bottom: b.bottom - border },
+    };
+  });
+}
+
 for (const size of SIZES) {
   for (const screen of PLACES) {
-    test(`${screen.name} at ${size.width}×${size.height}: the notice keeps off the edges and covers no control`, async ({ context, page, baseURL }) => {
+    const inBar = IN_THE_BAR.has(screen.name);
+    test(`${screen.name} at ${size.width}×${size.height}: the notice is ${inBar ? "a field of the top bar" : 'floating at the top right'}, once, and covers no control`, async ({ context, page, baseURL }) => {
       await page.setViewportSize(size);
       const net = await launch(context, page, baseURL!, screen, false, { stopped: screen !== PLAYER });
       await screen.drawn(page);
       if (screen !== PLAYER) await settled(page);
       else await page.waitForTimeout(300);
+      // The network is there: no notice at all.
+      await expect(page.locator('[data-network-notice]')).toHaveCount(0);
       await net.set(true);
+      // Exactly one notice, in the form the screen has.
+      const all = page.locator('[data-network-notice]');
+      await expect(all).toHaveCount(1);
+      await expect(all).toHaveAttribute('data-network-notice', inBar ? 'bar' : 'float');
       const notice = page.locator('[data-network-notice] > div');
       await expect(notice).toBeVisible();
       const box = await notice.boundingBox();
       expect(box).not.toBeNull();
       const n = { left: box!.x, top: box!.y, right: box!.x + box!.width, bottom: box!.y + box!.height };
 
-      // 5 % of the height from the top and the bottom edges, 5 % of the width from the sides.
-      expect(n.top, 'from the top edge').toBeGreaterThanOrEqual(size.height * 0.05);
-      expect(size.height - n.bottom, 'from the bottom edge').toBeGreaterThanOrEqual(size.height * 0.05);
-      expect(n.left, 'from the left edge').toBeGreaterThanOrEqual(size.width * 0.05);
-      expect(size.width - n.right, 'from the right edge').toBeGreaterThanOrEqual(size.width * 0.05);
-
-      // It covers no box that can take the focus.
+      // It covers no box that can take the focus, and overlaps none.
       const boxes = await focusableBoxes(page);
       // The sign-in code waits for the viewer's phone: until it expires nothing on it takes the focus.
       if (screen.name !== 'the sign-in code') expect(boxes.length, 'the controls of the screen').toBeGreaterThan(0);
@@ -115,6 +147,24 @@ for (const size of SIZES) {
         (f) => f.left < n.right && f.right > n.left && f.top < n.bottom && f.bottom > n.top,
       );
       expect(covered, `what the notice covers (its box ${JSON.stringify(n)})`).toEqual([]);
+
+      if (inBar) {
+        const row = await barRow(page);
+        // Between the search field and the bell (the right cluster), at least 16 px from each.
+        expect(n.left - row.search.right, 'from the search field').toBeGreaterThanOrEqual(16);
+        expect(row.cluster.left - n.right, 'from the bell').toBeGreaterThanOrEqual(16);
+        // On the row's centre line, and clear of the bar's lower border.
+        const centre = (row.content.top + row.content.bottom) / 2;
+        expect(Math.abs((n.top + n.bottom) / 2 - centre), 'from the row\'s centre line').toBeLessThanOrEqual(1.5);
+        expect(row.content.bottom - n.bottom, 'from the lower border').toBeGreaterThanOrEqual(8);
+        expect(n.top - row.content.top, 'from the upper edge of the row').toBeGreaterThanOrEqual(8);
+        // The bar's layout made the room: the search field gave way, and still has a width.
+        expect(row.search.right - row.search.left, 'the search field').toBeGreaterThan(200);
+      } else {
+        // At least 5 % of the screen from the top edge and from the right edge.
+        expect(n.top, 'from the top edge').toBeGreaterThanOrEqual(size.height * 0.05);
+        expect(size.width - n.right, 'from the right edge').toBeGreaterThanOrEqual(size.width * 0.05);
+      }
     });
   }
 }

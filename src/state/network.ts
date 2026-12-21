@@ -2,7 +2,7 @@
 // network is there, and a count that moves once each time it comes back
 // while a screen has nothing to show.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createNetwork, type Network, type TvNetwork } from '@/lib/network';
 
 let shared: Network | null = null;
@@ -53,6 +53,57 @@ export function useNetworkSaidHere(on: boolean): void {
 /** Whether a screen says the lost network itself. */
 export function useNetworkSaidAtAll(): boolean {
   return useSyncExternalStore(subscribeSaying, () => saying > 0);
+}
+
+// Where the notice for a lost network lies. On a screen with the top bar it is
+// a field of the bar; with no bar, or a layer over it, it floats at the top
+// right. Exactly one of the two is drawn.
+let bars = 0;
+let covers = 0;
+const placeListeners = new Set<() => void>();
+const placeChanged = (): void => placeListeners.forEach((l) => l());
+const subscribePlace = (onChange: () => void): (() => void) => {
+  placeListeners.add(onChange);
+  return () => {
+    placeListeners.delete(onChange);
+  };
+};
+
+/** While mounted, the top bar is on the screen. */
+export function useTopBarShown(): void {
+  useLayoutEffect(() => {
+    bars += 1;
+    placeChanged();
+    return () => {
+      bars -= 1;
+      placeChanged();
+    };
+  }, []);
+}
+
+/** While mounted, a layer lies over the whole screen, the top bar included. */
+export function useCoversTopBar(): void {
+  useLayoutEffect(() => {
+    covers += 1;
+    placeChanged();
+    return () => {
+      covers -= 1;
+      placeChanged();
+    };
+  }, []);
+}
+
+/** Which form of the notice is drawn now: in the bar, or floating. */
+export function useNoticePlace(): 'bar' | 'float' {
+  return useSyncExternalStore(subscribePlace, () => (bars > 0 && covers === 0 ? 'bar' : 'float'));
+}
+
+/** Whether the notice for a lost network is to be drawn at all. */
+export function useNoticeWanted(): boolean {
+  const connected = useNetworkConnected();
+  // A screen that says it itself (the player's failure screen) is not said twice.
+  const said = useNetworkSaidAtAll();
+  return !connected && !said;
 }
 
 /**

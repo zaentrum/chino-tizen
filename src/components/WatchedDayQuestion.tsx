@@ -12,6 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useCoversTopBar } from '@/state/network';
 import {
   DIALOG_SCRIM,
   QUESTION_BUTTON,
@@ -85,6 +86,7 @@ function Field({ part, value, width }: { part: DayPart; value: string; width: st
 const two = (n: number): string => (n < 10 ? `0${n}` : String(n));
 
 export function WatchedDayQuestion({ answer }: { answer: WatchedDayAnswer }): JSX.Element {
+  useCoversTopBar();
   const [step, setStep] = useState<'ask' | 'day'>('ask');
   const [today] = useState<Day>(() => todayOf(new Date()));
   const [day, setDay] = useState<Day>(today);

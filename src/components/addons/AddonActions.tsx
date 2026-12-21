@@ -15,6 +15,7 @@
 // once as it comes - the same words again after a moment's silence.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, TriangleAlert } from 'lucide-react';
+import { useCoversTopBar } from '@/state/network';
 import {
   DIALOG_SCRIM,
   MENU_CARD,
@@ -113,6 +114,7 @@ export function useHeard(said: string, at: unknown): string {
 /** A layer over the whole screen: the screen dimmed behind it, what it holds
  *  in its middle. */
 function Layer({ children, ...aria }: { children: JSX.Element; role: string; 'aria-label'?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string }) {
+  useCoversTopBar();
   return (
     <div
       data-focus-layer=""
