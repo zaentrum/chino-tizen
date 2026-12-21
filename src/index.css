@@ -229,6 +229,30 @@ h6 {
   transform: scale(1.05);
 }
 
+/* The small waiting ring of the sign-in screen: the box stands still, the
+   arc turns on a pseudo-element, so no element's size depends on the turn. */
+.tv-waiting-ring {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #2a3142;
+  border-radius: 9999px;
+  box-sizing: border-box;
+}
+
+.tv-waiting-ring::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  right: -2px;
+  bottom: -2px;
+  border: 2px solid transparent;
+  border-top-color: #58a6ff;
+  border-radius: 9999px;
+  animation: spin 1s linear infinite;
+}
+
 .tv-rail-cell {
   position: relative;
   flex-shrink: 0;
