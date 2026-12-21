@@ -362,8 +362,10 @@ function Player({
   // Quality currently requested (drives the master URL's ?q=). Seeded from the
   // server's default once playInfo lands: "auto" for a packaged title (its
   // ladder), "high" on the fly.
-  const [quality, setQuality] = useState<string>('');
-  const qualityRef = useRef('');
+  // A start that goes on with a play begins from the quality it had, so a
+  // start that fails before its load answers hands it on again.
+  const [quality, setQuality] = useState<string>(kept?.quality ?? '');
+  const qualityRef = useRef(kept?.quality ?? '');
   useEffect(() => {
     qualityRef.current = quality;
   }, [quality]);
@@ -394,7 +396,7 @@ function Player({
   // follows the language of the audio playing, the viewer's — Off as well —
   // stays for the session.
   const subtitlesRef = useRef<PlayerSubtitle[]>([]);
-  const subtitleRef = useRef<SubtitleChoice>({ id: null, picked: false });
+  const subtitleRef = useRef<SubtitleChoice>(kept?.subtitle ?? { id: null, picked: false });
   // Settings → Subtitles' language, which the rules' choice is made with.
   const subtitleLangRef = useRef(settings.preferredSubtitleLang);
   const showSubtitle = useCallback((choice: SubtitleChoice) => {
@@ -482,8 +484,13 @@ function Player({
   // `current` a seek sets. Null until the saved position has been read, so a
   // teardown before then writes nothing.
   const guardRef = useRef<ProgressGuard | null>(null);
-  // The second this play was started at; null until it is resolved.
-  const startedAtRef = useRef<number | null>(null);
+  // The second this play was started at; null until it is resolved. A start
+  // that goes on with a play has it from the start, so one that fails before
+  // its load answers hands the same second on.
+  const startedAtRef = useRef<number | null>(resumeAt != null ? Math.floor(resumeAt) : null);
+  // The play went on once: a second ask (Try again by hand, while the start
+  // that the network's return made is under way) starts nothing more.
+  const wentOnRef = useRef(false);
   // Engine time updates count as "played to" from the first frame on, and
   // only once the engine reports playing — not while paused, and not before
   // playback started (hls.js reports a seek made while paused as a time
@@ -850,7 +857,8 @@ function Player({
   useNetworkSaidHere(networkStopped);
   /** The play goes on: from the second it reached (else where it started), as the viewer had set it. */
   const goOn = (): void => {
-    if (leftRef.current) return;
+    if (leftRef.current || wentOnRef.current) return;
+    wentOnRef.current = true;
     onRetry(guardRef.current?.reached() ?? startedAtRef.current, {
       audio: audioWantRef.current,
       subtitle: subtitleRef.current,

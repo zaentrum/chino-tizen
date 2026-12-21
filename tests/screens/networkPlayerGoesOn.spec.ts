@@ -4,7 +4,8 @@
 // network. The page is a TV with a stand-in for AVPlay (tests/fixtures/avplay.ts)
 // that the test tells what the stream does; the page's clock is stopped, and
 // the six seconds a stall takes are run by hand.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Answers } from '../fixtures/fakeServer';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { launch } from '../fixtures/network';
 import { SCREENS } from '../fixtures/screens';
@@ -174,4 +175,110 @@ test('a play the viewer paused does not fail when the network is lost', async ({
   await expect(page.getByText('Try again')).toHaveCount(0);
   await expect(page.getByText('Playback failed')).toHaveCount(0);
   expect((await avplayLog(page)).opened).toHaveLength(1);
+});
+
+/** The title's own answer, held (never answered) for its asks that `hold` says. */
+function itemAnswers(hold: (ask: number) => boolean): Answers {
+  const original = film!.answers[ITEM];
+  let asks = 0;
+  return {
+    ...ANSWERS,
+    [ITEM]: async (route: Route) => {
+      asks += 1;
+      if (hold(asks)) return new Promise<never>(() => undefined);
+      return typeof original === 'function' ? original(route) : original;
+    },
+  };
+}
+
+test('a start that fails again goes on with the second, the subtitles and the quality of the play before it', async ({ context, page, baseURL }) => {
+  await installAvplay(page);
+  // The second start's own load never answers; the third is as any.
+  const answers = itemAnswers((ask) => ask === 2);
+  const net = await launch(context, page, baseURL!, { answers, path: '/player/demo-sintel' }, false);
+  await play(page, 200_000);
+  await expectFocused(page, 'Pause');
+  await pick(page, 'Subtitles', 'German');
+  await pick(page, 'Quality', '1080p');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(2);
+  await page.evaluate(() => {
+    window.__avplay!.ready();
+    window.__avplay!.time(1234_500);
+  });
+
+  // The network is lost, and the play stops; it is back, and the start that goes on waits for its load.
+  await stall(page, net.set);
+  await net.set(false);
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(2);
+  // Lost again before that load answers: the start stops too.
+  await net.set(true);
+  await page.clock.runFor(7000);
+  await expect(page.getByText('Try again')).toBeVisible();
+  await expect(page.getByText('not connected')).toHaveCount(1);
+
+  await net.set(false);
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(3);
+  const log = await avplayLog(page);
+  expect(log.opened[2]).toContain('q=1080p');
+  expect(log.seeks[log.seeks.length - 1]).toBe(1234_000);
+  await page.evaluate(() => window.__avplay!.ready());
+  await page.evaluate(() => window.__avplay!.time(1235_000));
+  await focusControl(page, 'Subtitles');
+  await press(page, 'ok');
+  await expect(page.locator('[data-focusable]', { hasText: 'German' }).locator('svg')).toHaveCount(1);
+  await expect(page.locator('[data-focusable]', { hasText: 'English' }).locator('svg')).toHaveCount(0);
+});
+
+test('a play that reached less than a second and was no start over goes on from there, not at the saved position', async ({ context, page, baseURL }) => {
+  await installAvplay(page);
+  // The saved position cannot be read the first time: the play starts at the head.
+  let progressAsks = 0;
+  const answers: Answers = {
+    ...ANSWERS,
+    [`${ITEM}/progress`]: () => {
+      progressAsks += 1;
+      return progressAsks === 1 ? { status: 500 } : { body: { position_sec: 100 } };
+    },
+  };
+  const net = await launch(context, page, baseURL!, { answers, path: '/player/demo-sintel' }, false);
+  await play(page, 600);
+  expect((await avplayLog(page)).seeks).toEqual([]);
+
+  await stall(page, net.set);
+  await net.set(false);
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(2);
+  // Second 0 is where it got to: the saved 100 s, which the second start can read, is not.
+  expect(progressAsks).toBe(2);
+  expect((await avplayLog(page)).seeks).toEqual([]);
+});
+
+test('Try again pressed while the start that the network\'s return made is under way starts one load', async ({ context, page, baseURL }) => {
+  await installAvplay(page);
+  const net = await launch(context, page, baseURL!, { answers: ANSWERS, path: '/player/demo-sintel' }, false);
+  await play(page, 300_000);
+  // Lost as the page's own events say it (the fake server goes on answering), so the page can say it back in one moment with a key.
+  await page.evaluate(() => window.__avplay!.buffering());
+  await page.evaluate(() => {
+    window.__netDown = true;
+    window.dispatchEvent(new Event('offline'));
+  });
+  await page.clock.runFor(7000);
+  await expect(page.getByText('Try again')).toBeVisible();
+  const asksOf = (): number => net.seen.filter((s) => s.method === 'GET' && s.path.split('?')[0] === ITEM).length;
+  expect(asksOf()).toBe(1);
+  await expectFocused(page, 'Back');
+  await press(page, 'left');
+  if ((await focused(page)) !== 'Try again') await press(page, 'right');
+  await expectFocused(page, 'Try again');
+
+  // The network is back and the viewer presses Try again in the same moment.
+  await page.evaluate(() => {
+    window.__netDown = false;
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+  });
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(2);
+  await page.waitForTimeout(500);
+  expect(asksOf()).toBe(2);
+  expect((await avplayLog(page)).opened).toHaveLength(2);
 });
