@@ -28,14 +28,14 @@ test("a group stands after the library's results: DOWN moves from them into it a
   await page.goto('/search?q=el');
   await expect(groupHeading(page)).toBeVisible();
   const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
-  expect(headings).toEqual(['Cast & crew', '9 results for “el”', 'Sample addon · open titles']);
-  await expectFocused(page, /^P1Person 1/, 'the group takes no focus by itself');
+  expect(headings).toEqual(['9 results for “el”', 'Cast & crew', 'Sample addon · open titles']);
+  await expectFocused(page, /^Film 1/, 'the group takes no focus by itself');
   expect(wordsOf(seen), 'asked once, with the words alone').toEqual(['?words=el']);
 
   await press(page, 'down');
-  await expectFocused(page, /^Film 1/);
-  await press(page, 'down');
   await expectFocused(page, /^Film 7/, "the titles' second line");
+  await press(page, 'down');
+  await expectFocused(page, /^P1Person 1/, 'cast & crew');
   await press(page, 'down');
   await expectFocused(page, 'Elephants Dream, 2006');
   expect(await inView(group(page)), 'the group is in view with its heading').toBe(true);
@@ -286,12 +286,12 @@ test("BACK from a title of the library's gives the focus back to its card, and f
     addonServer({ [SEARCH]: found(films(9), people(3)), [FIND]: answerOf('find-el'), ...title({ id: 'film-3', type: 'movie', title: 'Film 3' }) }),
   );
   await page.goto('/search?q=el');
-  await expectFocused(page, /^P1Person 1/);
-  await press(page, 'right', 'ok');
+  await expectFocused(page, /^Film 1/);
+  await press(page, 'down', 'down', 'right', 'ok');
   await expect(page).toHaveURL(/\/person\/person-2$/);
   await back(page);
   await expectFocused(page, /^P2Person 2/);
-  await press(page, 'down', 'right', 'ok');
+  await press(page, 'up', 'up', 'right', 'ok');
   await expect(page).toHaveURL(/\/detail\/film-3$/);
   await back(page);
   await expectFocused(page, /^Film 3/);

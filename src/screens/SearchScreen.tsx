@@ -1,14 +1,14 @@
 // Search surface for the Tizen TV shell. Rail + top-bar chrome (parity with
 // Browse / Watchlist) with the LIVE search field hosted in-line below the top
 // bar: activating it opens the on-screen QWERTY (@/components/KeyboardOverlay),
-// and every edit re-runs a debounced search. Results are a "Cast & crew" people
-// row above one title grid, like chino-androidtv ui/search/SearchScreen.kt and
+// and every edit re-runs a debounced search. Results are one title grid with a
+// "Cast & crew" people row under it, like chino-androidtv ui/search/SearchScreen.kt and
 // chino-web's single results grid.
 //
 // The focus: while the keyboard is open it stays on the keyboard, whatever the
 // search finds behind it. As the keyboard closes - done, or BACK - it goes to
-// the first result (the first person chip when there are people, else the
-// first title card), or back to the field where there is none yet. Results
+// the first result (the first title card, else the first person chip where
+// only people match), or back to the field where there is none yet. Results
 // that come later take it from the field, but only where the person has left
 // it since: a focus they moved stays where it is.
 //
@@ -57,8 +57,7 @@ import { back } from '@/router';
 // older than the search, each type's list). Matches the SearchViewModel
 // PAGE_SIZE — enough to fill the grid without paging.
 const PAGE_SIZE = 60;
-// Cap the people row: it sits above the title grid, so a long list would push
-// the titles below the fold. Matches SearchViewModel.PEOPLE_LIMIT.
+// Cap the people row. Matches SearchViewModel.PEOPLE_LIMIT.
 const PEOPLE_LIMIT = 12;
 // Debounce window for live search — same as the reference VM / mobile screen,
 // and as the addons' groups wait after a key (@/lib/searchGroups
@@ -318,8 +317,9 @@ interface ResultsProps {
 }
 
 /**
- * Results view: the "Cast & crew" people row (when any matched) above the title
- * grid, both in the server's order. They take no focus by themselves: the
+ * Results view: the title grid, then the "Cast & crew" people row under it
+ * (9.C16); where only people match, they stand at the top, above the count.
+ * Both in the server's order. They take no focus by themselves: the
  * keyboard may still be open over them.
  */
 function Results({ query, items, people, streamToken }: ResultsProps): JSX.Element {
@@ -327,24 +327,26 @@ function Results({ query, items, people, streamToken }: ResultsProps): JSX.Eleme
   const countLabel =
     items.length === 1 ? `1 result for “${query}”` : `${items.length} results for “${query}”`;
 
+  const peopleRow = (
+    <section>
+      <h2 className="mb-4 text-2xl font-semibold text-text">Cast &amp; crew</h2>
+      <div className="flex space-x-4 overflow-x-hidden py-2">
+        {people.map((person) => (
+          <PersonChip
+            key={person.id}
+            person={person}
+            streamToken={streamToken}
+            focusKey={`person/${person.id}`}
+            onEnter={() => openFrom(`/person/${person.id}`)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+
   return (
     <div className="flex flex-col space-y-8">
-      {hasPeople ? (
-        <section>
-          <h2 className="mb-4 text-2xl font-semibold text-text">Cast &amp; crew</h2>
-          <div className="flex space-x-4 overflow-x-hidden py-2">
-            {people.map((person) => (
-              <PersonChip
-                key={person.id}
-                person={person}
-                streamToken={streamToken}
-                focusKey={`person/${person.id}`}
-                onEnter={() => openFrom(`/person/${person.id}`)}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
+      {hasPeople && items.length === 0 ? peopleRow : null}
 
       <section>
         <h2 className="mb-4 text-2xl font-semibold text-text">{countLabel}</h2>
@@ -367,6 +369,8 @@ function Results({ query, items, people, streamToken }: ResultsProps): JSX.Eleme
           </div>
         )}
       </section>
+
+      {hasPeople && items.length > 0 ? peopleRow : null}
     </div>
   );
 }
