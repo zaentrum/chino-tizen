@@ -163,9 +163,9 @@ export const SCREENS: Screen[] = [
       await page.clock.runFor(1000);
       await done(page);
       await expect(page.getByText('Person 3')).toBeVisible();
-      // Done hands the focus to the first of what was found, which then
+      // Done hands the focus to the first title found (9.C16: titles stand before the people), which then
       // wears the focus's border (a render after the focus has moved).
-      await expectFocused(page, /Person 1· /);
+      await expectFocused(page, /^Film 1/);
       await expect(page.locator('[data-focused="true"]')).toHaveCSS('border-top-color', 'rgb(88, 166, 255)');
     },
   },
