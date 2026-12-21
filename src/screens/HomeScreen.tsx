@@ -88,6 +88,19 @@ function heroImageUrl(item: Item, streamToken: string): string {
   return item.backdrop_url ? api.backdropUrl(item, streamToken) : api.posterUrl(item, streamToken);
 }
 
+/** Whether home has anything to show on its shelves. */
+function hasShelves(d: HomeData): boolean {
+  return (
+    d.heroPool.length +
+      d.continueWatching.length +
+      d.recentMovies.length +
+      d.recentSeries.length +
+      d.topRated.length +
+      d.genreRails.length >
+    0
+  );
+}
+
 export default function HomeScreen(): JSX.Element {
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,18 +118,7 @@ export default function HomeScreen(): JSX.Element {
 
   // Asks for everything again, once, when the network comes back while home
   // has nothing to show: it is not there, or what it asked for did not come.
-  const reloads = useReloadOnReturn(
-    !data ||
-      error !== null ||
-      (data.failed &&
-        data.heroPool.length +
-          data.continueWatching.length +
-          data.recentMovies.length +
-          data.recentSeries.length +
-          data.topRated.length +
-          data.genreRails.length ===
-          0),
-  );
+  const reloads = useReloadOnReturn(!data || error !== null || (data.failed && !hasShelves(data)));
 
   useEffect(() => {
     void homeRows.read();
@@ -143,6 +145,8 @@ export default function HomeScreen(): JSX.Element {
 
     async function load(): Promise<void> {
       setError(null);
+      // A load that failed is asked again from the loading state, not from its failure.
+      setData((d) => (d?.failed ? null : d));
       // Whether any of the asks below failed (the shelf then stands empty).
       let failed = false;
       const soft = <T,>(ask: Promise<T>, fallback: T): Promise<T> =>
@@ -327,20 +331,21 @@ export default function HomeScreen(): JSX.Element {
     };
   }, [data?.continueWatching]);
 
-  if (error) {
+  if (!data && !error) {
     return (
       <Frame current="home" grows>
-        <div className="flex flex-1 items-center justify-center p-12 text-center text-muted">
-        Couldn’t load your library. {error}
-        </div>
+        <Spinner label="Loading library…" />
       </Frame>
     );
   }
 
-  if (!data) {
+  // What was asked for did not come: that is not an empty library.
+  if (!data || (data.failed && !hasShelves(data))) {
     return (
       <Frame current="home" grows>
-        <Spinner label="Loading library…" />
+        <div className="flex flex-1 items-center justify-center p-12 text-center text-muted">
+          Couldn’t load the library
+        </div>
       </Frame>
     );
   }

@@ -49,13 +49,20 @@ export async function launch(
   // while the network is lost fails at once, or with `hang` never answers (a
   // connection that does not come and does not break): it is held, and the
   // page's own limit on a request is what ends it.
+  let held = false;
   await page.route(`${new URL(baseURL).origin}/api/**`, (route) => {
+    // The network is there, but the server does not answer (`hold`).
+    if (!down && held) return new Promise<void>(() => undefined);
     if (!down) return route.fallback();
     return hang ? new Promise<void>(() => undefined) : route.abort('internetdisconnected');
   });
   await page.goto(screen.path);
   return {
     seen,
+    /** From now on, with the network there, the server answers nothing (or answers again). */
+    hold(on: boolean) {
+      held = on;
+    },
     async set(lostNow: boolean) {
       down = lostNow;
       await page.evaluate((now) => {

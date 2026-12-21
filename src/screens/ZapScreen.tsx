@@ -412,7 +412,7 @@ export default function ZapScreen(): JSX.Element {
 
       {phase === 'loading' ? <ZapMessage text="Tuning in…" /> : null}
       {phase === 'empty' ? (
-        <ZapMessage text="Nothing left to zap. Come back later." />
+        <ZapMessage text={feedFailed ? 'Couldn’t load Zap' : 'Nothing left to zap. Come back later.'} />
       ) : null}
 
       {phase === 'active' && item ? (

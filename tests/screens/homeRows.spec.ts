@@ -228,7 +228,12 @@ test('4.C26: with titles but no hero and every row that has titles switched off,
 });
 
 test('4.C26: a library with nothing in it keeps its own state, whatever is switched off', async ({ context, page, baseURL }) => {
-  await serve(context, page, baseURL!, { ...OFFERS, [SETTINGS]: { body: { home_rows_hidden: ['continue-watching'] } } });
+  // A server whose library is empty answers everything, the stream token too: an ask that failed is not an empty library.
+  await serve(context, page, baseURL!, {
+    ...OFFERS,
+    '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+    [SETTINGS]: { body: { home_rows_hidden: ['continue-watching'] } },
+  });
   await page.goto('/');
   await expect(page.getByText(/Your library is empty/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'nothing on home' })).toHaveCount(0);

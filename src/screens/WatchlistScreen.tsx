@@ -142,10 +142,16 @@ export default function WatchlistScreen(): JSX.Element {
   // Load the lists, then hydrate each list's items. The meta lands first so the
   // shelves render with their titles immediately; items fill in per-list. Each
   // load has a number: the answer of an older one never replaces a newer one's.
+  const failedRef = useRef(false);
   const reload = useCallback(async () => {
     const mine = ++load.current;
     const current = () => load.current === mine;
     setError(null);
+    // The lists that did not come are asked again from the loading state, not from the failure.
+    if (failedRef.current) {
+      failedRef.current = false;
+      setEntries(null);
+    }
     const update = (id: string, change: (e: ListEntry) => ListEntry) =>
       setEntries((prev) => (prev && current() ? prev.map((e) => (e.list.id === id ? change(e) : e)) : prev));
     try {
@@ -187,6 +193,7 @@ export default function WatchlistScreen(): JSX.Element {
       );
     } catch {
       if (!current()) return;
+      failedRef.current = true;
       setEntries([]);
       setError("Couldn't load your lists.");
     }
@@ -334,7 +341,7 @@ function HubView({
 
       {error ? <p className="mb-4 text-red">{error}</p> : null}
 
-      {entries.length === 0 ? (
+      {entries.length === 0 && error ? null : entries.length === 0 ? (
         <p className="mt-8 text-muted">
           You don’t have any lists yet. Create one, then save titles with the + button on any movie
           or show.
