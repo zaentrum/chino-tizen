@@ -52,6 +52,7 @@ import { heldFocus } from '@/tv/heldFocus';
 import { TVKey } from '@/tv/keys';
 import { RETURN_WITHIN_MS, giveBack, keepHere, leftHere, openFrom } from '@/tv/returning';
 import { back } from '@/router';
+import { useReloadOnReturn } from '@/state/network';
 
 // How many titles a search asks for: films and series together (from a server
 // older than the search, each type's list). Matches the SearchViewModel
@@ -153,6 +154,11 @@ export default function SearchScreen(): JSX.Element {
     }
   }, [editing, state, searchedFor, groupsShown, groupsOver]);
 
+  // Asks for everything again, once, when the network comes back while the
+  // search has no answer (it failed, or is still going): the stream token and
+  // the last words the viewer typed.
+  const reloads = useReloadOnReturn(state.kind === 'error' || state.kind === 'searching');
+
   useEffect(() => {
     let alive = true;
     void api
@@ -166,7 +172,7 @@ export default function SearchScreen(): JSX.Element {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reloads]);
 
   // Debounced live search. A per-keystroke timer is reset on every change; the
   // latest run wins via a monotonically increasing token so a slow earlier
@@ -212,6 +218,12 @@ export default function SearchScreen(): JSX.Element {
     },
     [runSearch],
   );
+
+  // The network came back: the last words are searched again.
+  useEffect(() => {
+    if (reloads > 0 && query.trim() !== '') runSearch(query);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloads]);
 
   // Run the seeded ?q= search once on mount.
   useEffect(() => {

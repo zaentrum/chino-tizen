@@ -17,6 +17,7 @@ declare global {
  * Opens `screen` with the network lost or there, on a TV with a server and an
  * account. `set` loses it or brings it back; `seen` is every request the fake
  * server answered (those that failed for the lost network are not in it).
+ * With `hang` a request made while it is lost never answers.
  */
 export async function launch(
   context: BrowserContext,
@@ -24,7 +25,7 @@ export async function launch(
   baseURL: string,
   screen: Pick<Screen, 'answers' | 'path' | 'start'>,
   lost: boolean,
-  { stopped = true }: { stopped?: boolean } = {},
+  { stopped = true, hang = false }: { stopped?: boolean; hang?: boolean } = {},
 ) {
   if (stopped) await stopClock(page);
   // Home's hero starts on a title drawn by lot: always the same one here.
@@ -44,10 +45,14 @@ export async function launch(
     Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => !window.__netDown });
   }, lost);
   let down = lost;
-  // Registered after the fake server's, so it answers first.
-  await page.route(`${new URL(baseURL).origin}/api/**`, (route) =>
-    down ? route.abort('internetdisconnected') : route.fallback(),
-  );
+  // Registered after the fake server's, so it answers first. A request made
+  // while the network is lost fails at once, or with `hang` never answers (a
+  // connection that does not come and does not break): it is held, and the
+  // page's own limit on a request is what ends it.
+  await page.route(`${new URL(baseURL).origin}/api/**`, (route) => {
+    if (!down) return route.fallback();
+    return hang ? new Promise<void>(() => undefined) : route.abort('internetdisconnected');
+  });
   await page.goto(screen.path);
   return {
     seen,

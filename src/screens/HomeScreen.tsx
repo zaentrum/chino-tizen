@@ -61,6 +61,8 @@ interface GenreRail {
 }
 
 interface HomeData {
+  /** One of the main asks failed: a shelf that stands empty may be that. */
+  failed: boolean;
   streamToken: string;
   heroPool: Item[];
   /** Random start index so a refresh doesn't always foreground the same hero. */
@@ -100,9 +102,25 @@ export default function HomeScreen(): JSX.Element {
   // The rows the account switched off in settings (4.C26): the last known
   // choice draws home at once, and the server's is read as home opens.
   const hidden = hiddenInUse(useHomeRows());
+
+  // Asks for everything again, once, when the network comes back while home
+  // has nothing to show: it is not there, or what it asked for did not come.
+  const reloads = useReloadOnReturn(
+    !data ||
+      error !== null ||
+      (data.failed &&
+        data.heroPool.length +
+          data.continueWatching.length +
+          data.recentMovies.length +
+          data.recentSeries.length +
+          data.topRated.length +
+          data.genreRails.length ===
+          0),
+  );
+
   useEffect(() => {
     void homeRows.read();
-  }, []);
+  }, [reloads]);
 
   // BACK on Home = exit the app. Home is the root destination (androidtv pops
   // the whole back stack here); there's nowhere to go back to. Guarded so it's
@@ -120,18 +138,18 @@ export default function HomeScreen(): JSX.Element {
     { leavesApp: true },
   );
 
-  // Loads again once when the network comes back, if nothing is on screen.
-  const reloads = useReloadOnReturn(
-    !data ||
-      error !== null ||
-      data.heroPool.length + data.continueWatching.length + data.recentMovies.length + data.recentSeries.length + data.topRated.length + data.genreRails.length === 0,
-  );
-
   useEffect(() => {
     let cancelled = false;
 
     async function load(): Promise<void> {
       setError(null);
+      // Whether any of the asks below failed (the shelf then stands empty).
+      let failed = false;
+      const soft = <T,>(ask: Promise<T>, fallback: T): Promise<T> =>
+        ask.catch(() => {
+          failed = true;
+          return fallback;
+        });
       try {
         // Fan out every Home query in parallel so the slowest single call gates
         // first paint, not the sum. Each rail is best-effort: a failed shelf
@@ -146,39 +164,47 @@ export default function HomeScreen(): JSX.Element {
           heroPoolRaw,
           catalogueGenres,
         ] = await Promise.all([
-          api.streamToken().catch(() => ''),
-          api
-            .listItems({ type: 'movie', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE })
-            .then((r) => r.items)
-            .catch(() => [] as Item[]),
-          api
-            .listItems({ type: 'series', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE })
-            .then((r) => r.items)
-            .catch(() => [] as Item[]),
-          api
-            .listItems({
-              type: 'movie',
-              sort: 'rating',
-              rating_min: 8,
-              unwatched: true,
-              limit: HOME_RAIL_SIZE,
-            })
-            .then((r) => r.items)
-            .catch(() => [] as Item[]),
-          api.continueWatching().catch(() => [] as ContinueWatchingItem[]),
+          soft(api.streamToken(), ''),
+          soft(
+            api
+              .listItems({ type: 'movie', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE })
+              .then((r) => r.items),
+            [] as Item[],
+          ),
+          soft(
+            api
+              .listItems({ type: 'series', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE })
+              .then((r) => r.items),
+            [] as Item[],
+          ),
+          soft(
+            api
+              .listItems({
+                type: 'movie',
+                sort: 'rating',
+                rating_min: 8,
+                unwatched: true,
+                limit: HOME_RAIL_SIZE,
+              })
+              .then((r) => r.items),
+            [] as Item[],
+          ),
+          soft(api.continueWatching(), [] as ContinueWatchingItem[]),
           // Hero pool: top-rated movies (rating>=7) so the carousel always
           // foregrounds something good. Fall back below to recent items.
-          api
-            .listItems({
-              type: 'movie',
-              sort: 'rating',
-              rating_min: 7,
-              unwatched: true,
-              limit: HERO_POOL_SIZE,
-            })
-            .then((r) => r.items)
-            .catch(() => [] as Item[]),
-          api.genres().catch(() => [] as string[]),
+          soft(
+            api
+              .listItems({
+                type: 'movie',
+                sort: 'rating',
+                rating_min: 7,
+                unwatched: true,
+                limit: HERO_POOL_SIZE,
+              })
+              .then((r) => r.items),
+            [] as Item[],
+          ),
+          soft(api.genres(), [] as string[]),
         ]);
         if (cancelled) return;
 
@@ -233,6 +259,7 @@ export default function HomeScreen(): JSX.Element {
           heroPool.length >= 2 ? Math.floor(Math.random() * heroPool.length) : 0;
 
         setData({
+          failed,
           streamToken,
           heroPool,
           heroStart,

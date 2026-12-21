@@ -24,6 +24,7 @@ import { createPlayer, detectCaps, type ChinoPlayer } from '@/player';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, navigate } from '@/router';
+import { useReloadOnReturn } from '@/state/network';
 
 /* ─────────────────────────────  Tunables  ──────────────────────────────── */
 
@@ -141,6 +142,8 @@ export default function ZapScreen(): JSX.Element {
   const capsRef = useRef('');
 
   const [phase, setPhase] = useState<'loading' | 'empty' | 'active'>('loading');
+  // The feed was asked for and did not come: "empty" is then not known.
+  const [feedFailed, setFeedFailed] = useState(false);
   const [active, setActive] = useState<ZapEntry | null>(null);
   const [overlayVisible, setOverlayVisible] = useState(true);
   const [muted, setMuted] = useState(false);
@@ -281,13 +284,32 @@ export default function ZapScreen(): JSX.Element {
       }
     });
 
+    return () => {
+      offFrame();
+      offPlaying();
+      offError();
+      player.destroy();
+      playerRef.current = null;
+    };
+    // Run once on mount — the player is reused across channel changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ── The feed: asked for on mount, and once more when the network comes
+     back while the channels have not come (the feed failed, or is still on
+     its way). Its answer is the newest ask's only. ── */
+  const reloads = useReloadOnReturn(phase === 'loading' || feedFailed);
+  useEffect(() => {
     let cancelled = false;
+    setFeedFailed(false);
+    setPhase('loading');
     void (async () => {
       try {
         // Stream token first (media URLs carry `?stream=`, not the bearer).
-        tokenRef.current = await api.streamToken().catch(() => '');
+        const token = await api.streamToken().catch(() => '');
         const pool = await api.zapFeed(30);
         if (cancelled) return;
+        tokenRef.current = token;
         feedRef.current = pool;
         if (pool.length === 0) {
           setPhase('empty');
@@ -295,21 +317,18 @@ export default function ZapScreen(): JSX.Element {
         }
         advanceToNext();
       } catch {
-        if (!cancelled) setPhase('empty');
+        if (!cancelled) {
+          setFeedFailed(true);
+          setPhase('empty');
+        }
       }
     })();
-
     return () => {
       cancelled = true;
-      offFrame();
-      offPlaying();
-      offError();
-      player.destroy();
-      playerRef.current = null;
     };
-    // Run once on mount — the player + feed are reused across channel changes.
+    // The player and the channel history are refs: the feed needs nothing else.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloads]);
 
   /* ── Info overlay: shown on land + on UP, hidden on channel-change, and
      auto-faded after OVERLAY_LINGER_MS while visible. ── */

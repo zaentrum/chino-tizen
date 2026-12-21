@@ -24,6 +24,9 @@ let current: NoticeList | null = null;
 let account = 0;
 /** Bumped by every change made here: an answer to a poll sent before is stale. */
 let changes = 0;
+/** How many asks were sent, and the number of the newest one answered. */
+let sent = 0;
+let answered = 0;
 const listeners = new Set<() => void>();
 
 function set(next: NoticeList | null): void {
@@ -35,11 +38,15 @@ function set(next: NoticeList | null): void {
  *  as the app is shown again often follows a night's sleep, and the first one
  *  goes out before the session's own first refresh. */
 async function refresh(): Promise<void> {
-  const asked = { account, changes };
+  const asked = { account, changes, order: ++sent };
   try {
     await authStore.ensureFreshToken();
     const next = await api.notices();
-    if (asked.account === account && asked.changes === changes) set(next);
+    // An answer of an older ask never replaces one of a newer ask that came first.
+    if (asked.account === account && asked.changes === changes && asked.order > answered) {
+      answered = asked.order;
+      set(next);
+    }
   } catch {
     /* no answer: keep what is shown */
   }

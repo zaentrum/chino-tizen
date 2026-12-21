@@ -600,20 +600,25 @@ export class ChinoClient {
    */
   async zapFeed(limit = 30): Promise<Item[]> {
     const per = Math.max(10, limit);
+    // One list that fails leaves the others; all three failing is no feed,
+    // which is not an empty one.
+    let failed = 0;
+    const list = (p: { type: string; sort: string; limit: number }): Promise<Item[]> =>
+      this.listItems(p)
+        .then((r) => r.items)
+        .catch(() => {
+          failed += 1;
+          return [] as Item[];
+        });
     const [movies, series, episodes, watchedIds] = await Promise.all([
-      this.listItems({ type: 'movie', sort: 'rating', limit: per })
-        .then((r) => r.items)
-        .catch(() => [] as Item[]),
-      this.listItems({ type: 'series', sort: 'newest', limit: per })
-        .then((r) => r.items)
-        .catch(() => [] as Item[]),
-      this.listItems({ type: 'episode', sort: 'newest', limit: per })
-        .then((r) => r.items)
-        .catch(() => [] as Item[]),
+      list({ type: 'movie', sort: 'rating', limit: per }),
+      list({ type: 'series', sort: 'newest', limit: per }),
+      list({ type: 'episode', sort: 'newest', limit: per }),
       this.getJSON<{ items?: Item[] }>(`/me/watched?limit=200`)
         .then((j) => new Set((j.items ?? []).map((it) => it.id)))
         .catch(() => new Set<string>()),
     ]);
+    if (failed === 3) throw new Error('The feed did not come.');
     const byId = new Map<string, Item>();
     for (const it of [...movies, ...series, ...episodes]) {
       if (!it.id || byId.has(it.id)) continue;

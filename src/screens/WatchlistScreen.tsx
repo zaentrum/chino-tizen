@@ -81,6 +81,8 @@ interface ListEntry {
   /** With Separate movies and shows on: the list's two rows, each as its own
    *  answer left it. */
   parts?: { movies: KindPart<Item>; shows: KindPart<Item> };
+  /** The list's items were asked for and did not come. */
+  failed?: boolean;
 }
 
 const PART_LOADING: KindPart<Item> = { state: 'loading', items: [], count: null };
@@ -101,12 +103,24 @@ export default function WatchlistScreen(): JSX.Element {
   // server that can't fill a list by kind shows the lists as with it off.
   const kinds = useWatchlistKind();
   const split = kinds.on && kinds.offered !== false;
-  useEffect(() => {
-    void watchlistKind.read();
-  }, []);
   // The latest load: an answer to an older one (the setting changed meanwhile) is dropped.
   const load = useRef(0);
   const memory = useRowMemory();
+
+  // Asks for everything again, once, when the network comes back while the
+  // lists are not there (failed, or still coming). A list by kind keeps that
+  // on its two rows.
+  const reloads = useReloadOnReturn(
+    entries === null ||
+      error !== null ||
+      entries.some(
+        (e) => e.loading || e.failed || [e.parts?.movies, e.parts?.shows].some((p) => p && p.state !== 'ready'),
+      ),
+  );
+
+  useEffect(() => {
+    void watchlistKind.read();
+  }, [reloads]);
 
   // Mint a stream token for poster artwork (best-effort — posters degrade to a
   // placeholder if it fails).
@@ -123,10 +137,11 @@ export default function WatchlistScreen(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloads]);
 
   // Load the lists, then hydrate each list's items. The meta lands first so the
-  // shelves render with their titles immediately; items fill in per-list.
+  // shelves render with their titles immediately; items fill in per-list. Each
+  // load has a number: the answer of an older one never replaces a newer one's.
   const reload = useCallback(async () => {
     const mine = ++load.current;
     const current = () => load.current === mine;
@@ -166,7 +181,7 @@ export default function WatchlistScreen(): JSX.Element {
             const { list: meta, items } = await api.getWatchlist(list.id);
             update(list.id, () => ({ list: meta, items, loading: false }));
           } catch {
-            update(list.id, (e) => ({ ...e, loading: false }));
+            update(list.id, (e) => ({ ...e, loading: false, failed: true }));
           }
         }),
       );
@@ -176,13 +191,6 @@ export default function WatchlistScreen(): JSX.Element {
       setError("Couldn't load your lists.");
     }
   }, [split]);
-
-  // Loads again once when the network comes back, if the lists are not there.
-  const reloads = useReloadOnReturn(
-    entries === null ||
-      error !== null ||
-      entries.some((e) => e.loading || e.parts?.movies.state === 'loading' || e.parts?.shows.state === 'loading'),
-  );
 
   useEffect(() => {
     void reload();

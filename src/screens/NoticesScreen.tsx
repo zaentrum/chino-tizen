@@ -40,6 +40,7 @@ import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus
 import { TVKey } from '@/tv/keys';
 import { back } from '@/router';
 import { noticesStore, useNotices } from '@/state/notices';
+import { useReloadOnReturn } from '@/state/network';
 import { useContributions } from '@/state/contributions';
 import { OPEN_PAGE, noticePage } from '@/lib/addonPages';
 import { keepHere, leftHere, openFrom } from '@/tv/returning';
@@ -71,16 +72,22 @@ export default function NoticesScreen(): JSX.Element {
 
   // Ask again on entry — the bell's count may be a minute old — and keep the
   // ages current while the screen is open.
+  // When the network comes back with no list to show, it asks at once, not at
+  // the next poll.
+  const reloads = useReloadOnReturn(list === null);
   useEffect(() => {
     let alive = true;
+    setAsked(false);
     void noticesStore.refresh().then(() => {
       if (alive) setAsked(true);
     });
-    const tick = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => {
       alive = false;
-      window.clearInterval(tick);
     };
+  }, [reloads]);
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(tick);
   }, []);
   useEffect(() => {
     setNow(Date.now());

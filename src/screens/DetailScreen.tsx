@@ -138,6 +138,9 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const [watched, setWatched] = useState(false);
   // Default-list id, resolved once so the "+" fast-path knows where to add.
   const defaultListIdRef = useRef<string | null>(null);
+  // The lists have been read: until then "no default list" is not known, and
+  // "+" writes nothing (it would make a second list for a viewer who has one).
+  const listsKnownRef = useRef(false);
   // Guards re-entrant Play while the series episode lookup is in flight.
   const [resolvingPlay, setResolvingPlay] = useState(false);
 
@@ -188,8 +191,12 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     // un-tokenised URLs (the artwork proxy may still 401 — non-fatal to layout).
     void api
       .streamToken()
-      .then((t) => setStreamToken(t))
-      .catch(() => setStreamToken(''));
+      .then((t) => {
+        if (!ctrl.signal.aborted) setStreamToken(t);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setStreamToken('');
+      });
 
     // Item + progress + similar in parallel; episodes only once we know it's a
     // series (don't burn the request on a movie).
@@ -228,8 +235,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // user's lists — and cache the default list id for the add fast-path. One
   // memberships request (chino-web's), not a read of every list, which
   // fetched each of its items. Best-effort: a failure leaves the icon empty.
+  // Asked again with the title when the network returns (reloads).
   useEffect(() => {
     const ctrl = new AbortController();
+    listsKnownRef.current = false;
+    defaultListIdRef.current = null;
     void (async () => {
       try {
         const [lists, memberships] = await Promise.all([
@@ -239,13 +249,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         if (ctrl.signal.aborted) return;
         const def = lists.find((l) => l.is_default) ?? lists[0] ?? null;
         defaultListIdRef.current = def?.id ?? null;
+        listsKnownRef.current = true;
         if (memberships) setInWatchlist((memberships[id] ?? []).length > 0);
       } catch {
         /* lists unavailable — leave the icon in its default empty state */
       }
     })();
     return () => ctrl.abort();
-  }, [id]);
+  }, [id, reloads]);
 
   // Resolve the series' episode once its list is in, and again when an
   // episode's watched state is flipped below (seasons change).
@@ -296,7 +307,8 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   );
 
   const toggleWatchlist = useCallback(() => {
-    if (!item) return;
+    // The lists were not read: nothing is known of them, so nothing is written.
+    if (!item || !listsKnownRef.current) return;
     const next = !inWatchlist;
     setInWatchlist(next); // optimistic
     const listId = defaultListIdRef.current;

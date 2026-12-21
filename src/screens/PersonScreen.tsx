@@ -53,6 +53,10 @@ export default function PersonScreen(): JSX.Element {
   // gets BACK first while it is open.
   useRemoteKey(TVKey.BACK, () => back());
 
+  // Asks for everything again, once, when the network comes back while the
+  // person is not there.
+  const reloads = useReloadOnReturn(state.kind !== 'ready');
+
   useEffect(() => {
     let alive = true;
     void api
@@ -66,10 +70,7 @@ export default function PersonScreen(): JSX.Element {
     return () => {
       alive = false;
     };
-  }, []);
-
-  // Loads again once when the network comes back, if the person is not there.
-  const reloads = useReloadOnReturn(state.kind !== 'ready');
+  }, [reloads]);
 
   useEffect(() => {
     let alive = true;

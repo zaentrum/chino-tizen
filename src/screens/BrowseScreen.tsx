@@ -105,6 +105,10 @@ export default function BrowseScreen(): JSX.Element {
   // placeholder if it never arrives.
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
 
+  // Asks for everything again, once, when the network comes back while the
+  // grid is not there (its load failed or is still going).
+  const reloads = useReloadOnReturn(status === 'loading' || status === 'error');
+
   // The genre chips: the catalogue's genres (GET /genres, chino-web's
   // source) — list rows carry no genres to derive them from.
   const [genres, setGenres] = useState<string[]>(FALLBACK_GENRES);
@@ -121,7 +125,7 @@ export default function BrowseScreen(): JSX.Element {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reloads]);
 
   // A monotonically increasing token so a slow earlier request can never clobber
   // a newer result after the user changes a chip (the latest run always wins).
@@ -145,7 +149,7 @@ export default function BrowseScreen(): JSX.Element {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reloads]);
 
   // Fetch one page. `reset` true replaces the grid (first load / chip change);
   // false appends (paging). The run token discards stale responses.
@@ -183,9 +187,6 @@ export default function BrowseScreen(): JSX.Element {
     },
     [type, sort, genre],
   );
-
-  // Loads again once when the network comes back, if the grid is not there.
-  const reloads = useReloadOnReturn(status === 'loading' || status === 'error' || items.length === 0);
 
   // (Re)load from the top whenever the type or a filter chip changes.
   useEffect(() => {
