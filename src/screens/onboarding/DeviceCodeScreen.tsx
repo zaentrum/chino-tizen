@@ -12,7 +12,7 @@ import type { Account, ServerConfig, Tokens } from '@/auth/types';
 import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, back, replace } from '@/router';
+import { navigate, backOrLeave, replace } from '@/router';
 import { serverConfigStore } from '@/state/serverConfig';
 import { qrModules } from '@/lib/qr';
 
@@ -65,7 +65,7 @@ export default function DeviceCodeScreen(): JSX.Element {
   // newer attempt has begun.
   const liveAttempt = useRef(0);
 
-  useRemoteKey(TVKey.BACK, () => back());
+  useRemoteKey(TVKey.BACK, () => backOrLeave());
 
   useEffect(() => {
     const cfg = serverConfigStore.get();

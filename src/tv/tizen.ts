@@ -4,6 +4,16 @@
 
 export const isTizen = (): boolean => /Tizen/i.test(navigator.userAgent);
 
+/** Leaves the app, as the remote's RETURN does on the app's first screen.
+ *  A no-op off the TV (browser dev), where there is no app to leave. */
+export function leaveApp(): void {
+  try {
+    window.tizen?.application?.getCurrentApplication().exit();
+  } catch {
+    /* off-device / browser dev — nothing to exit */
+  }
+}
+
 let loaded: Promise<void> | null = null;
 
 export function loadWebapis(): Promise<void> {

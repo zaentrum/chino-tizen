@@ -12,7 +12,7 @@ import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, back } from '@/router';
+import { navigate, backOrLeave } from '@/router';
 import { serverConfigStore } from '@/state/serverConfig';
 
 /** The words of connect to a server (docs/chino, getting started, 3.9). */
@@ -66,14 +66,15 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
   };
   const recents: string[] = recentsApi.recents ? recentsApi.recents() : [];
 
-  // BACK: cancel the change-server flow if allowed, else just pop the route.
+  // BACK: cancel the change-server flow if allowed, else one step back, or the
+  // app is left where this is its first screen.
   useRemoteKey(TVKey.BACK, () => {
     if (editing) {
       setEditing(false);
       return;
     }
     if (onCancel) onCancel();
-    else back();
+    else backOrLeave();
   });
 
   const connect = async (raw: string): Promise<void> => {

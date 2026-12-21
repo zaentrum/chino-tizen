@@ -41,6 +41,7 @@ import { Spinner } from '@/components/Spinner';
 import { HOME_ROWS, hiddenInUse, rowShown } from '@/lib/homeRows';
 import { homeRows, useHomeRows } from '@/state/homeRows';
 import { useReloadOnReturn } from '@/state/network';
+import { leaveApp } from '@/tv/tizen';
 
 // Home rails are capped at 20 (web/androidtv #150 parity) — no inline paging on
 // Home; the full overview lives on the Browse screen.
@@ -128,17 +129,7 @@ export default function HomeScreen(): JSX.Element {
   // the whole back stack here); there's nowhere to go back to. Guarded so it's
   // a no-op off-device (browser dev). It says so: from an open rail the app
   // is never left.
-  useRemoteKey(
-    TVKey.BACK,
-    () => {
-      try {
-        window.tizen?.application?.getCurrentApplication().exit();
-      } catch {
-        /* off-device / browser dev — nothing to exit */
-      }
-    },
-    { leavesApp: true },
-  );
+  useRemoteKey(TVKey.BACK, leaveApp, { leavesApp: true });
 
   useEffect(() => {
     let cancelled = false;
