@@ -362,14 +362,17 @@ export class ChinoClient {
 
   /** GET /v1/me/watchlists/{id} — wire: { id, name, isDefault, items:[itemId] }.
    *  We return the list meta plus the *items* it contains; the membership
-   *  endpoint only yields ids, so we hydrate each via getItem in parallel. */
-  async getWatchlist(id: string): Promise<{ list: Watchlist; items: Item[] }> {
+   *  endpoint only yields ids, so we hydrate each via getItem in parallel.
+   *  With `kind` (8.C18, where /api/config says features.watchlist_kinds) the
+   *  list's movies alone (`movie`), or everything else (`series`: its shows,
+   *  episodes and any other kind); `count` is then the answer's own. */
+  async getWatchlist(id: string, kind?: 'movie' | 'series'): Promise<{ list: Watchlist; items: Item[] }> {
     const detail = await this.getJSON<{
       id: string;
       name: string;
       isDefault?: boolean;
       items?: string[];
-    }>(`/me/watchlists/${encodeURIComponent(id)}`);
+    }>(`/me/watchlists/${encodeURIComponent(id)}${kind ? `?kind=${kind}` : ''}`);
     const ids = detail.items ?? [];
     const items = await Promise.all(
       ids.map((itemId) => this.getItem(itemId).catch(() => null)),

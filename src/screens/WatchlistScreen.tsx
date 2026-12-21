@@ -6,6 +6,10 @@
 //          (the default list first, the rest as returned by /me/watchlists).
 //          A "See all" card at the end of each shelf — and ENTER on the shelf's
 //          focusable header — opens that list's MORE view.
+//   With Separate movies and shows on (16.C25, 8.C18, where the server says
+//   features.watchlist_kinds) each list keeps its name and count as its heading
+//   over two rows, movies · n then shows · n, each its own answer
+//   (?kind=movie, then ?kind=series); MORE is split the same way.
 //   MORE — the full poster grid for one list, with a back affordance and
 //          rename (any list) + delete (non-default only) actions. BACK returns
 //          to the hub.
@@ -17,7 +21,7 @@
 // group). Create / rename use the shared on-screen keyboard. New lists, renames
 // and deletes refresh the hub in place.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Item, Watchlist } from '@/api/types';
 import { api } from '@/api/instance';
@@ -25,9 +29,45 @@ import { Frame } from '@/components/Frame';
 import { FocusableCard } from '@/components/FocusableCard';
 import { Spinner } from '@/components/Spinner';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
-import { useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, focusedKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
+import {
+  KIND_ROW_FAILED,
+  MOVIES_ROW,
+  SHOWS_ROW,
+  kindRowName,
+  kindRowsShown,
+  type KindPart,
+} from '@/lib/watchlistKind';
+import { watchlistKind, useWatchlistKind } from '@/state/watchlistKind';
+
+/** What the two rows of a list by kind were left on (8.8.1): up and down move
+ *  from row to row, and a row that was left on a card is entered on that card,
+ *  where the engine would take the card nearest the one moved from. Only where
+ *  the row has been left; before that, and between lists, the engine moves. */
+function useRowMemory(): { note: (rowId: string, key: string) => () => void } {
+  const left = useRef(new Map<string, string>()); // row → the focus key it was left on
+  const rowOf = useRef(new Map<string, string>()); // focus key → its row
+  const step = (dir: 'up' | 'down') => (e: KeyboardEvent) => {
+    const key = focusedKey();
+    const row = key ? rowOf.current.get(key) : undefined;
+    const at = row ? /^(.*)\|(movies|shows)$/.exec(row) : null;
+    if (!at || (dir === 'down') !== (at[2] === 'movies')) return;
+    const target = left.current.get(`${at[1]}|${dir === 'down' ? 'shows' : 'movies'}`);
+    if (target && focusKey(target)) e.preventDefault();
+  };
+  useRemoteKey(TVKey.DOWN, step('down'));
+  useRemoteKey(TVKey.UP, step('up'));
+  return {
+    note: (rowId, key) => () => {
+      left.current.set(rowId, key);
+      rowOf.current.set(key, rowId);
+    },
+  };
+}
+
+type RowNote = (rowId: string, key: string) => () => void;
 
 /** A list plus the items it holds (hydrated). `loading` is true while the
  *  per-list items fetch is in flight (the meta arrives first). */
@@ -35,7 +75,12 @@ interface ListEntry {
   list: Watchlist;
   items: Item[];
   loading: boolean;
+  /** With Separate movies and shows on: the list's two rows, each as its own
+   *  answer left it. */
+  parts?: { movies: KindPart<Item>; shows: KindPart<Item> };
 }
+
+const PART_LOADING: KindPart<Item> = { state: 'loading', items: [], count: null };
 
 /** The active name-entry overlay: creating a new list, or renaming one. */
 type NameOverlay = { mode: 'create' } | { mode: 'rename'; list: Watchlist };
@@ -48,6 +93,17 @@ export default function WatchlistScreen(): JSX.Element {
   const [openId, setOpenId] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<NameOverlay | null>(null);
   const [name, setName] = useState('');
+  // Separate movies and shows: the choice last known on this TV draws the
+  // lists at once, and again where the server's answer differs (8.8.1). A
+  // server that can't fill a list by kind shows the lists as with it off.
+  const kinds = useWatchlistKind();
+  const split = kinds.on && kinds.offered !== false;
+  useEffect(() => {
+    void watchlistKind.read();
+  }, []);
+  // The latest load: an answer to an older one (the setting changed meanwhile) is dropped.
+  const load = useRef(0);
+  const memory = useRowMemory();
 
   // Mint a stream token for poster artwork (best-effort — posters degrade to a
   // placeholder if it fails).
@@ -69,35 +125,54 @@ export default function WatchlistScreen(): JSX.Element {
   // Load the lists, then hydrate each list's items. The meta lands first so the
   // shelves render with their titles immediately; items fill in per-list.
   const reload = useCallback(async () => {
+    const mine = ++load.current;
+    const current = () => load.current === mine;
     setError(null);
+    const update = (id: string, change: (e: ListEntry) => ListEntry) =>
+      setEntries((prev) => (prev && current() ? prev.map((e) => (e.list.id === id ? change(e) : e)) : prev));
     try {
       const lists = await api.listWatchlists();
-      setEntries(lists.map((list) => ({ list, items: [], loading: true })));
+      if (!current()) return;
+      setEntries(
+        lists.map((list) =>
+          split
+            ? { list, items: [], loading: false, parts: { movies: PART_LOADING, shows: PART_LOADING } }
+            : { list, items: [], loading: true },
+        ),
+      );
       await Promise.all(
         lists.map(async (list) => {
+          if (split) {
+            // A list's two rows are asked for one after the other, movies first,
+            // and each is drawn as it came (8.8.1).
+            for (const kind of ['movie', 'series'] as const) {
+              if (!current()) return;
+              const key = kind === 'movie' ? 'movies' : 'shows';
+              let part: KindPart<Item>;
+              try {
+                const { items, list: meta } = await api.getWatchlist(list.id, kind);
+                part = { state: 'ready', items, count: meta.count ?? items.length };
+              } catch {
+                part = { state: 'failed', items: [], count: null };
+              }
+              update(list.id, (e) => ({ ...e, parts: { movies: PART_LOADING, shows: PART_LOADING, ...e.parts, [key]: part } }));
+            }
+            return;
+          }
           try {
             const { list: meta, items } = await api.getWatchlist(list.id);
-            setEntries((prev) =>
-              prev
-                ? prev.map((e) =>
-                    e.list.id === list.id ? { list: meta, items, loading: false } : e,
-                  )
-                : prev,
-            );
+            update(list.id, () => ({ list: meta, items, loading: false }));
           } catch {
-            setEntries((prev) =>
-              prev
-                ? prev.map((e) => (e.list.id === list.id ? { ...e, loading: false } : e))
-                : prev,
-            );
+            update(list.id, (e) => ({ ...e, loading: false }));
           }
         }),
       );
     } catch {
+      if (!current()) return;
       setEntries([]);
       setError("Couldn't load your lists.");
     }
-  }, []);
+  }, [split]);
 
   useEffect(() => {
     void reload();
@@ -185,6 +260,7 @@ export default function WatchlistScreen(): JSX.Element {
         ) : openEntry ? (
           <MoreView
             entry={openEntry}
+            note={memory.note}
             streamToken={streamToken}
             onBack={() => setOpenId(null)}
             onSelect={(item) => navigate(`/detail/${item.id}`)}
@@ -197,6 +273,7 @@ export default function WatchlistScreen(): JSX.Element {
         ) : (
           <HubView
             entries={entries}
+            note={memory.note}
             streamToken={streamToken}
             error={error}
             onNewList={() => {
@@ -216,6 +293,7 @@ export default function WatchlistScreen(): JSX.Element {
 
 function HubView({
   entries,
+  note,
   streamToken,
   error,
   onNewList,
@@ -223,6 +301,7 @@ function HubView({
   onSelect,
 }: {
   entries: ListEntry[];
+  note: RowNote;
   streamToken?: string;
   error: string | null;
   onNewList: () => void;
@@ -248,6 +327,7 @@ function HubView({
           <ListShelf
             key={entry.list.id}
             entry={entry}
+            note={note}
             streamToken={streamToken}
             autoFocusFirst={i === 0}
             onOpen={() => onOpenList(entry.list.id)}
@@ -264,20 +344,53 @@ function HubView({
  *  still loading. */
 function ListShelf({
   entry,
+  note,
   streamToken,
   autoFocusFirst,
   onOpen,
   onSelect,
 }: {
   entry: ListEntry;
+  note: RowNote;
   streamToken?: string;
   autoFocusFirst: boolean;
   onOpen: () => void;
   onSelect: (item: Item) => void;
 }): JSX.Element {
-  const { list, items, loading } = entry;
+  const { list, items, loading, parts } = entry;
   // Hub shelves are capped — the MORE view shows everything.
   const shelf = items.slice(0, HUB_SHELF_CAP);
+  if (parts) {
+    // A list by kind (8.8.1): its name and count as the heading, with its
+    // movies and its shows as two rows under it. A list with nothing in it
+    // shows what it shows with the setting off.
+    const shown = kindRowsShown(parts.movies, parts.shows);
+    return (
+      <section className="mb-8">
+        <ShelfHeader list={list} autoFocus={autoFocusFirst} onEnter={onOpen} />
+        {shown.loading ? (
+          <p className="px-1 py-3 text-sm text-muted">Loading…</p>
+        ) : shown.rows.length === 0 ? (
+          <p className="px-1 py-3 text-sm text-muted">
+            Save titles with the + button on any movie or show.
+          </p>
+        ) : (
+          shown.rows.map((row) => (
+            <KindShelf
+              key={row}
+              name={row === 'movies' ? MOVIES_ROW : SHOWS_ROW}
+              rowId={`${list.id}|${row}`}
+              note={note}
+              part={row === 'movies' ? parts.movies : parts.shows}
+              streamToken={streamToken}
+              onOpen={onOpen}
+              onSelect={onSelect}
+            />
+          ))
+        )}
+      </section>
+    );
+  }
   return (
     <section className="mb-8">
       <ShelfHeader list={list} autoFocus={autoFocusFirst} onEnter={onOpen} />
@@ -301,6 +414,54 @@ function ListShelf({
         </div>
       )}
     </section>
+  );
+}
+
+/** One row of a list by kind: its name and its own count ("movies · 4", which
+ *  take no focus), then its posters ended by see all, which opens the list. A
+ *  row that couldn't load keeps its name, without a count. */
+function KindShelf({
+  name,
+  rowId,
+  note,
+  part,
+  streamToken,
+  onOpen,
+  onSelect,
+}: {
+  name: string;
+  rowId: string;
+  note: RowNote;
+  part: KindPart<Item>;
+  streamToken?: string;
+  onOpen: () => void;
+  onSelect: (item: Item) => void;
+}): JSX.Element {
+  return (
+    <div className="mt-2">
+      <h3 className="px-3 font-mono text-lg font-semibold text-muted">
+        {kindRowName(name, part.state === 'ready' ? part.count : null)}
+      </h3>
+      {part.state === 'loading' ? (
+        <p className="px-1 py-3 text-sm text-muted">Loading…</p>
+      ) : part.state === 'failed' ? (
+        <p className="px-1 py-3 text-sm text-muted">{KIND_ROW_FAILED}</p>
+      ) : (
+        <div className="flex items-stretch space-x-4 overflow-x-hidden py-3">
+          {part.items.slice(0, HUB_SHELF_CAP).map((item) => (
+            <FocusableCard
+              key={item.id}
+              item={item}
+              streamToken={streamToken}
+              focusKey={`${rowId}/${item.id}`}
+              onFocus={note(rowId, `${rowId}/${item.id}`)}
+              onEnter={() => onSelect(item)}
+            />
+          ))}
+          <SeeAllCard onEnter={onOpen} focusKey={`${rowId}/see all`} onFocus={note(rowId, `${rowId}/see all`)} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -333,8 +494,16 @@ function ShelfHeader({
 }
 
 /** Tile that mirrors a poster card's footprint and opens the MORE view. */
-function SeeAllCard({ onEnter }: { onEnter: () => void }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter });
+function SeeAllCard({
+  onEnter,
+  focusKey,
+  onFocus,
+}: {
+  onEnter: () => void;
+  focusKey?: string;
+  onFocus?: () => void;
+}): JSX.Element {
+  const { ref, focused } = useFocusable({ onEnter, focusKey, onFocus });
   return (
     <div
       ref={ref}
@@ -379,6 +548,7 @@ function NewListChip({
 
 function MoreView({
   entry,
+  note,
   streamToken,
   onBack,
   onSelect,
@@ -386,13 +556,15 @@ function MoreView({
   onDelete,
 }: {
   entry: ListEntry;
+  note: RowNote;
   streamToken?: string;
   onBack: () => void;
   onSelect: (item: Item) => void;
   onRename: () => void;
   onDelete: () => void;
 }): JSX.Element {
-  const { list, items, loading } = entry;
+  const { list, items, loading, parts } = entry;
+  const shown = parts ? kindRowsShown(parts.movies, parts.shows) : null;
   return (
     <div>
       {/* Header row: back · title · count · rename / delete actions. The default
@@ -414,7 +586,46 @@ function MoreView({
         </div>
       </div>
 
-      {loading ? (
+      {parts && shown ? (
+        shown.loading ? (
+          <Spinner label="Loading…" fullscreen={false} />
+        ) : shown.rows.length === 0 ? (
+          <p className="mt-8 text-muted">
+            “{list.name}” is empty. Save titles with the + button on any movie or show.
+          </p>
+        ) : (
+          // A list by kind, opened: movies over its movies, then shows over its
+          // shows, each in the full grid (8.8.1).
+          shown.rows.map((row) => {
+            const part = row === 'movies' ? parts.movies : parts.shows;
+            return (
+              <div key={row} className="mb-6">
+                <h3 className="mb-2 px-1 font-mono text-lg font-semibold text-muted">
+                  {kindRowName(row === 'movies' ? MOVIES_ROW : SHOWS_ROW, part.state === 'ready' ? part.count : null)}
+                </h3>
+                {part.state === 'loading' ? (
+                  <Spinner label="Loading…" fullscreen={false} />
+                ) : part.state === 'failed' ? (
+                  <p className="px-1 py-3 text-sm text-muted">{KIND_ROW_FAILED}</p>
+                ) : (
+                  <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
+                    {part.items.map((item) => (
+                      <FocusableCard
+                        key={item.id}
+                        item={item}
+                        streamToken={streamToken}
+                        focusKey={`${list.id}|${row}/${item.id}`}
+                        onFocus={note(`${list.id}|${row}`, `${list.id}|${row}/${item.id}`)}
+                        onEnter={() => onSelect(item)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )
+      ) : loading ? (
         <Spinner label="Loading…" fullscreen={false} />
       ) : items.length === 0 ? (
         <p className="mt-8 text-muted">
