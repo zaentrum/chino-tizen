@@ -12,7 +12,8 @@ import type { Account, ServerConfig, Tokens } from '@/auth/types';
 import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, backOrLeave, replace } from '@/router';
+import { navigate, replace } from '@/router';
+import { leaveApp } from '@/tv/tizen';
 import { serverConfigStore } from '@/state/serverConfig';
 import { qrModules } from '@/lib/qr';
 
@@ -65,7 +66,9 @@ export default function DeviceCodeScreen(): JSX.Element {
   // newer attempt has begun.
   const liveAttempt = useRef(0);
 
-  useRemoteKey(TVKey.BACK, () => backOrLeave());
+  // The app shows this screen whatever the history holds: a step back would
+  // be one nobody can see, so RETURN leaves the app.
+  useRemoteKey(TVKey.BACK, () => leaveApp());
 
   useEffect(() => {
     const cfg = serverConfigStore.get();

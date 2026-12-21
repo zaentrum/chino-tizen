@@ -1,6 +1,9 @@
-// RETURN on a screen before sign-in: one step back where the app has one, and
-// leaves the app where the screen is the first the app showed (as home does).
-// The TV's exit() is a stand-in the test counts.
+// RETURN on a screen before sign-in: the app shows the server screen (no server
+// saved) and the sign-in code (a server saved, nobody signed in) whatever the
+// history holds, so a step back would be one nobody can see: RETURN leaves the
+// app at the first press (as home does). Only the keyboard, the privacy screen
+// and, in settings' Change server, the cancel take it first. The TV's exit() is
+// a stand-in the test counts.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { launch as open } from '../fixtures/network';
 import { SCREENS, type Screen } from '../fixtures/screens';
@@ -133,7 +136,7 @@ test('the sign-in code, the first screen the app shows: RETURN leaves the app', 
   await leftTimes(page, 1);
 });
 
-test('the server screen opened by Change server in settings: RETURN goes one step back, the app is not left', async ({ context, page, baseURL }) => {
+test('the server screen after Change server in settings (no server is saved then): RETURN leaves the app at the first press', async ({ context, page, baseURL }) => {
   await standIn(page);
   await serve(context, page, baseURL!, {});
   await page.goto('/settings');
@@ -143,23 +146,70 @@ test('the server screen opened by Change server in settings: RETURN goes one ste
   await expect(page.getByText('Change server').or(page.getByText('Connect to your server'))).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await back(page);
-  await expect(page).toHaveURL(/\/settings$/);
-  await stays(page);
+  await leftTimes(page, 1);
 });
 
-test('the sign-in code reached from the server screen in this run: RETURN goes one step back, the app is not left; the next RETURN leaves', async ({ context, page, baseURL }) => {
+test('the sign-in code reached from the server screen in this run: RETURN leaves the app at the first press', async ({ context, page, baseURL }) => {
   await standIn(page);
   await emptyTv(context, page, baseURL!);
   // A TV's app is opened at its page's own address, not at "/": the step to
-  // the sign-in code is one entry on.
+  // the sign-in code is one entry on, and the history holds the server screen.
   await page.goto('/index.html');
   await expect(page.getByText('Connect to your server')).toBeVisible();
   await connect(page, baseURL!);
   await expect(page.getByText('and enter this code:')).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await back(page);
-  await expect(page).toHaveURL(/\/index\.html$/);
-  await stays(page);
+  await leftTimes(page, 1);
+  await expect(page).toHaveURL(/\/$/);
+});
+
+/** Entries the app's own router would have pushed, one after the other. */
+async function pushHistory(page: Page, paths: string[]): Promise<void> {
+  await page.evaluate((list) => {
+    for (const path of list) {
+      const depth = (window.history.state as { depth?: number } | null)?.depth ?? 0;
+      window.history.pushState({ depth: depth + 1 }, '', path);
+    }
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, paths);
+}
+
+/** The settings screen of a signed-in TV, with home, a screen and settings
+ *  in its history. */
+async function settingsWithHistory(context: BrowserContext, page: Page, baseURL: string, answers = {}): Promise<void> {
+  await serve(context, page, baseURL, answers);
+  await page.goto('/');
+  await pushHistory(page, ['/search', '/settings']);
+  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+}
+
+test('the sign-in code after Sign out from settings, with several screens in the history: RETURN leaves the app at the first press', async ({ context, page, baseURL }) => {
+  await standIn(page);
+  await settingsWithHistory(context, page, baseURL!);
+  await downTo(page, 'Switch account');
+  await press(page, 'right');
+  await expectFocused(page, 'Sign out');
+  await press(page, 'ok');
+  await expect(page.getByRole('heading', { name: 'Server' })).toHaveCount(0);
+  expect(await page.evaluate(() => window.history.length), 'the history holds the screens behind').toBeGreaterThan(2);
+  await back(page);
+  await leftTimes(page, 1);
+});
+
+test('the sign-in code after the account was deleted, with several screens in the history: RETURN leaves the app at the first press', async ({ context, page, baseURL }) => {
+  await standIn(page);
+  await settingsWithHistory(context, page, baseURL!, { '/api/v1/me': { status: 200, body: {} } });
+  await downTo(page, 'Switch account');
+  await press(page, 'right');
+  await press(page, 'right');
+  await expectFocused(page, 'Delete Account');
+  await press(page, 'ok');
+  await expect(page.getByRole('heading', { name: 'Delete Account' })).toBeVisible();
+  await press(page, 'right');
+  await expectFocused(page, 'Delete Account');
+  await press(page, 'ok');
+  await expect(page.getByRole('heading', { name: 'Delete Account' })).toHaveCount(0);
   await back(page);
   await leftTimes(page, 1);
 });

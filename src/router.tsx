@@ -22,7 +22,6 @@
 //   /more            the pages of the server's addons, behind the rail's item
 //   /addon/:addon/:key  an addon's page; ?<values> for a page for one thing
 import { useEffect, useState } from 'react';
-import { leaveApp } from '@/tv/tizen';
 
 /** A matched route: a stable `name` (used by the App.tsx screen switch) plus
  *  the extracted path params. Names are the bare segment, so `/browse/movie`
@@ -133,15 +132,6 @@ export function back(): void {
 export function backOrHome(): void {
   if (depth() > 0) back();
   else replace('/');
-}
-
-/** RETURN on a screen of the app's start: one step back where the app has an
- *  entry behind this one; on the entry it started on, the screen is the first
- *  the app showed and RETURN leaves the app, as home's does. The one place
- *  that decides it, for the screens shown before sign-in. */
-export function backOrLeave(): void {
-  if (depth() > 0) back();
-  else leaveApp();
 }
 
 /**
