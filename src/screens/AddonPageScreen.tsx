@@ -130,20 +130,32 @@ function PageOf({
   // What a read again changed, told once: a step, an end (19.8).
   const heard = useHeard(told.text, told.at);
   const { actions, shown: acts } = usePageActions(c, values, readAgain);
-  // The row whose actions show; null for none.
-  const [menu, setMenu] = useState<{ item: ListItem; row: string } | null>(null);
+  // The row whose actions show, by its focusKey; null for none.
+  const [menu, setMenu] = useState<string | null>(null);
   // Where the focus goes once the row's actions and the question are gone:
   // the row, or the button that asked.
   const giveBack = useRef<string | null>(null);
   // Where that row stood, for a row the list read again lost meanwhile.
   const giveBackAt = useRef(0);
-  const over = menu !== null || acts.asking !== null;
   const { contributions } = useContributions();
   const opens = useMemo(() => opensOf(c.addon, contributions), [c.addon, contributions]);
   const reachable = useMemo(
     () => (shown.shows === 'content' ? { ...shown, content: reachableOpens(shown.content, opens) } : shown),
     [shown, opens],
   );
+  // The row of the open actions as the content holds it now, so that a read
+  // again changes what they offer and send (19.8); null once the row left or
+  // has no action any more, which closes them.
+  const menuItem = useMemo((): ListItem | null => {
+    if (menu === null || reachable.shows !== 'content' || reachable.content.template !== 'list') return null;
+    const { items } = reachable.content;
+    const item = items[rowKeys(items).indexOf(menu.slice(ROW_FOCUS.length))];
+    return item && item.actions.length > 0 ? item : null;
+  }, [menu, reachable]);
+  useEffect(() => {
+    if (menu !== null && menuItem === null) setMenu(null);
+  }, [menu, menuItem]);
+  const over = menuItem !== null || acts.asking !== null;
   const now = useMemo(() => Date.now(), [shown]);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
@@ -155,7 +167,7 @@ function PageOf({
   const onActions: OnActions = (item, row) => {
     if (item.actions.some((a) => actions.busy(a))) return;
     giveBack.current = row;
-    setMenu({ item, row });
+    setMenu(row);
   };
   // Picked, an action is pressed as a button is; the focus goes back to the
   // row, past the question too.
@@ -258,7 +270,7 @@ function PageOf({
         {heard}
       </p>
       <AddonToaster toasts={acts.toasts} />
-      {menu ? <RowActions item={menu.item} onPick={pick} onClose={() => setMenu(null)} /> : null}
+      {menuItem ? <RowActions item={menuItem} onPick={pick} onClose={() => setMenu(null)} /> : null}
       {acts.asking ? <AddonQuestion action={acts.asking} onCancel={() => actions.cancel()} onConfirm={() => actions.confirm()} /> : null}
     </div>
   );
