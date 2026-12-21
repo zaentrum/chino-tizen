@@ -29,6 +29,14 @@ test('each privilege has its call in its file', () => {
   }
 });
 
+test('config.xml grants network access to every host, once', () => {
+  // The TV denies every request without an access element (W3C WARP); the
+  // viewer types the server's address, so the origin is every host.
+  const elements = [...read('config.xml').matchAll(/<access\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(elements.length, 1, 'exactly one access element');
+  assert.match(elements[0], /\borigin="\*"/);
+});
+
 test('the app starts no other application', () => {
   // application.launch is for starting one; the app only ends itself.
   assert.ok(!read('config.xml').includes('application.launch'));

@@ -9,6 +9,10 @@
   <name>Chino</name>
   <icon src="icon.png"/>
   <content src="index.html"/>
+  <!-- Network access to every host: the viewer types the server's address, so
+       the app cannot name its hosts when it is built. Without this element
+       the TV denies every request (W3C WARP). -->
+  <access origin="*" subdomains="true"/>
   <feature name="http://tizen.org/feature/screen.size.all"/>
   <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
