@@ -24,8 +24,10 @@
 // runs it under node --test on a clock of its own.
 
 import { CONTRIBUTIONS_PATH, plainText, type Contribution } from './contributions.ts';
-import { CONTENT_LIMITS, type ContentAction, type ContentAnswer, type Timers } from './contributionContent.ts';
+import { CONTENT_LIMITS, actionId, type ContentAction, type ContentAnswer, type Timers } from './contributionContent.ts';
 import { Stop } from './requests.ts';
+
+export { actionId };
 
 // ─── the request ─────────────────────────────────────────────────────────────
 
@@ -165,13 +167,6 @@ export function actionsFor(title: string): string {
 }
 
 // ─── one button, one send ────────────────────────────────────────────────────
-
-/** One button: an action by its key and its values, so a list's rows, each
- *  with its own values, are buttons of their own. */
-export function actionId(action: Pick<ContentAction, 'key' | 'with'>): string {
-  const names = Object.keys(action.with).sort();
-  return `${action.key} ${JSON.stringify(names.map((n) => [n, action.with[n]]))}`;
-}
 
 // ─── the toasts ──────────────────────────────────────────────────────────────
 

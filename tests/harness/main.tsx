@@ -92,9 +92,11 @@ const ROW: ListItem = {
   title: 'Pioneer One',
   line: '2010',
   note: '',
+  more: null,
   picture: '',
   status: null,
   time: '',
+  progress: null,
   open: null,
   actions: [LET_GO, { key: 'keep-longer', label: 'keep longer', with: { id: 8 }, danger: false, confirm: '' }],
 };

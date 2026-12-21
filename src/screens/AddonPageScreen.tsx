@@ -29,19 +29,24 @@
 // row's actions stand over the whole screen; once they go, the focus is back
 // on the button or the row that opened them. Where the content read again
 // after an action took away what had the focus - a button the addon put a
-// status in the place of, a row gone - the page's first takes it, else the
-// rail. The warning banner stands under a page for one thing's name, at the
+// status in the place of - the page's first takes it, else the rail; a list's
+// row gone, the row that took its place (@/components/addons/AddonTemplates).
+//
+// A page that shows a progress reads itself again while it is seen (19.8,
+// 19.C21); the focus stays on its row, and a screen reader is told a step
+// that changed and a progress's end. The warning banner stands under a page for one thing's name, at the
 // head of any other page; the toasts at the screen's foot.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Frame } from '@/components/Frame';
 import { RAIL_HOME_KEY, RAIL_MORE_KEY } from '@/components/SideRail';
-import { AddonQuestion, AddonToaster, AddonWarning, RowActions, usePageActions } from '@/components/addons/AddonActions';
+import { AddonQuestion, AddonToaster, AddonWarning, RowActions, useHeard, usePageActions } from '@/components/addons/AddonActions';
 import { AddonBlocks, AddonFailed, PageShown, TRY_AGAIN_KEY, useContentPlace } from '@/components/addons/AddonPlace';
-import { AddonHeading, type OnAction, type OnActions } from '@/components/addons/AddonTemplates';
+import { AddonHeading, ROW_FOCUS, rowFocusKey, type OnAction, type OnActions } from '@/components/addons/AddonTemplates';
 import { actionId, questionOf } from '@/lib/contributionActions';
 import { listFailedSentence, opensOf, pageLookup, reachableOpens, valuesOfRoute } from '@/lib/addonPages';
-import { BLOCKS_AFTER_MS, TV_TIMERS, blocksAfter, type ContentAction, type ListItem } from '@/lib/contributionContent';
+import { BLOCKS_AFTER_MS, TV_TIMERS, blocksAfter, rowKeys, type ContentAction, type ListItem } from '@/lib/contributionContent';
 import type { Contribution } from '@/lib/contributions';
+import { focusOnRead } from '@/lib/contributionProgress';
 import { contributionsStore, useContributions } from '@/state/contributions';
 import { focusFirst, focusKey, focusedElement, useRemoteKey } from '@/tv/focus';
 import { heldFocus, type HeldFocus } from '@/tv/heldFocus';
@@ -121,13 +126,17 @@ function PageOf({
   held: HeldFocus;
   onGone: () => void;
 }): JSX.Element {
-  const { shown, retry, readAgain } = useContentPlace(c, 'page', values);
+  const { shown, retry, readAgain, told } = useContentPlace(c, 'page', values);
+  // What a read again changed, told once: a step, an end (19.8).
+  const heard = useHeard(told.text, told.at);
   const { actions, shown: acts } = usePageActions(c, values, readAgain);
   // The row whose actions show; null for none.
   const [menu, setMenu] = useState<{ item: ListItem; row: string } | null>(null);
   // Where the focus goes once the row's actions and the question are gone:
   // the row, or the button that asked.
   const giveBack = useRef<string | null>(null);
+  // Where that row stood, for a row the list read again lost meanwhile.
+  const giveBackAt = useRef(0);
   const over = menu !== null || acts.asking !== null;
   const { contributions } = useContributions();
   const opens = useMemo(() => opensOf(c.addon, contributions), [c.addon, contributions]);
@@ -177,6 +186,17 @@ function PageOf({
     held.hold(RAIL);
   }, [state, held]);
 
+  // The list's rows as they show, by their keys; and, while a row's actions
+  // or the question stand over it, where that row last stood.
+  const listKeys = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    listKeys.current = reachable.shows === 'content' && reachable.content.template === 'list' ? rowKeys(reachable.content.items) : [];
+    const to = giveBack.current;
+    if (to === null || to.indexOf(ROW_FOCUS) !== 0) return;
+    const at = listKeys.current.indexOf(to.slice(ROW_FOCUS.length));
+    if (at >= 0) giveBackAt.current = at;
+  }, [reachable, over]);
+
   // The question or the row's actions gone: the focus back on what opened
   // them; where the content read again took that away, the page's first,
   // else the rail.
@@ -186,6 +206,13 @@ function PageOf({
     giveBack.current = null;
     if (to === null) return;
     if (focusKey(to)) return;
+    // The row left the list while its actions or the question showed: the
+    // row that took its place (19.8).
+    if (to.indexOf(ROW_FOCUS) === 0) {
+      const keys = listKeys.current;
+      const next = focusOnRead(to.slice(ROW_FOCUS.length), giveBackAt.current, keys);
+      if (next.to === 'row' && focusKey(rowFocusKey(keys[next.index]))) return;
+    }
     if (contentRef.current && focusFirst(contentRef.current)) return;
     held.hold(RAIL);
   }, [over, held]);
@@ -227,6 +254,9 @@ function PageOf({
         busy={(action) => acts.busy.has(actionId(action))}
         notice={warning}
       />
+      <p role="status" aria-live="polite" className="sr-only" data-said="progress">
+        {heard}
+      </p>
       <AddonToaster toasts={acts.toasts} />
       {menu ? <RowActions item={menu.item} onPick={pick} onClose={() => setMenu(null)} /> : null}
       {acts.asking ? <AddonQuestion action={acts.asking} onCancel={() => actions.cancel()} onConfirm={() => actions.confirm()} /> : null}

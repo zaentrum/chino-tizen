@@ -1,0 +1,279 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/kept"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "empty": "Keep a title on its page, and it is listed here.",
+    "items": [
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Spring? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 7
+            }
+          }
+        ],
+        "line": "2019",
+        "note": "A shepherd girl and her dog face ancient spirits to bring the spring back.",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "7",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.7BqSPM1VAmSuu7tmIb1pYoBbPUhihdy2dmfvC6r5jUM5fkFPR27VBulsgTBlSCEGYyz-dNHLrcXSMEzl6NztDSZUSJWjERBmf1-EA-XzRYjQ7pLRFBGUAMIR7CweqV3Fum85iXuIxxwjOYpg5kq6E5kekA1LRvP9hYWq6zjEmJL_Ha73MOSLqK8Vcx3tAwJr9cE97k7BfgxPhH2fadiS9Q",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Spring"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of HERO? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 6
+            }
+          }
+        ],
+        "line": "2018",
+        "note": "A steampunk short, drawn in two dimensions inside a three-dimensional tool.",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "6",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.iUzBVi96h4d67jliRHat8h2hxn3apSnZWoia79BbUmRTgdsKTOhna_ejYZcl_dlrnXjS4sCCx1ZqezAoq4C4Bl2XB9o-st9mW-UlFfyKukCuD9Ucy9J4L6GGj_5ipoz7Y5Di3dvR0iacl7ygpso9HV-DMCm6Aid1VwfQQZZ2a18NDgnjeWdCEISRh_Ci8nzXz9CAYQi6YZP7-MwH7V4",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "HERO"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Agent 327: Operation Barbershop? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 5
+            }
+          }
+        ],
+        "line": "2017",
+        "note": "A secret agent follows a clue to a barbershop, and finds more there than a hair…",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "5",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.RUSbLRXn7dUNCza_oNh3cdCoZYcAIQPBURmOdba1jgVoJk2PZyOtKU_SfvryZ8YQYVEV2iVzKRixy_PJAI9eNq7igFjDXM43nOk-iHKKm8FvdIqyTPSImNzawmewhEQ0UBsOvn7NvZ5dtqqvwF5ACfQSCIed8ENF8m7Cjh1jUHP9ZMeCPo7phenNmGApHxfqJvO9n5k9sCQdFM-f0PYgfo_vnw",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Agent 327: Operation Barbershop"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Pioneer One? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 8
+            }
+          }
+        ],
+        "line": "2010",
+        "note": "A capsule falls from the sky, and the young man inside it says he grew up on Ma…",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "8",
+            "kind": "series"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.-3K76fBUi28YOSGcL-mdjM6BSZQzgekurX0WgydmX1cQw9Vin8nccAl2nP5RY_4gjs_HRj_bXG-M78pmI88B-gWvgPzstWynETRRDQHknapWc0BXvYteX4dLlvNWWsEtICh6X2FRX0faYLHHIT1_shW_bjTCcYpypUdhxtsQtzp2KOwTK1LR0CA7U8A7pnVikuj0-WvSbofiBsUrxsZ-dj1cNEAE",
+        "progress": {
+          "episodes": {
+            "done": 4,
+            "of": 6
+          },
+          "share": 66,
+          "state": "active"
+        },
+        "status": {
+          "state": "information",
+          "text": "on its way"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Pioneer One"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Tears of Steel? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 4
+            }
+          }
+        ],
+        "line": "2012",
+        "note": "In a future Amsterdam, a group of scientists tries to save the world from an ar…",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "4",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.lac5Sj4kLkIVUPusKEfxjL5JIXSUcbbJ-zifxkbWqkxAcE0s6J45VUwvgFGRyVky-TOUmzw56N5R1F8rsOug3Q6dPHKWe6fwpX1p0h3GoLxw5IkbKrfuWDzMVBuoI8v-0STHB4bfs0HHtONIBKYAh8T8U8uInqC4D7NApY2wK-DqeObJSl0HdFo4E38u_C1iQSzajlReuzjn24n5yYFwN7iQB3dM2WBm",
+        "progress": {
+          "done": 798000000,
+          "share": 38,
+          "state": "failed",
+          "text": "the copy broke off",
+          "total": 2100000000
+        },
+        "status": {
+          "state": "error",
+          "text": "failed"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Tears of Steel"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Elephants Dream? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 2
+            }
+          }
+        ],
+        "line": "2006",
+        "note": "Two men find their way through an endless machine, and see it in two different …",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "2",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.fXYqV2o1WL-zB8SnpDJB7Ft_P9XtCqHstg9pCQl9oyITN6vVLr-euQrVddaq_rHTcdCsb4b_pxeVIHRtMOL27XYwRS4iBI3YYF0218p2PR5bGeGAdm03riJ2nEPJU5SHgPJEEx1AncLcut8BAusAWBmUhI34Y60UypEyLzsl2B9j_F1LzJK_LGDvbodWoknjmAoR8Kx5nqvSqI86WRbulO2vQQSC-vHamw",
+        "progress": {
+          "done": 992000000,
+          "share": 62,
+          "state": "waiting",
+          "text": "waiting for a source",
+          "total": 1600000000
+        },
+        "status": {
+          "state": "warning",
+          "text": "waiting"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Elephants Dream"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Big Buck Bunny? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 1
+            }
+          }
+        ],
+        "line": "2008",
+        "note": "A large and gentle rabbit gets even with three rodents who spoil his day in the…",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "1",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.ch3fFuHIgDbvSRWPGrEsjb2WCac7Z4IMHovHOQH7cQ1WSULcU3EeW7Ik9hEHCOkSvYtTVeA6yDArWx_Yb7O6WmN9zTenszTpWuihnS2qELBUCsQfrySvGtmCC7my_BdzwDN7XSZEN5TDuFTGZN2LYdsamgrz6ApSut-_-sXp-G-5__MnT82FbE2uysmr_rO6TjexJQude4Evj3UbyWhXSmju_QLyehC-",
+        "progress": {
+          "done": 1170032623,
+          "speed": 6000000,
+          "state": "active"
+        },
+        "status": {
+          "state": "information",
+          "text": "on its way"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Big Buck Bunny"
+      },
+      {
+        "actions": [
+          {
+            "confirm": "Let go of Sintel? It leaves the titles you kept.",
+            "danger": true,
+            "key": "let-go",
+            "label": "let go",
+            "with": {
+              "id": 3
+            }
+          }
+        ],
+        "line": "2010",
+        "note": "A young woman searches the land for the baby dragon she once cared for.",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "3",
+            "kind": "movie"
+          }
+        },
+        "picture": "/api/portal/contributions/chino/sample/pictures/s1.k7zq-qitifF0mJLpyxv7-4ZC9MczgCGBTyfyPIakAOgymhaiJFM9z4WPGMUdAsRJHd-Do1aPuIsTpjGQa-4TLjkOI1YZACleYX9iTU8ZppqxT4vtjejeSsmWqUdc6TOuuAhPgg5NU84lbBF8GNv4qIR4aOYxkUujm0rCXKmvOgXqZzPn8XLrH2-yM3tYQeS-OoLYLEWhIDQcu82nlvHmGw",
+        "status": {
+          "state": "success",
+          "text": "kept"
+        },
+        "time": "2026-12-12T21:23:21Z",
+        "title": "Sintel"
+      }
+    ],
+    "key": "kept",
+    "template": "list",
+    "title": "kept"
+  }
+}

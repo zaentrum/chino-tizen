@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/contributions/chino/sample/kept"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store"
+  },
+  "body": {
+    "addon": "sample",
+    "empty": "Nothing requested yet.",
+    "items": [
+      {
+        "line": "series",
+        "open": { "key": "title", "with": { "id": "12", "kind": "series" } },
+        "picture": "",
+        "progress": {
+          "episodes": { "done": 3, "of": 8 },
+          "failed": 1,
+          "share": 37,
+          "state": "active",
+          "text": "some failed"
+        },
+        "status": { "state": "information", "text": "on its way" },
+        "time": "2026-12-15T09:12:00Z",
+        "title": "Example Series"
+      },
+      {
+        "line": "film",
+        "open": { "key": "title", "with": { "id": "11", "kind": "movie" } },
+        "picture": "",
+        "progress": {
+          "done": 1364000000,
+          "lastReport": "2026-12-15T13:38:52Z",
+          "share": 62,
+          "state": "waiting",
+          "text": "no report",
+          "total": 2200000000
+        },
+        "status": { "state": "warning", "text": "waiting" },
+        "time": "2026-12-15T08:40:00Z",
+        "title": "Example Film"
+      },
+      {
+        "line": "series",
+        "open": { "key": "title", "with": { "id": "13", "kind": "series" } },
+        "picture": "",
+        "progress": {
+          "episodes": { "done": 5, "of": 12 },
+          "failed": 0,
+          "share": 42,
+          "state": "active"
+        },
+        "status": { "state": "information", "text": "on its way" },
+        "time": "2026-12-14T17:05:00Z",
+        "title": "Another Example Series"
+      },
+      {
+        "line": "film",
+        "open": { "key": "title", "with": { "id": "14", "kind": "movie" } },
+        "picture": "",
+        "status": { "state": "neutral", "text": "requested" },
+        "time": "2026-12-14T11:30:00Z",
+        "title": "Example Short"
+      }
+    ],
+    "key": "kept",
+    "template": "list",
+    "title": "kept"
+  }
+}
