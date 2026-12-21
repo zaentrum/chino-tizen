@@ -11,7 +11,7 @@ import { expectFocused, openInApp, press } from '../fixtures/remote';
 const SETTINGS = '/api/v1/me/settings';
 /** The server that keeps the choice: /api/config says features.home_rows. */
 const OFFERS: Answers = { '/api/config': { body: { features: { home_rows: true } } } };
-const ROWS = ['Continue Watching', 'Next Up', 'Recently added — Movies', 'Recently added — Shows', 'Top Rated'];
+const ROWS = ['continue watching', 'next up', 'recently added movies', 'recently added shows', 'top rated'];
 
 const film = (id: string, title: string) => ({ id, type: 'movie', title, year: 2001 });
 
@@ -65,7 +65,7 @@ test('4.C26: a row the account switched off in settings is left out of home, the
   await serve(context, page, baseURL!, { ...library(), [SETTINGS]: { body: { home_rows_hidden: ['next-up', 'recently-added-shows'] } } });
   await page.goto('/');
   await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
-  await expect.poll(() => homeRows(page)).toEqual(['Continue Watching', 'Recently added — Movies', 'Top Rated']);
+  await expect.poll(() => homeRows(page)).toEqual(['continue watching', 'recently added movies', 'top rated']);
   await expect(page.getByRole('button', { name: /More Info/ })).toBeVisible();
 });
 
@@ -134,7 +134,7 @@ test('16.C28: settings have the group home with a switch for each row, on at fir
   // Home, inside the app: no reload.
   await openInApp(page, '/');
   await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
-  await expect.poll(() => homeRows(page)).toEqual(['Continue Watching', 'Recently added — Movies', 'Recently added — Shows', 'Top Rated']);
+  await expect.poll(() => homeRows(page)).toEqual(['continue watching', 'recently added movies', 'recently added shows', 'top rated']);
 });
 
 test('16.C28: where /api/config does not say features.home_rows, settings leave the group out and home shows all five rows', async ({ context, page, baseURL }) => {
@@ -247,4 +247,15 @@ test('16.C28: the choice last known on the TV is shown while the server is asked
   await expectFocused(page, 'Sign out');
   await press(page, 'ok');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('chino.homeRowsHidden.viewer'))).toBeNull();
+});
+
+test('4.C10: home names its five rows in lowercase, in the monospace face', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, library());
+  await page.goto('/');
+  await expect.poll(() => homeRows(page)).toEqual(['continue watching', 'next up', 'recently added movies', 'recently added shows', 'top rated']);
+  for (const name of ['continue watching', 'top rated']) {
+    const heading = page.getByRole('heading', { level: 2, name, exact: true });
+    await expect(heading).toHaveCSS('font-family', /JetBrains Mono/);
+    await expect(heading).toHaveCSS('text-transform', 'none');
+  }
 });

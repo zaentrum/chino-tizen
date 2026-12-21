@@ -20,6 +20,8 @@ interface MediaRowProps {
   autoFocusFirst?: boolean;
   /** Prefix for per-card focusKey so screens can target cards programmatically. */
   focusKeyPrefix?: string;
+  /** The title in the monospace face (home's five rows, 4.C10). */
+  mono?: boolean;
 }
 
 export function MediaRow({
@@ -29,13 +31,14 @@ export function MediaRow({
   streamToken,
   autoFocusFirst = false,
   focusKeyPrefix,
+  mono = false,
 }: MediaRowProps) {
   // Empty shelves collapse entirely — same as web's `if (items.length === 0)
   // return null`, so a zeroed filter / missing rail doesn't leave a bare title.
   if (items.length === 0) return null;
   return (
     <div className="mb-8">
-      <h2 className={`mb-4 ${ROW_TITLE}`}>{title}</h2>
+      <h2 className={`mb-4 ${ROW_TITLE}${mono ? ' font-mono' : ''}`}>{title}</h2>
       {/* 1rem between cards and py-3 give the focused card's scale-105 room to grow without
           clipping; overflow-x-hidden because the focus engine scrolls. */}
       <div className="flex space-x-4 overflow-x-hidden py-3">
