@@ -226,3 +226,78 @@ test('16.C25: where the server can\'t fill a list by kind, the watchlist is as w
   // The answer that differs draws the lists again, asked for as one.
   await expect.poll(() => asked.slice(-1)).toEqual(['all']);
 });
+
+// The opened list: enough of each kind for three lines.
+const MANY_MOVIES = films(16, 'Film');
+const MANY_SHOWS = films(16, 'Show').map((s) => ({ ...s, type: 'series' }));
+
+function manyOfEach(): Answers {
+  return lists(
+    [],
+    { ...setting(true), ...Object.fromEntries([...MANY_MOVIES, ...MANY_SHOWS].map((t) => [`/api/v1/items/${t.id}`, { body: t }])) },
+    { movie: MANY_MOVIES.map((f) => f.id), series: MANY_SHOWS.map((s) => s.id) },
+  );
+}
+
+/** Which line of which kind's grid has the focus ("movies 2 of 3"); elsewhere the item's name. */
+const lineOfFocus = (page: Page) =>
+  page.evaluate(() => {
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-focused]'));
+    const at = document.querySelector<HTMLElement>('[data-focused="true"]');
+    for (const [kind, title] of [['movies', /Film \d/], ['shows', /Show \d/]] as const) {
+      if (!at || !title.test(at.textContent ?? '')) continue;
+      const tops = [...new Set(cards.filter((c) => title.test(c.textContent ?? '')).map((c) => c.offsetTop))].sort((a, b) => a - b);
+      return `${kind} ${tops.indexOf(at.offsetTop) + 1} of ${tops.length}`;
+    }
+    return at?.getAttribute('aria-label') ?? '';
+  });
+
+/** From the first line of movies DOWN through every line of both kinds, and UP again. */
+async function everyLineAndBack(page: Page): Promise<void> {
+  const LINES = ['movies 1 of 3', 'movies 2 of 3', 'movies 3 of 3', 'shows 1 of 3', 'shows 2 of 3', 'shows 3 of 3'];
+  await expect.poll(() => lineOfFocus(page)).toBe(LINES[0]);
+  // To the line's end, past where the shorter last line of movies ends.
+  await press(page, 'right', 'right', 'right', 'right', 'right');
+  await expectFocused(page, /^Film 6/);
+  for (const line of LINES.slice(1)) {
+    await press(page, 'down');
+    await expect.poll(() => lineOfFocus(page), { message: `down to ${line}` }).toBe(line);
+  }
+  for (const line of LINES.slice(0, -1).reverse()) {
+    await press(page, 'up');
+    await expect.poll(() => lineOfFocus(page), { message: `up to ${line}` }).toBe(line);
+  }
+}
+
+test('16.C25: in the opened list, up and down go line by line through the movies and on into the shows', async ({ context, page, baseURL }) => {
+  await stopClock(page);
+  await serve(context, page, baseURL!, manyOfEach());
+  await page.addInitScript(() => localStorage.setItem('chino.watchlistByKind.viewer', 'true'));
+  await page.goto('/watchlist');
+  await expect(page.getByText('see all', { exact: true })).toHaveCount(2);
+  await expectFocused(page, /^Watchlist/);
+  await press(page, 'ok');
+  await expect(page.getByText('Show 16', { exact: true })).toHaveCount(1);
+  await expectFocused(page, 'Back');
+  await press(page, 'down');
+  await everyLineAndBack(page);
+});
+
+test('16.C25: in the opened list, up and down go line by line after a card of shows was left in the overview', async ({ context, page, baseURL }) => {
+  await stopClock(page);
+  await serve(context, page, baseURL!, manyOfEach());
+  await page.addInitScript(() => localStorage.setItem('chino.watchlistByKind.viewer', 'true'));
+  await page.goto('/watchlist');
+  await expect(page.getByText('see all', { exact: true })).toHaveCount(2);
+  await expectFocused(page, /^Watchlist/);
+  await press(page, 'down');
+  await expectFocused(page, /Film 1/);
+  await press(page, 'down');
+  await expectFocused(page, /Show 1/);
+  await press(page, 'up', ...Array<'right'>(12).fill('right'));
+  await expectFocused(page, 'see all');
+  await press(page, 'ok');
+  await expectFocused(page, 'Back');
+  await press(page, 'down');
+  await everyLineAndBack(page);
+});

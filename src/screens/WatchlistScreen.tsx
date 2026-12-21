@@ -42,10 +42,12 @@ import {
 } from '@/lib/watchlistKind';
 import { watchlistKind, useWatchlistKind } from '@/state/watchlistKind';
 
-/** What the two rows of a list by kind were left on (8.8.1): up and down move
- *  from row to row, and a row that was left on a card is entered on that card,
- *  where the engine would take the card nearest the one moved from. Only where
- *  the row has been left; before that, and between lists, the engine moves. */
+/** What the two rows of a list by kind were left on in the overview (8.8.1):
+ *  up and down move from row to row, and a row that was left on a card is
+ *  entered on that card, where the engine would take the card nearest the one
+ *  moved from. Only where the row has been left; before that, between lists
+ *  and in the opened list, whose kinds are grids of several lines, the engine
+ *  moves. */
 function useRowMemory(): { note: (rowId: string, key: string) => () => void } {
   const left = useRef(new Map<string, string>()); // row → the focus key it was left on
   const rowOf = useRef(new Map<string, string>()); // focus key → its row
@@ -260,7 +262,6 @@ export default function WatchlistScreen(): JSX.Element {
         ) : openEntry ? (
           <MoreView
             entry={openEntry}
-            note={memory.note}
             streamToken={streamToken}
             onBack={() => setOpenId(null)}
             onSelect={(item) => navigate(`/detail/${item.id}`)}
@@ -548,7 +549,6 @@ function NewListChip({
 
 function MoreView({
   entry,
-  note,
   streamToken,
   onBack,
   onSelect,
@@ -556,7 +556,6 @@ function MoreView({
   onDelete,
 }: {
   entry: ListEntry;
-  note: RowNote;
   streamToken?: string;
   onBack: () => void;
   onSelect: (item: Item) => void;
@@ -595,35 +594,36 @@ function MoreView({
           </p>
         ) : (
           // A list by kind, opened: movies over its movies, then shows over its
-          // shows, each in the full grid (8.8.1).
-          shown.rows.map((row) => {
-            const part = row === 'movies' ? parts.movies : parts.shows;
-            return (
-              <div key={row} className="mb-6">
-                <h3 className="mb-2 px-1 font-mono text-lg font-semibold text-muted">
-                  {kindRowName(row === 'movies' ? MOVIES_ROW : SHOWS_ROW, part.state === 'ready' ? part.count : null)}
-                </h3>
-                {part.state === 'loading' ? (
-                  <Spinner label="Loading…" fullscreen={false} />
-                ) : part.state === 'failed' ? (
-                  <p className="px-1 py-3 text-sm text-muted">{KIND_ROW_FAILED}</p>
-                ) : (
-                  <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
-                    {part.items.map((item) => (
-                      <FocusableCard
-                        key={item.id}
-                        item={item}
-                        streamToken={streamToken}
-                        focusKey={`${list.id}|${row}/${item.id}`}
-                        onFocus={note(`${list.id}|${row}`, `${list.id}|${row}/${item.id}`)}
-                        onEnter={() => onSelect(item)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })
+          // shows, each in the full grid (8.8.1). Up and down go line by line
+          // through both, a short line too.
+          <div data-focus-lines="">
+            {shown.rows.map((row) => {
+              const part = row === 'movies' ? parts.movies : parts.shows;
+              return (
+                <div key={row} className="mb-6">
+                  <h3 className="mb-2 px-1 font-mono text-lg font-semibold text-muted">
+                    {kindRowName(row === 'movies' ? MOVIES_ROW : SHOWS_ROW, part.state === 'ready' ? part.count : null)}
+                  </h3>
+                  {part.state === 'loading' ? (
+                    <Spinner label="Loading…" fullscreen={false} />
+                  ) : part.state === 'failed' ? (
+                    <p className="px-1 py-3 text-sm text-muted">{KIND_ROW_FAILED}</p>
+                  ) : (
+                    <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
+                      {part.items.map((item) => (
+                        <FocusableCard
+                          key={item.id}
+                          item={item}
+                          streamToken={streamToken}
+                          onEnter={() => onSelect(item)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )
       ) : loading ? (
         <Spinner label="Loading…" fullscreen={false} />
