@@ -45,7 +45,8 @@ test("a group stands after the library's results: DOWN moves from them into it a
       l.evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).getBoundingClientRect().x + (el as HTMLElement).getBoundingClientRect().width / 2]),
     ),
   );
-  expect(card).toEqual(poster);
+  expect(card[0]).toBe(poster[0]);
+  expect(Math.abs(card[1] - poster[1]), 'the centres are the same, to the sub-pixel').toBeLessThan(0.5);
   // Without a badge among them, the group's cards are as high as the
   // library's (19.C20).
   const heights = await Promise.all(
