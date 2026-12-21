@@ -156,6 +156,57 @@ test('the watchlist: an older load that fails late does not replace the newer, g
   await expect(page.getByText('Show 1').first()).toBeVisible();
 });
 
+test('the watchlist by kind: a row that did not come loads again once when the network is back', async ({ context, page, baseURL }) => {
+  const asks: string[] = [];
+  let down = true;
+  const film = { id: 'film-1', type: 'movie', title: 'Film 1', year: 2001 };
+  const show = { id: 'show-1', type: 'series', title: 'Show 1', year: 2011 };
+  const net = await launch(
+    context,
+    page,
+    baseURL!,
+    {
+      path: '/watchlist',
+      answers: {
+        ...WITH_TOKEN,
+        '/api/config': { body: { features: { watchlist_kinds: true } } },
+        '/api/v1/me/settings': { body: { watchlist_by_kind: true } },
+        '/api/v1/me/watchlists': { body: { lists: [{ id: 'default', name: 'Watchlist', isDefault: true, itemCount: 2 }] } },
+        '/api/v1/me/watchlists/default': (route) => {
+          const kind = new URL(route.request().url()).searchParams.get('kind');
+          asks.push(kind ?? 'all');
+          if (kind === 'series' && down) return { status: 503, body: { error: 'down' } };
+          const items = kind === 'movie' ? [film.id] : kind === 'series' ? [show.id] : [film.id, show.id];
+          return { body: { id: 'default', name: 'Watchlist', isDefault: true, items } };
+        },
+        '/api/v1/items/film-1': { body: film },
+        '/api/v1/items/show-1': { body: show },
+      },
+    },
+    false,
+    { stopped: false },
+  );
+  const of = (kind: string): number => asks.filter((k) => k === kind).length;
+  const shows = page.getByText(/^shows( · \d+)?$/);
+  // The choice is known once the server's answer is read: both rows are drawn, the shows' without a count.
+  await expect(page.getByText("couldn't load this list", { exact: true })).toHaveCount(1);
+  await expect(shows).toHaveText('shows');
+  await expect(page.getByText('movies · 1', { exact: true })).toBeVisible();
+  const before = of('series');
+
+  down = false;
+  await net.set(true);
+  await net.set(false);
+  await expect(shows).toHaveText('shows · 1');
+  expect(of('series')).toBe(before + 1);
+
+  // Both rows are there: another return asks for nothing.
+  await net.set(true);
+  await net.set(false);
+  await page.waitForTimeout(500);
+  expect(of('series')).toBe(before + 1);
+});
+
 test('a title: "+" on a title opened without network does not make a list, it adds to the one the viewer has', async ({ context, page, baseURL }) => {
   const screen = withToken(screenNamed('a film'));
   const net = await launch(context, page, baseURL!, screen, true);
