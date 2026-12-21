@@ -93,7 +93,7 @@ test('adding a server, the other screen before sign-in: the notice shows over it
   const net = await launch(context, page, baseURL!, screen, true);
   const notice = page.locator('[data-network-notice]');
   await expect(notice).toBeVisible();
-  await expect(page.getByText('Connect to your server')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
   await net.set(false);
   await expect(notice).toHaveCount(0);
 });

@@ -212,16 +212,15 @@ test('the policy shows its title, its address and the whole text; DOWN scrolls i
 test('on the screen that asks for a server, Privacy is reached with the remote, opens the policy, and BACK returns to it', async ({ context, page, baseURL }) => {
   await signedOut(context, page, baseURL!, false);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Connect to your server' })).toBeVisible();
-  await expectFocused(page, '');
-  await press(page, 'down');
+  await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
+  await expectFocused(page, /media\.example\.com/);
   await downTo(page, 'Privacy');
   await press(page, 'ok');
   await expect(policy(page)).toBeVisible();
   await expect(page).toHaveURL(/\/privacy$/);
   await back(page);
   await expect(policy(page)).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Connect to your server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
   await expectFocused(page, 'Privacy');
   await expect(page).toHaveScreenshot('add-server-privacy.png');
 });
@@ -229,8 +228,9 @@ test('on the screen that asks for a server, Privacy is reached with the remote, 
 test('on the sign-in screen, Privacy opens the policy, and BACK returns to the same code, asked for once', async ({ context, page, baseURL }) => {
   const sent = await signedOut(context, page, baseURL!, true);
   await page.goto('/');
-  const code = page.getByText('and enter this code:').locator('xpath=following-sibling::div[1]');
-  await expect(code).toHaveText('CODE1XYZ');
+  const code = page.locator('[data-code-box]');
+  await expect(code).toHaveText([...'CODE1XYZ']);
+  await expectFocused(page, 'change server');
   await press(page, 'down');
   await expectFocused(page, 'Privacy');
   await still(page);
@@ -239,7 +239,7 @@ test('on the sign-in screen, Privacy opens the policy, and BACK returns to the s
   await expect(policy(page)).toBeVisible();
   await back(page);
   await expect(policy(page)).toHaveCount(0);
-  await expect(code).toHaveText('CODE1XYZ');
+  await expect(code).toHaveText([...'CODE1XYZ']);
   await expectFocused(page, 'Privacy');
   expect(sent.codes(), 'one code asked for').toBe(1);
 });
@@ -329,7 +329,8 @@ for (const from of ['settings', 'sign-in'] as const) {
     } else {
       sent = await signedOut(context, page, baseURL!, true);
       await page.goto('/');
-      await expect(page.getByText('and enter this code:')).toBeVisible();
+      await expect(page.locator('[data-code-box]').first()).toBeVisible();
+      await expectFocused(page, 'change server');
       await press(page, 'down');
       await expectFocused(page, 'Privacy');
     }

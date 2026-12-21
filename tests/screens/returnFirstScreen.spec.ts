@@ -93,8 +93,7 @@ async function emptyTv(context: BrowserContext, page: Page, baseURL: string): Pr
 
 /** From the server screen: the address typed on the keyboard, and Connect. */
 async function connect(page: Page, baseURL: string): Promise<void> {
-  await press(page, 'up');
-  await expectFocused(page, 'https://media.example.com');
+  await expectFocused(page, /media\.example\.com/);
   await press(page, 'ok');
   await expect(keyboard(page)).toBeVisible();
   await type(page, baseURL);
@@ -122,7 +121,7 @@ async function downTo(page: Page, name: string): Promise<void> {
 test('the server screen, the first the app shows: RETURN leaves the app', async ({ context, page, baseURL }) => {
   await standIn(page);
   await launch(context, page, baseURL!, screenNamed('adding a server'), false);
-  await expect(page.getByText('Connect to your server')).toBeVisible();
+  await expect(page.getByText('connect to a server')).toBeVisible();
   await back(page);
   await leftTimes(page, 1);
 });
@@ -143,7 +142,7 @@ test('the server screen after Change server in settings (no server is saved then
   await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
   await downTo(page, 'Change server');
   await press(page, 'ok');
-  await expect(page.getByText('Change server').or(page.getByText('Connect to your server'))).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await back(page);
   await leftTimes(page, 1);
@@ -155,9 +154,9 @@ test('the sign-in code reached from the server screen in this run: RETURN leaves
   // A TV's app is opened at its page's own address, not at "/": the step to
   // the sign-in code is one entry on, and the history holds the server screen.
   await page.goto('/index.html');
-  await expect(page.getByText('Connect to your server')).toBeVisible();
+  await expect(page.getByText('connect to a server')).toBeVisible();
   await connect(page, baseURL!);
-  await expect(page.getByText('and enter this code:')).toBeVisible();
+  await expect(page.getByText('on a phone or a computer and enter')).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await back(page);
   await leftTimes(page, 1);
@@ -217,9 +216,8 @@ test('the sign-in code after the account was deleted, with several screens in th
 test('the on-screen keyboard open on the server screen: RETURN closes the keyboard only', async ({ context, page, baseURL }) => {
   await standIn(page);
   await launch(context, page, baseURL!, screenNamed('adding a server'), false);
-  await expect(page.getByText('Connect to your server')).toBeVisible();
-  await press(page, 'up');
-  await expectFocused(page, 'https://media.example.com');
+  await expect(page.getByText('connect to a server')).toBeVisible();
+  await expectFocused(page, /media\.example\.com/);
   await press(page, 'ok');
   await expect(keyboard(page)).toBeVisible();
   await back(page);
@@ -233,7 +231,7 @@ test('the on-screen keyboard open on the server screen: RETURN closes the keyboa
 test('the privacy policy open over the server screen: RETURN closes the policy only', async ({ context, page, baseURL }) => {
   await standIn(page);
   await launch(context, page, baseURL!, screenNamed('adding a server'), false);
-  await expect(page.getByText('Connect to your server')).toBeVisible();
+  await expect(page.getByText('connect to a server')).toBeVisible();
   await downTo(page, 'Privacy');
   await press(page, 'ok');
   await expect(page.getByRole('main', { name: 'Privacy' })).toBeVisible();

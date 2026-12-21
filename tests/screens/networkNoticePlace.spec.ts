@@ -194,8 +194,7 @@ for (const size of SIZES) {
 
       // It covers no box that can take the focus, and overlaps none.
       const boxes = await focusableBoxes(page);
-      // The sign-in code waits for the viewer's phone: until it expires nothing on it takes the focus.
-      if (screen.name !== 'the sign-in code') expect(boxes.length, 'the controls of the screen').toBeGreaterThan(0);
+      expect(boxes.length, 'the controls of the screen').toBeGreaterThan(0);
       const covered = boxes.filter(
         (f) => f.left < n.right && f.right > n.left && f.top < n.bottom && f.bottom > n.top,
       );
