@@ -419,10 +419,11 @@ export class PlaySession {
   }
 
   /** A request of the sessions, once more with a renewed sign-in where the
-   *  server refuses this one. */
+   *  server refuses this one. A renewal that gets no answer fails the request:
+   *  it has none either (@/lib/renewal). */
   private async signed(ask: () => Promise<Response>): Promise<Response> {
     const r = await ask();
-    if (r.status !== 401 || !(await this.d.renewSignIn().catch(() => false))) return r;
+    if (r.status !== 401 || !(await this.d.renewSignIn())) return r;
     return ask();
   }
 

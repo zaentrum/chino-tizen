@@ -83,7 +83,7 @@ const DEVICE = { id: '0123456789abcdef0123456789abcdef', name: 'Living room', ki
 
 function player(
   srv: Server,
-  o: { kind?: PlayKind; account?: string; handover?: Handover; renews?: boolean; keepers?: Set<string> } = {},
+  o: { kind?: PlayKind; account?: string; handover?: Handover; renews?: boolean | 'unanswered'; keepers?: Set<string> } = {},
 ) {
   const at = {
     bearer: 'bearer-1',
@@ -101,6 +101,8 @@ function player(
     renewSignIn: async () => {
       at.renewals += 1;
       if (o.renews === false) return false;
+      // The sign-in service gave no answer: the store's renewal rejects.
+      if (o.renews === 'unanswered') throw new Error('no answer');
       at.bearer = `bearer-${at.renewals + 1}`;
       return true;
     },
@@ -519,6 +521,25 @@ for (const [name, silent] of [
     next.p.close();
   });
 }
+
+test('a refused bearer whose renewal gets no answer is an opening without an answer: it is tried again', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const keepers = new Set<string>();
+  const first = player(srv, { keepers });
+  await first.p.start({ itemId: 'title-1' });
+  first.p.close();
+  let failing = true;
+  srv.answer = (a) => (failing && a.method === 'POST' ? { status: 401 } : undefined);
+  const next = player(srv, { keepers, renews: 'unanswered' });
+  await next.p.start({ itemId: 'title-2' });
+  assert.deepEqual(next.p.state, { kind: 'none' });
+  assert.equal(next.p.holds(), true);
+  failing = false;
+  await pass(5_000);
+  assert.equal(next.p.state.kind, 'open');
+  next.p.close();
+});
 
 test('a server that no longer has the routes is not known to keep sessions: nothing more is asked', async (t) => {
   const pass = clock(t);
