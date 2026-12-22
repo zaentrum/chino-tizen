@@ -24,6 +24,7 @@
 // this client never sends it.
 
 import { api } from '@/api/instance';
+import { withoutPasses } from '@/lib/playSession';
 import { serverConfigStore } from '@/state/serverConfig';
 import type { FeedbackResult } from '@/api/types';
 
@@ -237,11 +238,13 @@ class BugReporter {
   }): Promise<FeedbackResult> {
     const context = { ...staticContext(), ...(args.context ?? {}) };
     if (args.fingerprint) context.fingerprint = args.fingerprint;
+    for (const key of Object.keys(context)) context[key] = withoutPasses(context[key]);
+    // An error's words can name an address it asked for, pass and all.
     return api.submitFeedback({
       source: 'tv',
       kind: args.kind,
-      title: args.title,
-      description: args.description,
+      title: args.title === undefined ? undefined : withoutPasses(args.title),
+      description: withoutPasses(args.description),
       context,
     });
   }
@@ -391,8 +394,8 @@ class BugReporter {
     const title = `${name}: ${message}`.slice(0, 120);
     persistPending({
       kind,
-      title,
-      description: stack,
+      title: withoutPasses(title),
+      description: withoutPasses(stack),
       fingerprint,
       context: staticContext(),
     });
