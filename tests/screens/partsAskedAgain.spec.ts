@@ -304,6 +304,35 @@ test('home: the stream token that got no answer comes with the network, and the 
   expect(net.parts.token.asked()).toBe(2);
 });
 
+/* ─────────────────────────────  a renewed sign-in  ─────────────────────── */
+
+test('home: a row refused while the renewal is not accepted comes once the sign-in is renewed, with no loss of the network', async ({ context, page, baseURL }) => {
+  let accepted = false;
+  const answers: Answers = {
+    ...HOME,
+    '/api/issuer/token': () =>
+      accepted
+        ? { body: { access_token: 'token-new', refresh_token: 'refresh-new', expires_in: 3600 } }
+        : { status: 400, body: { error: 'invalid_request' } },
+  };
+  await page.clock.install();
+  const net = await open(context, page, baseURL!, '/', answers, { top: [TOP, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  // Asked again when the network is back, and answered 401: the renewal that
+  // follows is not accepted.
+  await net.drop();
+  net.parts.top.set(401);
+  await net.back();
+  await expect.poll(() => net.parts.top.asked()).toBe(2);
+  await page.waitForTimeout(500);
+  // The renewal is tried again by itself, and accepted now.
+  accepted = true;
+  net.parts.top.set('through');
+  await page.clock.runFor(60_000);
+  await expect(heading(page, 'top rated')).toBeVisible();
+  expect(net.parts.top.asked()).toBe(3);
+});
+
 /* ────────────────────────────  a title, a series  ──────────────────────── */
 
 const CAST = Array.from({ length: 4 }, (_, i) => ({ person_id: `person-${i + 1}`, name: `Person ${i + 1}`, role: 'actor' }));

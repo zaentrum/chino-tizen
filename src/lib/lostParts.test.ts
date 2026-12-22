@@ -42,9 +42,16 @@ test('no answer and a server that failed lose a part; an answer that says no doe
   for (const error of [none(), new ServerUnreachableError(), new SyntaxError('no JSON'), status(500), status(503)]) {
     assert.equal(isLost(error), true, String(error));
   }
-  for (const error of [status(400), status(401), status(403), status(404), status(429), new RequestNotAcceptedError()]) {
+  for (const error of [status(400), status(401), status(403), status(404), status(429)]) {
     assert.equal(isLost(error), false, String(error));
   }
+});
+
+test('a renewal the sign-in service does not accept leaves the part to be asked again', async () => {
+  const { parts, s, took } = await lostAtLoad(new RequestNotAcceptedError());
+  parts.back();
+  await s.asked[1].answer('row');
+  assert.deepEqual(took, ['row']);
 });
 
 test('a lost part is asked again once when the network returns, and taken', async () => {
