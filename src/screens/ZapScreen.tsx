@@ -4,7 +4,7 @@
 // goes back a channel (history-backed, same scene), DPAD-UP brings the info
 // overlay back, DPAD-LEFT toggles mute, ENTER/CENTER expands into the real
 // player at the current scene, DPAD-RIGHT saves the channel to the watchlist,
-// BACK returns home. The info overlay auto-fades after ~60 s.
+// BACK goes one step back. The info overlay auto-fades after ~60 s.
 //
 // Faithful port of chino-androidtv ui/zap/ZapScreen.kt (the reused single
 // player, channel history + cursor, cold-start backdrop until first frame,
@@ -390,7 +390,7 @@ export default function ZapScreen(): JSX.Element {
     },
   );
 
-  // BACK → home (consume so the focus engine / history pop doesn't fire too).
+  // BACK → one step back (consume so the focus engine / history pop doesn't fire too).
   useRemoteKey(TVKey.BACK, (e) => {
     e.preventDefault();
     back();
