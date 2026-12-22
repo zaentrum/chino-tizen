@@ -54,6 +54,7 @@ import { languageName } from '@/lib/subtitles';
 import { sectionTitleId } from '@/lib/titleSections';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
 import { zoneName } from '@/lib/watchedDay';
+import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 
 /** GET /v1/items/{id}/progress — saved resume position (seconds), for the
@@ -172,7 +173,10 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   }, [loading, item, sectionCards, sectionsOver]);
 
   // Loads again once when the network comes back, if the title is not there.
-  const reloads = useReloadOnReturn(loading || error !== null || !item);
+  // With the title there, only the parts that did not come are asked again.
+  const whole = loading || error !== null || !item;
+  const reloads = useReloadOnReturn(whole);
+  const parts = useLostParts(whole);
 
   // Primary load. AbortController so a fast id change doesn't race a stale
   // response into state. Resets all derived state up front.
@@ -186,16 +190,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     setSeasonsLoaded(false);
     setSeriesTarget(null);
     setSimilar([]);
+    parts.clear();
 
     // Stream token authorises poster + backdrop URLs; failure just yields
     // un-tokenised URLs (the artwork proxy may still 401 — non-fatal to layout).
-    void api
-      .streamToken()
+    void parts
+      .first('token', () => api.streamToken(), '', (t) => drawInPlace(() => setStreamToken(t)))
       .then((t) => {
         if (!ctrl.signal.aborted) setStreamToken(t);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setStreamToken('');
       });
 
     // Item + progress + similar in parallel; episodes only once we know it's a
@@ -205,7 +207,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         const [loaded, resume, sim] = await Promise.all([
           api.getItem(id, 'cast,similar,segments,trailers,extras,subtitles'),
           fetchResumeSec(id),
-          api.similar(id, 12).catch(() => [] as Item[]),
+          parts.first('similar', () => api.similar(id, 12), [] as Item[], (s) => drawInPlace(() => setSimilar(s))),
         ]);
         if (ctrl.signal.aborted) return;
         setItem(loaded);
@@ -213,7 +215,9 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         setSimilar(sim);
         setWatched(loaded.watched_at != null || !!loaded.watched);
         if (loaded.type === 'series') {
-          const s = await api.seriesEpisodes(id).catch(() => [] as Season[]);
+          const s = await parts.first('episodes', () => api.seriesEpisodes(id), [] as Season[], (got) =>
+            drawInPlace(() => setSeasons(got)),
+          );
           if (!ctrl.signal.aborted) {
             setSeasons(s);
             setSeasonsLoaded(true);
@@ -228,7 +232,10 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       }
     })();
 
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+      parts.clear();
+    };
   }, [id, reloads]);
 
   // Resolve the saved-state of the watchlist "+" — is this item in any of the

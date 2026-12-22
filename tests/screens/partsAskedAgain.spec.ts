@@ -1,0 +1,370 @@
+// A screen that drew with a part of it missing - a row of home, what is like a
+// title, a series' seasons and episodes - asks for that part again when the
+// network returns, and for that part alone. What shows stays, the focus and
+// its place on the screen too. An answer that says no (4xx) is not asked
+// again. The page's network is what a browser reports; a lost request fails as
+// it does with no network.
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { serve, type Answers } from '../fixtures/fakeServer';
+import { films, title } from '../fixtures/library';
+import { expectFocused, focused, press } from '../fixtures/remote';
+
+declare global {
+  interface Window {
+    __netDown?: boolean;
+  }
+}
+
+/** Which requests a part is: by the request's address. */
+type Which = (url: URL) => boolean;
+
+/** What becomes of a part's requests from now on: no answer, an answer that
+ *  waits, a status, or what the server has. */
+type Fate = 'lost' | 'held' | 'through' | number;
+
+interface Part {
+  /** How often it was asked for, whatever became of it. */
+  asked(): number;
+  set(fate: Fate): void;
+  /** The held requests, oldest first: answered, or lost. */
+  held: { release(): Promise<void>; lose(): Promise<void> }[];
+}
+
+/** The app at `path` with a server and an account; `parts` are the requests a
+ *  test has a say in. */
+async function open<K extends string>(
+  context: BrowserContext,
+  page: Page,
+  baseURL: string,
+  path: string,
+  answers: Answers,
+  parts: Record<K, [Which, Fate]>,
+) {
+  await page.addInitScript(() => {
+    // Home's hero starts on a title drawn by lot: always the same one here.
+    Math.random = () => 0.5;
+    window.__netDown = false;
+    Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => !window.__netDown });
+  });
+  await serve(context, page, baseURL, answers);
+  const of = {} as Record<K, Part>;
+  const list: { which: Which; fate: Fate; asks: number; part: Part }[] = [];
+  for (const name of Object.keys(parts) as K[]) {
+    const [which, fate] = parts[name];
+    const entry = { which, fate, asks: 0, part: undefined as unknown as Part };
+    entry.part = of[name] = {
+      asked: () => entry.asks,
+      set: (next) => {
+        entry.fate = next;
+      },
+      held: [],
+    };
+    list.push(entry);
+  }
+  // Registered after the fake server's, so it answers first.
+  await page.route(`${new URL(baseURL).origin}/api/**`, (route: Route) => {
+    const url = new URL(route.request().url());
+    const entry = list.find((e) => e.which(url));
+    if (!entry) return route.fallback();
+    entry.asks += 1;
+    if (entry.fate === 'through') return route.fallback();
+    if (entry.fate === 'lost') return route.abort('internetdisconnected');
+    if (entry.fate === 'held') {
+      return new Promise<void>((done) => {
+        entry.part.held.push({
+          release: () => route.fallback().then(done),
+          lose: () => route.abort('internetdisconnected').then(done),
+        });
+      });
+    }
+    return route.fulfill({ status: entry.fate, contentType: 'application/json', body: '{"error":"refused"}' });
+  });
+  await page.goto(path);
+  const tell = (lost: boolean) =>
+    page.evaluate((now) => {
+      window.__netDown = now;
+      window.dispatchEvent(new Event(now ? 'offline' : 'online'));
+    }, lost);
+  return {
+    parts: of,
+    drop: () => tell(true),
+    back: () => tell(false),
+  };
+}
+
+/** Where the focused item's top is on the screen. */
+const top = (page: Page) =>
+  page.evaluate(() => Math.round(document.querySelector('[data-focused="true"]')!.getBoundingClientRect().top));
+
+/** DOWN until what has the focus is called `name`. */
+async function downTo(page: Page, name: RegExp): Promise<void> {
+  for (let i = 0; i < 12 && !name.test(await focused(page)); i++) {
+    await press(page, 'down');
+    await page.waitForTimeout(100);
+  }
+  await expectFocused(page, name);
+}
+
+const heading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name, exact: true });
+const headings = (page: Page) => page.getByRole('heading', { level: 2 }).allTextContents();
+
+/* ────────────────────────────────  home  ───────────────────────────────── */
+
+const items = (q: (p: URLSearchParams) => boolean): Which => (url) => url.pathname === '/api/v1/items' && q(url.searchParams);
+const at = (path: string): Which => (url) => url.pathname === path;
+
+const NEW_MOVIES = items((p) => p.get('type') === 'movie' && p.get('sort') === 'newest');
+const NEW_SHOWS = items((p) => p.get('type') === 'series');
+const TOP = items((p) => p.get('rating_min') === '8');
+const HERO = items((p) => p.get('rating_min') === '7');
+const DRAMA = items((p) => p.get('genre') === 'Drama');
+const CONTINUE = at('/api/v1/me/continue-watching');
+const GENRES = at('/api/v1/genres');
+const TOKEN = at('/api/v1/me/stream-token');
+
+const HOME: Answers = {
+  '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+  '/api/v1/items': (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const name = q.get('genre') ?? (q.get('type') === 'series' ? 'Show' : q.get('rating_min') === '8' ? 'Top' : q.get('rating_min') === '7' ? 'Hero' : 'New');
+    return { body: { items: films(3, name) } };
+  },
+  '/api/v1/genres': { body: { genres: ['Drama'] } },
+  '/api/v1/me/continue-watching': {
+    body: { items: [{ id: 'cw-1', type: 'movie', title: 'Resume 1', year: 2001, position_sec: 600, duration_sec: 6000 }] },
+  },
+};
+
+const ALL_ROWS = ['continue watching', 'recently added movies', 'recently added shows', 'top rated', 'Drama'];
+
+test('home: a row that got no answer is asked again once when the network returns, shows in its place, and the focus stays where it is on the screen', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { shows: [NEW_SHOWS, 'lost'], top: [TOP, 'through'] });
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await expect(heading(page, 'recently added shows')).toHaveCount(0);
+  await downTo(page, /^Top 1/);
+  await page.waitForTimeout(400);
+  const was = await top(page);
+
+  await net.drop();
+  net.parts.shows.set('through');
+  await net.back();
+  await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
+  await page.waitForTimeout(500);
+  expect(net.parts.shows.asked()).toBe(2);
+  expect(net.parts.top.asked(), 'what came is not asked again').toBe(1);
+  expect(await focused(page)).toMatch(/^Top 1/);
+  expect(Math.abs((await top(page)) - was)).toBeLessThanOrEqual(1);
+});
+
+test('home: continue watching, a genre’s row and the genres themselves come with the network', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, {
+    cw: [CONTINUE, 'lost'],
+    genres: [GENRES, 'lost'],
+  });
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await expect(heading(page, 'Drama')).toHaveCount(0);
+  await net.drop();
+  net.parts.cw.set('through');
+  net.parts.genres.set('through');
+  await net.back();
+  await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
+  await page.waitForTimeout(500);
+  expect(net.parts.cw.asked()).toBe(2);
+  expect(net.parts.genres.asked()).toBe(2);
+
+  const next = await context.newPage();
+  const second = await open(context, next, baseURL!, '/', HOME, { drama: [DRAMA, 'lost'] });
+  await expect(heading(next, 'top rated')).toBeVisible();
+  await expect(heading(next, 'Drama')).toHaveCount(0);
+  await second.drop();
+  second.parts.drama.set('through');
+  await second.back();
+  await expect.poll(() => headings(next)).toEqual(ALL_ROWS);
+  expect(second.parts.drama.asked()).toBe(2);
+});
+
+test('home: a row the server refuses is not asked again, and stays away without a word', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { shows: [NEW_SHOWS, 403], top: [TOP, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await net.drop();
+  net.parts.shows.set('through');
+  net.parts.top.set('through');
+  await net.back();
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(net.parts.shows.asked()).toBe(1);
+  await expect(heading(page, 'recently added shows')).toHaveCount(0);
+});
+
+test('home: a second drop while a row is asked again does not lose it', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { top: [TOP, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await net.drop();
+  net.parts.top.set('held');
+  await net.back();
+  await expect.poll(() => net.parts.top.held.length).toBe(1);
+  // The network goes again and takes the request with it; then it is back.
+  await net.drop();
+  await net.parts.top.held[0].lose();
+  net.parts.top.set('through');
+  await net.back();
+  await expect(heading(page, 'top rated')).toBeVisible();
+  expect(net.parts.top.asked()).toBe(3);
+});
+
+test('home: a row asked twice is one row, whichever answer comes first', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { top: [TOP, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await net.drop();
+  net.parts.top.set('held');
+  await net.back();
+  await expect.poll(() => net.parts.top.held.length).toBe(1);
+  // Gone and back while that request is unanswered: it may be on a dead connection.
+  await net.drop();
+  await net.back();
+  await expect.poll(() => net.parts.top.held.length).toBe(2);
+  await net.parts.top.held[1].release();
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await net.parts.top.held[0].release();
+  await page.waitForTimeout(500);
+  await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
+  await expect(page.getByRole('heading', { level: 3, name: 'Top 1', exact: true })).toHaveCount(1);
+});
+
+test('home: the hero that got no answer comes with the network and does not take the focus', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, {
+    hero: [HERO, 'lost'],
+    movies: [NEW_MOVIES, 'lost'],
+    shows: [NEW_SHOWS, 'lost'],
+  });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await expect(page.getByRole('button', { name: /More Info/ })).toHaveCount(0);
+  await downTo(page, /^Top 1/);
+  await page.waitForTimeout(400);
+  const was = await top(page);
+  await net.drop();
+  for (const part of [net.parts.hero, net.parts.movies, net.parts.shows]) part.set('through');
+  await net.back();
+  await expect(page.getByRole('button', { name: /More Info/ })).toBeVisible();
+  await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
+  await page.waitForTimeout(500);
+  expect(await focused(page)).toMatch(/^Top 1/);
+  expect(Math.abs((await top(page)) - was)).toBeLessThanOrEqual(1);
+});
+
+test('home: the stream token that got no answer comes with the network, and the pictures carry it', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { token: [TOKEN, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  const withToken = () => page.locator('img[src*="stream-1"]').count();
+  expect(await withToken()).toBe(0);
+  await net.drop();
+  net.parts.token.set('through');
+  await net.back();
+  await expect.poll(withToken).toBeGreaterThan(0);
+  expect(net.parts.token.asked()).toBe(2);
+});
+
+/* ────────────────────────────  a title, a series  ──────────────────────── */
+
+const CAST = Array.from({ length: 4 }, (_, i) => ({ person_id: `person-${i + 1}`, name: `Person ${i + 1}`, role: 'actor' }));
+const FILM = { id: 'film-a', type: 'movie', title: 'A Film', year: 2010, description: 'Made up.', cast: CAST };
+const SHOW = { id: 'show-a', type: 'series', title: 'A Show', year: 2015, description: 'Made up.', cast: CAST };
+const EPISODES = {
+  body: {
+    seasons: [
+      {
+        season: 1,
+        episodes: Array.from({ length: 4 }, (_, i) => ({
+          id: `show-a-e${i + 1}`,
+          type: 'episode',
+          title: `Episode ${i + 1}`,
+          season_number: 1,
+          episode_number: i + 1,
+        })),
+      },
+    ],
+  },
+};
+const TITLES: Answers = {
+  '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+  ...title(FILM, { similar: films(3, 'Like') }),
+  ...title(SHOW, { similar: films(3, 'Like'), episodes: EPISODES }),
+};
+
+const FILM_SIMILAR = at('/api/v1/items/film-a/similar');
+const SHOW_SIMILAR = at('/api/v1/items/show-a/similar');
+const SHOW_EPISODES = at('/api/v1/series/show-a/episodes');
+
+test('a title: similar titles that got no answer are asked again once when the network returns, and the focus stays', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', TITLES, { similar: [FILM_SIMILAR, 'lost'] });
+  await expectFocused(page, 'Play');
+  await expect(heading(page, 'More like this')).toHaveCount(0);
+  await downTo(page, /Person \d/);
+  await page.waitForTimeout(400);
+  const [on, was] = [await focused(page), await top(page)];
+  await net.drop();
+  net.parts.similar.set('through');
+  await net.back();
+  await expect(heading(page, 'More like this')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(net.parts.similar.asked()).toBe(2);
+  expect(await focused(page)).toBe(on);
+  expect(Math.abs((await top(page)) - was)).toBeLessThanOrEqual(1);
+});
+
+test('a title: similar titles the server refuses are not asked again', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', TITLES, { similar: [FILM_SIMILAR, 404] });
+  await expectFocused(page, 'Play');
+  await net.drop();
+  net.parts.similar.set('through');
+  await net.back();
+  await page.waitForTimeout(500);
+  expect(net.parts.similar.asked()).toBe(1);
+  await expect(heading(page, 'More like this')).toHaveCount(0);
+});
+
+test('a series: its seasons and episodes come with the network above the focused similar title, which stays where it is on the screen', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/show-a', TITLES, {
+    episodes: [SHOW_EPISODES, 'lost'],
+    similar: [SHOW_SIMILAR, 'through'],
+  });
+  await expectFocused(page, 'Play');
+  await expect(heading(page, 'Episodes')).toHaveCount(0);
+  await downTo(page, /Like \d/);
+  await page.waitForTimeout(400);
+  const [on, was] = [await focused(page), await top(page)];
+  const asked = net.parts.episodes.asked();
+
+  await net.drop();
+  net.parts.episodes.set('through');
+  await net.back();
+  await expect(page.getByText('Episode 4')).toBeAttached();
+  await page.waitForTimeout(500);
+  expect(net.parts.episodes.asked()).toBe(asked + 1);
+  expect(net.parts.similar.asked()).toBe(1);
+  expect(await focused(page)).toBe(on);
+  expect(Math.abs((await top(page)) - was)).toBeLessThanOrEqual(1);
+});
+
+test('a series: a second drop while its parts are asked again loses neither, and neither is doubled', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/show-a', TITLES, {
+    episodes: [SHOW_EPISODES, 'lost'],
+    similar: [SHOW_SIMILAR, 'lost'],
+  });
+  await expectFocused(page, 'Play');
+  await net.drop();
+  net.parts.episodes.set('held');
+  net.parts.similar.set('held');
+  await net.back();
+  await expect.poll(() => [net.parts.episodes.held.length, net.parts.similar.held.length]).toEqual([1, 1]);
+  await net.drop();
+  await net.parts.episodes.held[0].lose();
+  await net.parts.similar.held[0].lose();
+  net.parts.episodes.set('through');
+  net.parts.similar.set('through');
+  await net.back();
+  await expect(heading(page, 'Episodes')).toHaveCount(1);
+  await expect(heading(page, 'More like this')).toHaveCount(1);
+  await expect(page.getByText('Episode 4')).toHaveCount(1);
+  await expectFocused(page, /^Play/);
+});
