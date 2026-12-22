@@ -162,7 +162,7 @@ export class Renewals<T> {
     // Not accepted keeps the sign-in too, and is tried again in the same way.
     if (answer === null || answer === 'unaccepted') {
       this.retries.noAnswer(sub);
-      return { token: null, failed: answer ?? 'unanswered' };
+      return { token: null, failed: answer === null ? 'unanswered' : 'unaccepted' };
     }
     const failedBefore = this.retries.waiting(sub);
     this.retries.answered(sub);
