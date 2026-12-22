@@ -106,22 +106,38 @@ export function useNoticeWanted(): boolean {
   return !connected && !said;
 }
 
+// Who is told that a renewal of the sign-in got an answer after getting none
+// (@/auth/session).
+const renewedListeners = new Set<() => void>();
+
+/** What failed for lack of that renewal can be asked again. */
+export function signInBack(): void {
+  renewedListeners.forEach((l) => l());
+}
+
 /**
  * A count for a screen's loading effect to depend on: it goes up once each
- * time the network comes back while `needed` is true (the screen has nothing
- * to show, or only an error), so the screen loads again once. A screen with
- * its data is left as it is.
+ * time the network comes back, or a renewal of the sign-in that had failed
+ * gets an answer, while `needed` is true (the screen has nothing to show, or
+ * only an error), so the screen loads again once. A screen with its data is
+ * left as it is.
  */
 export function useReloadOnReturn(needed: boolean): number {
   const [count, setCount] = useState(0);
   const neededRef = useRef(needed);
   neededRef.current = needed;
-  useEffect(
-    () =>
-      appNetwork().subscribe((connected) => {
-        if (connected && neededRef.current) setCount((n) => n + 1);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const again = (): void => {
+      if (neededRef.current) setCount((n) => n + 1);
+    };
+    renewedListeners.add(again);
+    const unsubscribe = appNetwork().subscribe((connected) => {
+      if (connected) again();
+    });
+    return () => {
+      renewedListeners.delete(again);
+      unsubscribe();
+    };
+  }, []);
   return count;
 }

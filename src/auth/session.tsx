@@ -11,7 +11,7 @@ import { refreshTokens } from './deviceFlow';
 import type { Account, ServerConfig, Tokens } from './types';
 import { Renewals } from '@/lib/renewal';
 import { RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
-import { appNetwork } from '@/state/network';
+import { appNetwork, signInBack } from '@/state/network';
 
 // localStorage keys. The server config is written by @/state's
 // serverConfigStore; the session reads it (token endpoint + client id) to
@@ -82,7 +82,7 @@ class AuthStore {
       return refreshTokens({ tokenEndpoint: cfg.tokenEndpoint, clientId: cfg.clientId }, refreshToken);
     },
     keep: (sub, tokens) => this.updateTokensFor(sub, tokens)?.accessToken ?? null,
-    back: () => undefined,
+    back: () => signInBack(),
   });
 
   // --- subscription -------------------------------------------------------
