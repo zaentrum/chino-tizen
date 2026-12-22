@@ -72,18 +72,23 @@ test('each language chip of the line above a switch reaches it with DOWN, and UP
   await still(page);
   // UP enters the subtitle languages' last line at its left end (never press
   // LEFT there: it would open the rail). Then chip by chip to its right end.
+  const top = async (): Promise<number> => (await page.locator('[data-focused="true"]').boundingBox())!.y;
   const first = await focused(page);
+  const line = await top();
   const seen: string[] = [];
-  for (let i = 0; i < 12; i++) {
+  while (seen.length < 12) {
     const chip = await focused(page);
-    if (chip === seen[seen.length - 1]) break;
+    // RIGHT from the line's last chip stays, or leaves the line.
+    if (chip === seen[seen.length - 1] || (await top()) !== line) break;
     seen.push(chip);
     await press(page, 'down');
     await expectFocused(page, SWITCH, `DOWN from ${chip}`);
     await press(page, 'up');
     await expectFocused(page, first, 'UP goes back to the chips');
-    for (let j = 0; j < seen.length; j++) await press(page, 'right');
-    await still(page);
+    for (let j = 0; j < seen.length; j++) {
+      await press(page, 'right');
+      await still(page);
+    }
   }
   expect(seen.length, 'chips on the line').toBeGreaterThan(1);
 });
