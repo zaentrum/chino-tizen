@@ -32,9 +32,16 @@ export function closed(state: AccountsState): AccountsState {
  *  is the open account. */
 export function withAccount(state: AccountsState, account: Account, open: boolean, at: number): AccountsState {
   const held = state.accounts.find((a) => a.sub === account.sub);
-  const kept: Account = { ...account, lastUsedAt: held?.lastUsedAt };
+  const kept: Account = { ...account, lastUsedAt: held?.lastUsedAt, lockSet: held?.lockSet };
   const next = { accounts: [...state.accounts.filter((a) => a.sub !== account.sub), kept], activeSub: state.activeSub };
   return open ? opened(next, account.sub, at) : next;
+}
+
+/** The server's answer to whether `sub` has a code, kept with the account;
+ *  the same answer, or a sub the TV doesn't hold, changes nothing. */
+export function withLock(state: AccountsState, sub: string, lockSet: boolean): AccountsState {
+  if (!state.accounts.some((a) => a.sub === sub && a.lockSet !== lockSet)) return state;
+  return { ...state, accounts: state.accounts.map((a) => (a.sub === sub ? { ...a, lockSet } : a)) };
 }
 
 /** The accounts as who's watching shows them: the one used last first, those

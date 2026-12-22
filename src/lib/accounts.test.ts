@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Account } from '../auth/types.ts';
-import { atStart, closed, lastUsedFirst, opened, withAccount, type AccountsState } from './accounts.ts';
+import { atStart, closed, lastUsedFirst, opened, withAccount, withLock, type AccountsState } from './accounts.ts';
 
 // The accounts on the TV and which of them is open (docs/chino, 3.1, 3.5).
 
@@ -51,5 +51,14 @@ test('a sign-in opens its account; one signed in again stays one account, with t
   const again = withAccount(second, account('a', { accessToken: 'new' }), false, 5);
   assert.deepEqual(subs(again.accounts), ['b', 'a']);
   assert.equal(again.activeSub, 'b');
-  assert.deepEqual(again.accounts.find((a) => a.sub === 'a'), account('a', { accessToken: 'new', lastUsedAt: 3 }));
+  assert.deepEqual(again.accounts.find((a) => a.sub === 'a'), account('a', { accessToken: 'new', lastUsedAt: 3, lockSet: undefined }));
+});
+
+test('3.5.5: whether an account has a code is kept with it, also over a new sign-in', () => {
+  const one = state('a', account('a'), account('b'));
+  const locked = withLock(one, 'b', true);
+  assert.deepEqual(locked.accounts.map((a) => a.lockSet), [undefined, true]);
+  assert.equal(withLock(locked, 'b', true), locked);
+  assert.equal(withLock(locked, 'x', true), locked);
+  assert.equal(withAccount(locked, account('b', { accessToken: 'new' }), true, 9).accounts.find((a) => a.sub === 'b')?.lockSet, true);
 });

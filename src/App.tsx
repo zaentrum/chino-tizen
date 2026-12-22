@@ -12,13 +12,14 @@
 // FocusProvider installs the single global D-pad keydown handler; AuthProvider
 // runs the background token-refresh timer.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { FocusProvider } from './tv/focus';
 import { AuthProvider, authStore, useAuth } from './auth/session';
 import { serverConfigStore } from './state/serverConfig';
 import { useNoticesPolling } from './state/notices';
 import { useContributionsReading } from './state/contributions';
-import { useRoute, matchRoute } from './router';
+import { useRoute, matchRoute, navigate } from './router';
+import { awayAsks } from './lib/accountLock';
 import Spinner from './components/Spinner';
 import NetworkNotice from './components/NetworkNotice';
 
@@ -112,11 +113,33 @@ function MainApp(): JSX.Element {
   }
 }
 
+/** Back at the front after 15 minutes or more away, with a code on one of the
+ *  TV's accounts: who's watching asks again (docs/chino, start, 3.5.5). It
+ *  closes the open account itself (@/screens/onboarding/AccountPickerScreen),
+ *  once the screen that was open has gone. */
+function useAskAfterAway(): void {
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const seen = (): void => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      const since = hiddenAt;
+      hiddenAt = null;
+      if (awayAsks(authStore.getAccounts(), since, Date.now())) navigate('/who?lock');
+    };
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, []);
+}
+
 /** The boot gate — reactive to route changes (via useRoute) and auth state. */
 function Root(): JSX.Element {
   const { path } = useRoute(); // re-render the gate whenever navigate()/back() changes the path
   const auth = useAuth();
   useCrashDrain(); // install crash drain + flush pending reports once, at root
+  useAskAfterAway();
 
   const hasServer = useSyncExternalStore(serverConfigStore.subscribe, () => serverConfigStore.get() != null);
   const route = matchRoute(path).name;

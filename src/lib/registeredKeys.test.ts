@@ -24,6 +24,16 @@ const TIZEN_NAME: Record<string, string> = {
   COLOR_GREEN: 'ColorF1Green',
   COLOR_YELLOW: 'ColorF2Yellow',
   COLOR_BLUE: 'ColorF3Blue',
+  DIGIT_ZERO: '0',
+  DIGIT_ONE: '1',
+  DIGIT_TWO: '2',
+  DIGIT_THREE: '3',
+  DIGIT_FOUR: '4',
+  DIGIT_FIVE: '5',
+  DIGIT_SIX: '6',
+  DIGIT_SEVEN: '7',
+  DIGIT_EIGHT: '8',
+  DIGIT_NINE: '9',
 };
 
 /** The screens the app shows: those App.tsx imports. */

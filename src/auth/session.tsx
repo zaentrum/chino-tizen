@@ -12,7 +12,7 @@ import type { Account, ServerConfig, Tokens } from './types';
 import { Renewals } from '@/lib/renewal';
 import { RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
 import { appNetwork, signInBack } from '@/state/network';
-import { atStart, closed, opened, withAccount, type AccountsState } from '@/lib/accounts';
+import { atStart, closed, opened, withAccount, withLock, type AccountsState } from '@/lib/accounts';
 
 // localStorage keys. The server config is written by @/state's
 // serverConfigStore; the session reads it (token endpoint + client id) to
@@ -61,6 +61,11 @@ function readServerConfig(): ServerConfig | null {
 }
 
 type Listener = () => void;
+
+/** An account's sign-in as a request needs it: its access token, 'refused'
+ *  where the sign-in service says it has ended, or null where there is none to
+ *  send and no such answer. */
+export type SignIn = { token: string } | 'refused' | null;
 
 /**
  * The session singleton. Holds the account list + active sub in memory
@@ -139,6 +144,14 @@ class AuthStore {
    *  account becomes the open one. Mirrors AccountStore.setActive. */
   setActive(sub: string): void {
     const next = opened(this.blob, sub, Date.now());
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
+  }
+
+  /** Keeps the server's answer to whether the account has a code. */
+  setLock(sub: string, lockSet: boolean): void {
+    const next = withLock(this.blob, sub, lockSet);
     if (next === this.blob) return;
     this.blob = next;
     this.persistAndEmit();
@@ -246,6 +259,17 @@ class AuthStore {
   /** The network is back: what waits for an answer is asked again at once. */
   networkBack(): void {
     this.renewals.networkBack();
+  }
+
+  /** The sign-in of the account `sub`, active or not, renewed where it is
+   *  about to run out, or in any case with `renew`. */
+  async signInOf(sub: string, renew = false): Promise<SignIn> {
+    const account = this.blob.accounts.find((a) => a.sub === sub);
+    const token =
+      account && !renew && Date.now() < account.expiresAt - REFRESH_SLACK_MS
+        ? account.accessToken
+        : (await this.renewals.renew(sub)).token;
+    return token ? { token } : null;
   }
 }
 

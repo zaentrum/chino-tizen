@@ -73,3 +73,11 @@ export async function leftTimes(page: Page, times: number): Promise<void> {
 }
 
 export const whoHeading = (page: Page) => page.getByRole('heading', { name: "who's watching?" });
+
+/** The account `name` has opened: who's watching is gone, and the top bar has
+ *  its avatar. (Who's watching's own tile carries the name and an avatar too,
+ *  so the avatar alone says nothing while an account is still being opened.) */
+export async function opensAs(page: Page, name: string): Promise<void> {
+  await expect(whoHeading(page)).toHaveCount(0);
+  await expect(page.locator(`[aria-label="${name}"] [data-avatar]`)).toBeVisible();
+}

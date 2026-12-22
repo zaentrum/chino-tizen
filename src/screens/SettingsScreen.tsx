@@ -25,7 +25,7 @@
 // page is one vertical scroll region so the focus engine's scrollIntoView keeps
 // the focused row on screen as the user walks down it.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogOut, Users, Server, Plus, Minus, MessageSquareWarning, Trash2, ShieldCheck } from 'lucide-react';
 import { PRIVACY, PRIVACY_FROM_SETTINGS, PRIVACY_POLICY } from '@/lib/privacyWords';
 import { Frame } from '@/components/Frame';
@@ -33,10 +33,14 @@ import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { keepHere, leftHere } from '@/tv/returning';
-import { back, navigate } from '@/router';
+import { back, navigate, replace } from '@/router';
 import { useCoversTopBar } from '@/state/network';
 import { useSettings } from '@/state/settings';
 import { authStore, useAuth } from '@/auth/session';
+import type { Account } from '@/auth/types';
+import { EnterCodeDialog } from '@/components/EnterCodeDialog';
+import { howToOpen } from '@/state/accountLock';
+import { CODE_WORDS } from '@/lib/accountWords';
 import { serverConfigStore } from '@/state/serverConfig';
 import {
   bugReporter,
@@ -771,12 +775,67 @@ function ReportProblemDialog({ onClose }: { onClose: () => void }): JSX.Element 
 
 /**
  * Switch-account picker. Lists the signed-in accounts (ENTER makes one active
- * and closes) plus an "Add account" row that opens the sign-in code for the
- * same server. Mirrors the account-switch affordance the androidtv Settings
- * exposes via onSwitchAccount.
+ * and closes; one with a code asks for it first, and then opens on home,
+ * 3.5.5) plus an "Add account" row that opens the sign-in code for the same
+ * server. Mirrors the account-switch affordance the androidtv Settings exposes
+ * via onSwitchAccount.
  */
 function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const { accounts, account } = useAuth();
+  // The account whose code is asked, and the row the list then comes back to.
+  const [asking, setAsking] = useState<Account | null>(null);
+  const [backTo, setBackTo] = useState<string | null>(null);
+  // The accounts the server gave no answer about when they were chosen.
+  const [unanswered, setUnanswered] = useState<Record<string, boolean>>({});
+  // The account being opened; closing the list drops the answer.
+  const wanted = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      wanted.current = null;
+    },
+    [],
+  );
+
+  const signInAgain = (): void => {
+    keepHere({ focus: SWITCH_ACCOUNT_KEY });
+    navigate('/settings/add-account');
+  };
+
+  const pick = async (sub: string): Promise<void> => {
+    if (wanted.current !== null) return;
+    if (sub === account?.sub) {
+      onClose();
+      return;
+    }
+    wanted.current = sub;
+    const how = await howToOpen(sub);
+    if (wanted.current !== sub) return;
+    wanted.current = null;
+    if (how === 'open') {
+      authStore.setActive(sub);
+      onClose();
+    } else if (how === 'code') setAsking(authStore.getAccounts().find((a) => a.sub === sub) ?? null);
+    else if (how === 'signIn') signInAgain();
+    else setUnanswered((was) => ({ ...was, [sub]: true }));
+  };
+
+  if (asking) {
+    return (
+      <EnterCodeDialog
+        account={asking}
+        onOpened={() => {
+          authStore.setActive(asking.sub);
+          replace('/');
+        }}
+        onClose={() => {
+          setBackTo(asking.sub);
+          setAsking(null);
+        }}
+        onRefused={signInAgain}
+      />
+    );
+  }
+
   return (
     <DialogCard>
       <p className={`${MENU_HEADING} pb-2 uppercase tracking-wide`}>
@@ -786,20 +845,17 @@ function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element 
         <DialogRow
           key={a.sub}
           label={a.name + (a.sub === account?.sub ? '  ·  current' : '')}
-          sublabel={a.email}
-          autoFocus={i === 0}
-          onEnter={() => {
-            authStore.setActive(a.sub);
-            onClose();
-          }}
+          sublabel={unanswered[a.sub] ? CODE_WORDS.needsServer : a.email}
+          autoFocus={backTo === null ? i === 0 : a.sub === backTo}
+          onEnter={() => void pick(a.sub)}
         />
       ))}
       <DialogRow
         label="Add account"
         autoFocus={accounts.length === 0}
         onEnter={() => {
-          keepHere({ focus: SWITCH_ACCOUNT_KEY });
-          navigate('/settings/add-account');
+          wanted.current = null;
+          signInAgain();
         }}
       />
     </DialogCard>

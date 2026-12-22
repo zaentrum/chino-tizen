@@ -18,6 +18,9 @@ export interface Account {
   expiresAt: number;
   /** When it was last opened, epoch millis: who's watching's order. */
   lastUsedAt?: number;
+  /** The server's last answer to whether the account has a code (3.5.5):
+   *  the answer only, never a code. Absent until it has said. */
+  lockSet?: boolean;
 }
 
 /** Raw OAuth/OIDC token-endpoint response (snake_case wire fields). */

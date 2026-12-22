@@ -1,24 +1,28 @@
-// Who's watching (docs/chino, start, 3.5.3, figure 3.10; change 3.C11): the
-// accounts on the TV, the one used last first and focused, and add account.
-// OK opens home as the account; holding OK asks whether to remove it from
-// this TV. The app shows it as it starts with two accounts or more, from the
-// avatar in the top bar, and wherever no account is open (@/App). RETURN
-// closes the question; else it goes back to where the screen was opened from,
-// and where nobody is open it leaves the app.
+// Who's watching (docs/chino, start, 3.5, figure 3.10; changes 3.C11 and
+// 3.C16): the accounts on the TV, the one used last first and focused, and add
+// account. OK opens home as the account, after its code where it has one;
+// holding OK asks whether to remove it from this TV. The app shows it as it
+// starts with two accounts or more, from the avatar in the top bar, after 15
+// minutes away where an account has a code, and wherever no account is open
+// (@/App). RETURN closes what is asked; else it goes back to where the screen
+// was opened from, and where nobody is open it leaves the app.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { authStore, useAuth } from '@/auth/session';
 import type { Account } from '@/auth/types';
 import { AccountAvatar } from '@/components/AccountAvatar';
 import { DIALOG_SCRIM, QUESTION_CARD, QUESTION_TEXT, QUESTION_TITLE } from '@/components/dialogFaces';
+import { EnterCodeDialog } from '@/components/EnterCodeDialog';
+import { Spinner } from '@/components/Spinner';
 import { FocusButton } from './shared';
 import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { backOrHome, navigate, replace } from '@/router';
+import { backOrHome, navigate, replace, useRoute } from '@/router';
 import { leaveApp } from '@/tv/tizen';
+import { howToOpen, learnLock } from '@/state/accountLock';
 import { lastUsedFirst } from '@/lib/accounts';
-import { REMOVE_WORDS, WHO_WORDS } from '@/lib/accountWords';
+import { CODE_WORDS, REMOVE_WORDS, WHO_WORDS } from '@/lib/accountWords';
 
 /** An avatar's side, CSS px on the 1920-wide page (figure 3.10). */
 const AVATAR = 224;
@@ -27,10 +31,44 @@ const tileKey = (sub: string): string => `who-${sub}`;
 
 export default function AccountPickerScreen(): JSX.Element {
   const { accounts, account: open } = useAuth();
+  const { path } = useRoute();
   const [removing, setRemoving] = useState<Account | null>(null);
-  // Where the focus goes once the question has closed.
+  // The account whose code is asked.
+  const [asking, setAsking] = useState<Account | null>(null);
+  // Where the focus goes once a question has closed.
   const [focusAt, setFocusAt] = useState<string | null>(null);
+  // The accounts whose code the server gave no answer about.
+  const [unanswered, setUnanswered] = useState<Record<string, boolean>>({});
+  // The account that is being opened, while the server is asked. What is asked
+  // of another since, or leaving the screen, drops the answer.
+  const [opening, setOpening] = useState<string | null>(null);
+  const wanted = useRef<string | null>(null);
   const shown = lastUsedFirst(accounts);
+
+  // Back after 15 minutes away (@/App): nobody is open. Closed only here, once
+  // the screen that was open has gone and sent what it had to as its account.
+  useEffect(() => {
+    if (window.location.search !== '?lock') return;
+    authStore.close();
+    replace('/who');
+  }, [path]);
+
+  // What the server says of each account's code, asked as the screen opens.
+  useEffect(() => {
+    let here = true;
+    const held = authStore.getAccounts();
+    if (held.length > 1) {
+      for (const { sub } of held) {
+        void learnLock(sub).then((learned) => {
+          if (here) setUnanswered((was) => ({ ...was, [sub]: learned === 'noAnswer' }));
+        });
+      }
+    }
+    return () => {
+      here = false;
+      wanted.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (focusAt === null) return;
@@ -50,9 +88,39 @@ export default function AccountPickerScreen(): JSX.Element {
     { leavesApp: !open && !removing },
   );
 
-  const pick = (sub: string): void => {
+  const openAs = (sub: string): void => {
     authStore.setActive(sub);
     replace('/');
+  };
+
+  const pick = async (sub: string): Promise<void> => {
+    if (wanted.current !== null) return;
+    // The account that is open is open already.
+    if (sub === open?.sub) {
+      replace('/');
+      return;
+    }
+    wanted.current = sub;
+    setOpening(sub);
+    const how = await howToOpen(sub);
+    if (wanted.current !== sub) return;
+    wanted.current = null;
+    setOpening(null);
+    if (how === 'open') openAs(sub);
+    else if (how === 'code') setAsking(authStore.getAccounts().find((a) => a.sub === sub) ?? null);
+    else if (how === 'signIn') navigate('/who/add');
+    else setUnanswered((was) => ({ ...was, [sub]: true }));
+  };
+
+  /** Something else was asked for: an account still being opened isn't. */
+  const leaveOpening = (): void => {
+    wanted.current = null;
+    setOpening(null);
+  };
+
+  const closeCode = (sub: string): void => {
+    setAsking(null);
+    setFocusAt(sub);
   };
 
   const remove = (gone: Account): void => {
@@ -79,11 +147,29 @@ export default function AccountPickerScreen(): JSX.Element {
             key={account.sub}
             account={account}
             autoFocus={i === 0}
-            onSelect={() => pick(account.sub)}
-            onRemove={() => setRemoving(account)}
+            busy={opening === account.sub}
+            // Without the server an account with a code can't be chosen; one
+            // whose last answer was no code opens as with it (3.5.5).
+            needsServer={
+              accounts.length > 1 &&
+              unanswered[account.sub] === true &&
+              account.lockSet !== false &&
+              account.sub !== open?.sub
+            }
+            onSelect={() => void pick(account.sub)}
+            onRemove={() => {
+              leaveOpening();
+              setRemoving(account);
+            }}
           />
         ))}
-        <AddTile onSelect={() => navigate('/who/add')} autoFocus={shown.length === 0} />
+        <AddTile
+          onSelect={() => {
+            leaveOpening();
+            navigate('/who/add');
+          }}
+          autoFocus={shown.length === 0}
+        />
       </div>
 
       {removing ? (
@@ -94,6 +180,17 @@ export default function AccountPickerScreen(): JSX.Element {
             setFocusAt(removing.sub);
           }}
           onRemove={() => remove(removing)}
+        />
+      ) : null}
+      {asking ? (
+        <EnterCodeDialog
+          account={asking}
+          onOpened={() => openAs(asking.sub)}
+          onClose={() => closeCode(asking.sub)}
+          onRefused={() => {
+            setAsking(null);
+            navigate('/who/add');
+          }}
         />
       ) : null}
     </main>
@@ -107,11 +204,15 @@ const TILE = 'tv-account flex w-[320px] flex-col items-center py-2 outline-none'
 function AccountTile({
   account,
   autoFocus,
+  busy,
+  needsServer,
   onSelect,
   onRemove,
 }: {
   account: Account;
   autoFocus: boolean;
+  busy: boolean;
+  needsServer: boolean;
   onSelect: () => void;
   onRemove: () => void;
 }): JSX.Element {
@@ -122,13 +223,29 @@ function AccountTile({
     focusKey: tileKey(account.sub),
   });
   return (
-    <button ref={ref} type="button" data-focused={focused} aria-label={account.name} className={TILE}>
-      <span className="tv-account-face flex">
-        <AccountAvatar name={account.name} email={account.email} size={AVATAR} unit="px" />
+    <button
+      ref={ref}
+      type="button"
+      data-focused={focused}
+      aria-label={account.name}
+      aria-disabled={needsServer || undefined}
+      aria-busy={busy || undefined}
+      className={TILE}
+    >
+      <span className="tv-account-face relative flex">
+        <span className={`flex ${needsServer ? 'opacity-40' : ''}`}>
+          <AccountAvatar name={account.name} email={account.email} size={AVATAR} unit="px" />
+        </span>
+        {busy ? (
+          <span className="absolute bottom-0 left-0 right-0 top-0 flex items-center justify-center bg-black/60">
+            <Spinner fullscreen={false} />
+          </span>
+        ) : null}
       </span>
       <span className={`mt-5 max-w-[288px] truncate text-[30px] ${focused ? 'text-fg' : 'text-text'}`}>
         {account.name}
       </span>
+      {needsServer ? <span className="mt-1 text-[24px] text-muted">{CODE_WORDS.needsServer}</span> : null}
     </button>
   );
 }
