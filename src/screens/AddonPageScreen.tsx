@@ -133,9 +133,9 @@ function PageOf({
   // What a read again changed, told once: a step, an end (19.8).
   const heard = useHeard(told.text, told.at);
   const { actions, shown: acts } = usePageActions(c, values, readAgain);
-  // The row whose actions show: its focusKey, and its count of the reads that
-  // closed them, as they opened; null for none.
-  const [menu, setMenu] = useState<{ row: string; closes: number } | null>(null);
+  // The row whose actions show: its focusKey, its count of the reads that
+  // closed them and what it held, as they opened; null for none.
+  const [menu, setMenu] = useState<{ row: string; closes: number; item: ListItem } | null>(null);
   // Where the focus goes once the row's actions and the question are gone:
   // the row, or the button that asked.
   const giveBack = useRef<string | null>(null);
@@ -149,15 +149,16 @@ function PageOf({
   );
   // Where the row of the focusKey `row` stands now; -1 where it left.
   const placeOfRow = (row: string): number => rows.keys.indexOf(row.slice(ROW_FOCUS.length));
-  // The row of the open actions as the content holds it now, so that a read
-  // again changes what they offer and send (19.8); null once the row left or
-  // has no action any more, or one of the rows known by the same left, so
-  // that which it is may be another (followRows): each closes them.
+  // The open actions show, and a press sends, what their row held as they
+  // opened, whatever a read brings meanwhile, as chino-web's menu does; one
+  // that asks first is asked only while its row still offers it (below). They
+  // close once the row left or has no action any more, or one of the rows
+  // known by the same left (followRows).
   const menuItem = useMemo((): ListItem | null => {
     if (menu === null || reachable.shows !== 'content' || reachable.content.template !== 'list') return null;
     const at = placeOfRow(menu.row);
-    const item = reachable.content.items[at];
-    return item && item.actions.length > 0 && rows.closes[at] === menu.closes ? item : null;
+    const now = reachable.content.items[at];
+    return now && now.actions.length > 0 && rows.closes[at] === menu.closes ? menu.item : null;
   }, [menu, reachable, rows]);
   useEffect(() => {
     if (menu !== null && menuItem === null) setMenu(null);
@@ -174,7 +175,7 @@ function PageOf({
   const onActions: OnActions = (item, row) => {
     if (item.actions.some((a) => actions.busy(a))) return;
     giveBack.current = row;
-    setMenu({ row, closes: rows.closes[placeOfRow(row)] });
+    setMenu({ row, closes: rows.closes[placeOfRow(row)], item });
   };
   // Picked, an action is pressed as a button is; the focus goes back to the
   // row, past the question too.

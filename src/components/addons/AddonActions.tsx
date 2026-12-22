@@ -33,7 +33,6 @@ import { useAuth } from '@/auth/session';
 import {
   PageActions,
   actionsFor,
-  destroysUnasked,
   questionOf,
   sendAction,
   type ActionsShown,
@@ -43,7 +42,7 @@ import {
 import { TV_TIMERS, contentPath, type ContentAction, type ListItem } from '@/lib/contributionContent';
 import type { Contribution } from '@/lib/contributions';
 import { calls, contributionsStore, placeAccount } from '@/state/contributions';
-import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 
 /** A page's actions, and what they show: for the page of `c` opened with
@@ -216,16 +215,6 @@ export function RowActions({ item, onPick, onClose }: { item: ListItem; onPick: 
   useLayoutEffect(() => {
     focusKey(rowActionKey(item.actions[0]));
   }, []);
-  // Read again without the action that had the focus: the first that is safe
-  // to take it does, and where none is, the actions close - the focus never
-  // moves by itself onto one that destroys without asking.
-  const offered = item.actions.map((a) => a.key).join(' ');
-  useLayoutEffect(() => {
-    if (focusedElement() !== null) return;
-    const safe = item.actions.find((a) => !destroysUnasked(a));
-    if (safe) focusKey(rowActionKey(safe));
-    else onClose();
-  }, [offered]);
   return (
     <Layer role="dialog" aria-label={actionsFor(item.title)}>
       <div className={MENU_CARD} data-row-actions="">
