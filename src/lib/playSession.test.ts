@@ -472,6 +472,27 @@ test('the limit is not applied to a title that plays: a background try that find
   p.close();
 });
 
+test('a retry that is answered title_not_found does not end a title that is playing', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  let gone = true;
+  srv.answer = (a) => {
+    if (a.path.endsWith('/beat')) return { status: 410, body: { error: 'session_ended', by: 'timeout' } };
+    return gone && a.method === 'POST' ? { status: 404, body: { error: 'title_not_found' } } : undefined;
+  };
+  await pass(30_000);
+  await settle();
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.deepEqual(at.renewed, [null]);
+  // The tries go on.
+  gone = false;
+  await pass(10_000);
+  assert.equal(p.state.kind, 'open');
+  p.close();
+});
+
 test('a paused player that plays on to find the limit reached keeps playing', async (t) => {
   const pass = clock(t);
   const srv = server();

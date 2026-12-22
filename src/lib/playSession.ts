@@ -360,9 +360,10 @@ export class PlaySession {
       if (answer.kind === 'open') this.end(answer.session.id);
       return 'ended';
     }
-    // The limit is checked as a title is opened, never while it plays: a
-    // session wanted back that finds it reached is tried for again.
-    const opened: Opened = answer.kind === 'busy' && this.held ? { kind: 'none' } : answer;
+    // The limit is checked as a title is opened, never while it plays, and a
+    // title that plays is not ended by a title_not_found either: a session
+    // wanted back that is told so is tried for again.
+    const opened: Opened = (answer.kind === 'busy' || answer.kind === 'missing') && this.held ? { kind: 'none' } : answer;
     // A server known to keep sessions that gave no answer: as for a lost one.
     if (!this.away && opened.kind === 'none' && opened.unanswered && this.d.keepers.has(this.d.base)) this.held = true;
     // The app was hidden while the opening was under way: nothing is held for
