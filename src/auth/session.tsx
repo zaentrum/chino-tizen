@@ -12,6 +12,7 @@ import type { Account, ServerConfig, Tokens } from './types';
 import { Renewals } from '@/lib/renewal';
 import { RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
 import { appNetwork, signInBack } from '@/state/network';
+import { atStart, closed, ended, opened, withAccount, withLock, withoutAccount, type AccountsState } from '@/lib/accounts';
 
 // localStorage keys. The server config is written by @/state's
 // serverConfigStore; the session reads it (token endpoint + client id) to
@@ -23,10 +24,7 @@ const SERVER_CONFIG_KEY = 'chino.serverConfig';
 // Refresh once we're within 60s of expiry. Mirrors TokenManager.REFRESH_SLACK_MS.
 const REFRESH_SLACK_MS = 60_000;
 
-interface AccountsBlob {
-  accounts: Account[];
-  activeSub: string | null;
-}
+type AccountsBlob = AccountsState;
 
 function readBlob(): AccountsBlob {
   try {
@@ -64,6 +62,12 @@ function readServerConfig(): ServerConfig | null {
 
 type Listener = () => void;
 
+/** An account's sign-in as a request needs it: its access token, 'refused'
+ *  where only a new sign-in brings one (the sign-in service has ended it, or
+ *  the TV has nothing to renew it with), or null where there is none to send
+ *  just now. */
+export type SignIn = { token: string } | 'refused' | null;
+
 /**
  * The session singleton. Holds the account list + active sub in memory
  * (seeded from localStorage), notifies subscribers on every mutation, and
@@ -83,6 +87,7 @@ class AuthStore {
     },
     keep: (sub, tokens) => this.updateTokensFor(sub, tokens)?.accessToken ?? null,
     back: () => signInBack(),
+    ended: (sub) => this.end(sub),
   });
 
   // --- subscription -------------------------------------------------------
@@ -119,41 +124,71 @@ class AuthStore {
   }
 
   // --- mutations ----------------------------------------------------------
+  /** As the app starts, before it draws: with two accounts or more nobody is
+   *  open (@/lib/accounts atStart). */
+  start(): void {
+    const next = atStart(this.blob, Date.now());
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
+  }
+
   /** Append a new account or update tokens of an existing one (matched by
    *  sub). setActive=true makes it the current account after sign-in.
    *  Mirrors AccountStore.addOrUpdate. */
   addOrUpdate(account: Account, setActive = false): void {
-    const without = this.blob.accounts.filter((a) => a.sub !== account.sub);
-    this.blob = {
-      accounts: [...without, account],
-      activeSub: setActive ? account.sub : this.blob.activeSub,
-    };
+    this.blob = withAccount(this.blob, account, setActive, Date.now());
     this.renewals.signedIn(account.sub);
     this.persistAndEmit();
   }
 
-  /** Sets the active account (no-op if unknown). Mirrors AccountStore.setActive. */
+  /** Sets the active account (no-op if unknown): the one place where an
+   *  account becomes the open one. Mirrors AccountStore.setActive. */
   setActive(sub: string): void {
-    if (!this.blob.accounts.some((a) => a.sub === sub)) return;
-    this.blob = { ...this.blob, activeSub: sub };
+    const next = opened(this.blob, sub, Date.now());
+    if (next === this.blob) return;
+    this.blob = next;
     this.persistAndEmit();
   }
 
-  /** Removes an account; if it was active, falls back to the first remaining.
-   *  Mirrors AccountStore.remove. */
+  /** Keeps the server's answer to whether the account has a code. */
+  setLock(sub: string, lockSet: boolean): void {
+    const next = withLock(this.blob, sub, lockSet);
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
+  }
+
+  /** Nobody is open: who's watching asks. */
+  close(): void {
+    const next = closed(this.blob);
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
+  }
+
+  /** Removes an account; if it was active, nobody is (@/lib/accounts
+   *  withoutAccount). */
   remove(sub: string): void {
-    const accounts = this.blob.accounts.filter((a) => a.sub !== sub);
-    const activeSub =
-      this.blob.activeSub === sub ? (accounts[0]?.sub ?? null) : this.blob.activeSub;
-    this.blob = { accounts, activeSub };
+    const next = withoutAccount(this.blob, sub);
+    if (next === this.blob) return;
+    this.blob = next;
     this.persistAndEmit();
   }
 
-  /** Signs out the active account (removes it). The host routes to onboarding /
-   *  the picker when no account remains. */
+  /** Signs out the active account (removes it). The app then shows who's
+   *  watching, or sign in where no account is left (@/App). */
   signOut(): void {
     const active = this.blob.activeSub;
     if (active) this.remove(active);
+  }
+
+  /** The sign-in of `sub` has ended: closed if it was open. */
+  private end(sub: string): void {
+    const next = ended(this.blob, sub);
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
   }
 
   /** Replaces just the token fields on the named account; preserves
@@ -169,6 +204,10 @@ class AuthStore {
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token ?? a.refreshToken,
         expiresAt: Date.now() + (tokens.expires_in ?? 0) * 1000,
+        // New tokens are a sign-in that holds, after a refusal too: the late
+        // answer of a renewal given up at its limit (@/lib/renewal). The
+        // account stays closed; who's watching opens it.
+        ended: false,
       };
       return updated;
     });
@@ -233,6 +272,21 @@ class AuthStore {
   /** The network is back: what waits for an answer is asked again at once. */
   networkBack(): void {
     this.renewals.networkBack();
+  }
+
+  /** The sign-in of the account `sub`, active or not, renewed where it is
+   *  about to run out, or in any case with `renew`. */
+  async signInOf(sub: string, renew = false): Promise<SignIn> {
+    const account = this.blob.accounts.find((a) => a.sub === sub);
+    const token =
+      account && !renew && Date.now() < account.expiresAt - REFRESH_SLACK_MS
+        ? account.accessToken
+        : (await this.renewals.renew(sub)).token;
+    if (token) return { token };
+    const after = this.blob.accounts.find((a) => a.sub === sub);
+    // With nothing to renew it, no later try brings a token: only a new
+    // sign-in does.
+    return after && (after.ended || !after.refreshToken) ? 'refused' : null;
   }
 }
 

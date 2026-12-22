@@ -5,7 +5,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, cardsOf, held, listOf, LIST_PATH } from '../fixtures/addons';
 import { ACCOUNT, serve, type Answer, type Answers, type Seen, type TestAccount } from '../fixtures/fakeServer';
 import { films, found, people, title } from '../fixtures/library';
-import { back, expectFocused, focused, inView, press, still, stopClock, type } from '../fixtures/remote';
+import { meAnswer, opensAs } from '../fixtures/accounts';
+import { back, expectFocused, focused, inView, openInApp, press, still, stopClock, type } from '../fixtures/remote';
 
 const SEARCH = '/api/v1/search';
 const FIND = '/api/portal/contributions/chino/sample/find';
@@ -467,10 +468,15 @@ test('another account chosen meanwhile comes back to a search of its own', async
     context,
     page,
     baseURL!,
-    addonServer({ [SEARCH]: found(films(9)), [FIND]: answerOf('find-el'), ...title({ id: 'film-1', type: 'movie', title: 'Film 1' }) }),
+    addonServer({ [SEARCH]: found(films(9)), [FIND]: answerOf('find-el'), '/api/v1/me': meAnswer, ...title({ id: 'film-1', type: 'movie', title: 'Film 1' }) }),
     [OTHER],
   );
-  await page.goto('/search');
+  // Two accounts: the app starts on who's watching, the open one first.
+  await page.goto('/');
+  await expectFocused(page, ACCOUNT.name);
+  await press(page, 'ok');
+  await opensAs(page, ACCOUNT.name);
+  await openInApp(page, '/search');
   await press(page, 'ok');
   await expectFocused(page, '1');
   await type(page, 'el');
@@ -479,12 +485,15 @@ test('another account chosen meanwhile comes back to a search of its own', async
   await expectFocused(page, /^Film 1/);
   await press(page, 'ok');
   await expect(page).toHaveURL(/\/detail\/film-1$/);
-  await page.evaluate((from) => {
-    const kept = JSON.parse(localStorage.getItem('chino.auth.accounts.v1')!) as { activeSub: string };
-    if (kept.activeSub !== from) throw new Error(`active: ${kept.activeSub}`);
-    localStorage.setItem('chino.auth.accounts.v1', JSON.stringify({ ...kept, activeSub: 'other' }));
-  }, ACCOUNT.sub);
-  await page.reload();
+  // The other account is chosen on who's watching, then the way back is
+  // walked: the title, and the search screen behind it.
+  await openInApp(page, '/who');
+  await expectFocused(page, ACCOUNT.name);
+  await press(page, 'right');
+  await expectFocused(page, OTHER.name);
+  await press(page, 'ok');
+  await opensAs(page, OTHER.name);
+  await page.goBack();
   await expectFocused(page, 'Play');
   await back(page);
   await expect(page).toHaveURL(/\/search$/);

@@ -191,7 +191,7 @@ function signIns() {
   const kept = { a: { accessToken: 'access-1', refreshToken: 'refresh-1' } as { accessToken: string; refreshToken?: string } | undefined };
   const sent: string[] = [];
   const answers: ((a: Answer<New>) => void)[] = [];
-  const seen = { back: 0 };
+  const seen = { back: 0, ended: [] as string[] };
   const renewals: Renewals<New> = new Renewals<New>({
     held: () => kept.a,
     send: (refreshToken) => {
@@ -204,6 +204,9 @@ function signIns() {
     },
     back: () => {
       seen.back += 1;
+    },
+    ended: (sub) => {
+      seen.ended.push(sub);
     },
   });
   /** A renewal, and what it came to so far. */
@@ -286,6 +289,26 @@ test('an account that left while its renewal was under way is given nothing', as
   await settle();
   assert.deepEqual(first.is, { token: null });
   assert.equal(s.kept.a, undefined);
+});
+
+test('only a refusal of the sign-in the account still holds ends it (3.C20)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const answer of [NEW, 'refused', 'unaccepted', null] as const) {
+    const s = signIns();
+    s.renew();
+    s.answers[0](answer);
+    await settle();
+    assert.deepEqual(s.seen.ended, answer === 'refused' ? ['a'] : [], String(answer));
+  }
+  // Signed in again meanwhile, or gone: the refusal is about neither.
+  for (const now of [{ accessToken: 'signed-in', refreshToken: 'signed-in-refresh' }, undefined]) {
+    const s = signIns();
+    s.renew();
+    s.kept.a = now;
+    s.answers[0]('refused');
+    await settle();
+    assert.deepEqual(s.seen.ended, [], now ? 'signed in again' : 'gone');
+  }
 });
 
 test('a refused refresh token is not sent again; a new sign-in is', async (t) => {
@@ -394,6 +417,7 @@ function onATv() {
       return tokens.access_token;
     },
     back: () => undefined,
+    ended: () => undefined,
   });
   return { kept, renewals };
 }

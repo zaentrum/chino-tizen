@@ -25,7 +25,7 @@
 // page is one vertical scroll region so the focus engine's scrollIntoView keeps
 // the focused row on screen as the user walks down it.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogOut, Users, Server, Plus, Minus, MessageSquareWarning, Trash2, ShieldCheck } from 'lucide-react';
 import { PRIVACY, PRIVACY_FROM_SETTINGS, PRIVACY_POLICY } from '@/lib/privacyWords';
 import { Frame } from '@/components/Frame';
@@ -33,11 +33,16 @@ import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { keepHere, leftHere } from '@/tv/returning';
-import { back, navigate } from '@/router';
+import { back, navigate, replace } from '@/router';
 import { useCoversTopBar } from '@/state/network';
 import { useSettings } from '@/state/settings';
 import { authStore, useAuth } from '@/auth/session';
+import type { Account } from '@/auth/types';
+import { EnterCodeDialog } from '@/components/EnterCodeDialog';
+import { howToOpen } from '@/state/accountLock';
+import { CODE_WORDS } from '@/lib/accountWords';
 import { serverConfigStore } from '@/state/serverConfig';
+import { forgetServer } from '@/state/forgetServer';
 import {
   bugReporter,
   REPORT_CATEGORIES,
@@ -76,7 +81,7 @@ const AUDIO_LANGS = [{ code: 'orig', name: 'Original' }, ...LANG_CHOICES];
 
 export default function SettingsScreen(): JSX.Element {
   const { settings, set } = useSettings();
-  const { account, accounts, signOut } = useAuth();
+  const { account, signOut } = useAuth();
 
   // At most one overlay is open at a time. BACK closes the open overlay first,
   // then (when none is open) routes back to the previous screen.
@@ -125,13 +130,11 @@ export default function SettingsScreen(): JSX.Element {
     ?.replace(/^https?:\/\//, '')
     .replace(/\/.*$/, '');
 
-  // Change server: the saved server's OIDC issuer no longer matches the next
-  // one, so the existing accounts' tokens are useless — clear both, then drop
+  // Change server: the accounts go with the server (@/state/forgetServer), then
   // back to onboarding (App.tsx renders Add-Server when no server is
   // configured). Mirrors androidtv's onChangeServer contract.
   const changeServer = (): void => {
-    serverConfigStore.clear();
-    for (const a of accounts) authStore.remove(a.sub);
+    forgetServer();
     navigate('/');
   };
 
@@ -265,10 +268,11 @@ export default function SettingsScreen(): JSX.Element {
                   onEnter={() => setOverlay('accounts')}
                   focusKey={SWITCH_ACCOUNT_KEY}
                   autoFocus={fromAddAccount}
+                  once
                 />
-                {/* The next account takes the place of the one signed out,
-                    and the focus stays here: once a press, or a held OK signs
-                    out one account after another. */}
+                {/* Signing out shows who's watching, or sign in, under the
+                    same press: once a press, or a held OK chooses an account
+                    there too. */}
                 <ActionButton
                   label="Sign out"
                   icon={<LogOut className="h-5 w-5" />}
@@ -679,14 +683,16 @@ function DialogRow({
   onEnter,
   autoFocus,
   disabled,
+  once,
 }: {
   label: string;
   sublabel?: string;
   onEnter: () => void;
   autoFocus?: boolean;
   disabled?: boolean;
+  once?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus, disabled });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, disabled, once });
   return (
     <div
       ref={ref}
@@ -771,12 +777,67 @@ function ReportProblemDialog({ onClose }: { onClose: () => void }): JSX.Element 
 
 /**
  * Switch-account picker. Lists the signed-in accounts (ENTER makes one active
- * and closes) plus an "Add account" row that opens the sign-in code for the
- * same server. Mirrors the account-switch affordance the androidtv Settings
- * exposes via onSwitchAccount.
+ * and closes; one with a code asks for it first, and then opens on home,
+ * 3.5.5) plus an "Add account" row that opens the sign-in code for the same
+ * server. Mirrors the account-switch affordance the androidtv Settings exposes
+ * via onSwitchAccount.
  */
 function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const { accounts, account } = useAuth();
+  // The account whose code is asked, and the row the list then comes back to.
+  const [asking, setAsking] = useState<Account | null>(null);
+  const [backTo, setBackTo] = useState<string | null>(null);
+  // The accounts the server gave no answer about when they were chosen.
+  const [unanswered, setUnanswered] = useState<Record<string, boolean>>({});
+  // The account being opened; closing the list drops the answer.
+  const wanted = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      wanted.current = null;
+    },
+    [],
+  );
+
+  const signInAgain = (): void => {
+    keepHere({ focus: SWITCH_ACCOUNT_KEY });
+    navigate('/settings/add-account');
+  };
+
+  const pick = async (sub: string): Promise<void> => {
+    if (wanted.current !== null) return;
+    if (sub === account?.sub) {
+      onClose();
+      return;
+    }
+    wanted.current = sub;
+    const how = await howToOpen(sub);
+    if (wanted.current !== sub) return;
+    wanted.current = null;
+    if (how === 'open') {
+      authStore.setActive(sub);
+      onClose();
+    } else if (how === 'code') setAsking(authStore.getAccounts().find((a) => a.sub === sub) ?? null);
+    else if (how === 'signIn') signInAgain();
+    else setUnanswered((was) => ({ ...was, [sub]: true }));
+  };
+
+  if (asking) {
+    return (
+      <EnterCodeDialog
+        account={asking}
+        onOpened={() => {
+          authStore.setActive(asking.sub);
+          replace('/');
+        }}
+        onClose={() => {
+          setBackTo(asking.sub);
+          setAsking(null);
+        }}
+        onRefused={signInAgain}
+      />
+    );
+  }
+
   return (
     <DialogCard>
       <p className={`${MENU_HEADING} pb-2 uppercase tracking-wide`}>
@@ -786,20 +847,18 @@ function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element 
         <DialogRow
           key={a.sub}
           label={a.name + (a.sub === account?.sub ? '  ·  current' : '')}
-          sublabel={a.email}
-          autoFocus={i === 0}
-          onEnter={() => {
-            authStore.setActive(a.sub);
-            onClose();
-          }}
+          sublabel={unanswered[a.sub] ? CODE_WORDS.needsServer : a.email}
+          autoFocus={backTo === null ? i === 0 : a.sub === backTo}
+          onEnter={() => void pick(a.sub)}
+          once
         />
       ))}
       <DialogRow
         label="Add account"
         autoFocus={accounts.length === 0}
         onEnter={() => {
-          keepHere({ focus: SWITCH_ACCOUNT_KEY });
-          navigate('/settings/add-account');
+          wanted.current = null;
+          signInAgain();
         }}
       />
     </DialogCard>

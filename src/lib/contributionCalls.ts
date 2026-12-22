@@ -9,9 +9,10 @@
 // A call follows no redirect: a 3xx is an answer like any other refusal (the
 // browser hands it over without its status, as 0), so the bearer never goes
 // to an address the TV didn't build. A 401 is renewed once and sent again;
-// refused again, or its renewal refused, the 401 is the answer and nobody is
-// sent to sign in - portal-api isn't chino-api, and it was reached: a list
-// that shows stays. An action is a POST of its values, sent once, and once more only
+// refused again, the 401 is the answer and nobody is sent to sign in -
+// portal-api isn't chino-api, and it was reached: a list that shows stays. A
+// renewal the sign-in service refuses ends the sign-in, whoever asked for it
+// (@/auth/session). An action is a POST of its values, sent once, and once more only
 // after its 401 was renewed - never where its wait was stopped meanwhile
 // (a Stop): it isn't sent again once the TV said it wasn't answered. Whatever goes wrong on the way - the bearer's look-up, the renewal,
 // the answer's body - comes back as a rejected promise, never as an exception

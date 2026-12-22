@@ -16,6 +16,8 @@ import { TVKey } from '@/tv/keys';
 import { backOrHome, navigate, replace } from '@/router';
 import { leaveApp } from '@/tv/tizen';
 import { serverConfigStore } from '@/state/serverConfig';
+import { forgetServer } from '@/state/forgetServer';
+import { learnLock } from '@/state/accountLock';
 import { qrModules } from '@/lib/qr';
 
 /** The control that stays on the screen whatever the code does. */
@@ -63,6 +65,12 @@ async function completeSignIn(cfg: ServerConfig, tokens: Tokens, stop: Stop): Pr
     email: info ? info.email : held?.email,
   };
   authStore.addOrUpdate(account, true);
+  // With two accounts or more the TV has to know which have a code before the
+  // app is ever left, not first when who's watching is next shown (3.5.5). Not
+  // waited for: home opens at once.
+  const onTv = authStore.getAccounts();
+  if (onTv.length < 2) return;
+  for (const { sub, ended } of onTv) if (!ended) void learnLock(sub);
 }
 
 /** `adding`: opened from Add account, with an account open. That account stays
@@ -135,10 +143,11 @@ export default function DeviceCodeScreen({ adding = false }: { adding?: boolean 
   const host = cfg?.apiBase?.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') ?? '';
 
   // change server: back to connect to a server, as settings' does. The code
-  // asked for is this server's, so no more asking after it.
+  // asked for is this server's, so no more asking after it; an account kept
+  // with an ended sign-in goes with the server.
   const changeServer = (): void => {
     running.current?.stop();
-    serverConfigStore.clear();
+    forgetServer();
   };
 
   return (

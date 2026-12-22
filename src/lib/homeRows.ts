@@ -98,7 +98,12 @@ export class HomeRowsChoice {
   // The last saved choice, and the changes not yet saved, in order.
   private saved: string[];
   private queue: Change[] = [];
-  private pumping = false;
+  // A new visit starts whenever the queue is emptied for another account. What
+  // was asked in an earlier visit, also of the same account, answers for
+  // nothing now, and doesn't hold this visit's requests up.
+  private visit = 0;
+  /** The visit whose changes are being sent, or null. */
+  private pumping: number | null = null;
 
   constructor(parts: {
     account: () => string | null;
@@ -146,6 +151,7 @@ export class HomeRowsChoice {
     const now = this.account();
     if (now === this.sub) return;
     this.sub = now;
+    this.visit++;
     this.queue = [];
     this.saved = this.known();
     this.change({ hidden: this.saved, reading: false, saving: false, failed: false });
@@ -155,6 +161,7 @@ export class HomeRowsChoice {
   forget(sub: string): void {
     this.device.remove(sub);
     if (sub === this.sub) {
+      this.visit++;
       this.queue = [];
       this.saved = [];
       this.change({ hidden: [], saving: false });
@@ -166,10 +173,11 @@ export class HomeRowsChoice {
   async read(): Promise<void> {
     this.follow();
     const sub = this.sub;
-    if (!sub || this.state.reading || this.pumping) return;
+    const visit = this.visit;
+    if (!sub || this.state.reading || this.pumping === visit) return;
     this.change({ reading: true });
     await this.features.learn();
-    if (this.sub !== sub) return;
+    if (this.visit !== visit) return;
     if (this.features.offered() !== true) {
       // A server that doesn't keep the choice: nothing to read, every row shows.
       this.change({ reading: false, offered: this.features.offered() });
@@ -182,7 +190,7 @@ export class HomeRowsChoice {
     } catch {
       list = null;
     }
-    if (this.sub !== sub) return;
+    if (this.visit !== visit) return;
     if (list) {
       this.saved = list;
       this.device.set(sub, list);
@@ -201,10 +209,11 @@ export class HomeRowsChoice {
   }
 
   private async pump(): Promise<void> {
-    if (this.pumping) return;
-    this.pumping = true;
+    const visit = this.visit;
+    if (this.pumping === visit) return;
+    this.pumping = visit;
     const sub = this.sub;
-    while (this.queue.length > 0 && this.sub === sub && sub) {
+    while (this.queue.length > 0 && this.visit === visit && sub) {
       const next = this.queue[0];
       let kept: string[] | null = null;
       try {
@@ -212,7 +221,7 @@ export class HomeRowsChoice {
       } catch {
         kept = null;
       }
-      if (this.sub !== sub) break;
+      if (this.visit !== visit) break;
       if (!kept) {
         this.queue = [];
         this.change({ hidden: this.saved, saving: false, failed: true });
@@ -223,11 +232,11 @@ export class HomeRowsChoice {
       this.device.set(sub, kept);
       this.change({ hidden: this.shown(), saving: this.queue.length > 0 });
     }
-    this.pumping = false;
+    if (this.pumping === visit) this.pumping = null;
   }
 
   /** Waits for the changes on their way: for tests. */
   async settled(): Promise<void> {
-    while (this.pumping) await new Promise((done) => setTimeout(done, 0));
+    while (this.pumping === this.visit) await new Promise((done) => setTimeout(done, 0));
   }
 }

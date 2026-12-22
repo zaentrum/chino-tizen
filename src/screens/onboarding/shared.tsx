@@ -24,6 +24,8 @@ interface FocusButtonProps {
   className?: string;
   /** The key the focus is given back by (@/tv/focus focusKey). */
   focusKey?: string;
+  /** Acts on a fresh press of OK only: a question's button. */
+  once?: boolean;
 }
 
 /** A D-pad focusable button. Disabled buttons are skipped by the focus engine. */
@@ -36,9 +38,11 @@ export function FocusButton({
   variant = 'default',
   className,
   focusKey,
+  once,
 }: FocusButtonProps): JSX.Element {
   const { ref, focused } = useFocusable({
     focusKey,
+    once,
     onEnter: () => {
       if (!disabled) onEnter();
     },

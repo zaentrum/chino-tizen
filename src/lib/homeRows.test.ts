@@ -199,3 +199,119 @@ test('16.C28: the group is offered only where /api/config says features.home_row
   assert.deepEqual(hiddenInUse(choice.get()), [], 'a list the TV knew is not used where the server keeps none');
   assert.deepEqual(hiddenInUse({ hidden: ['next-up'], offered: true }), ['next-up']);
 });
+
+/** Two accounts on one TV, each with its own list on the server; a request
+ *  goes as the account that is open when it is made. */
+function twoAccounts() {
+  const servers = { a: keeper([]), b: keeper([]) };
+  const dev = device();
+  const open: { sub: 'a' | 'b' } = { sub: 'a' };
+  const choice = new HomeRowsChoice({
+    account: () => open.sub,
+    server: { read: () => servers[open.sub].server.read(), write: (p) => servers[open.sub].server.write(p) },
+    device: dev,
+    features: ON,
+  });
+  const switchTo = async (sub: 'a' | 'b') => {
+    open.sub = sub;
+    choice.follow();
+    await choice.read();
+  };
+  return { ...servers, dev, choice, switchTo };
+}
+
+for (const first of ['the earlier save', 'the newer save'] as const) {
+  test(`#76: another account's change is sent while a save of the account before it runs; ${first} answers first`, async () => {
+    const { a, b, dev, choice, switchTo } = twoAccounts();
+    await choice.read();
+    choice.set('next-up', false);
+    await tick();
+    await switchTo('b');
+    choice.set('top-rated', false);
+    await tick();
+    assert.deepEqual(b.wrote, [patchOf('top-rated', false)], 'sent without waiting for the earlier save');
+
+    if (first === 'the earlier save') {
+      a.gates[0].resolve();
+      await tick();
+      assert.deepEqual(choice.get(), { hidden: ['top-rated'], offered: true, reading: false, saving: true, failed: false });
+      b.gates[0].resolve();
+    } else {
+      b.gates[0].resolve();
+      await tick();
+      assert.equal(choice.get().saving, false);
+      a.gates[0].resolve();
+    }
+    await choice.settled();
+    await tick();
+    assert.deepEqual(choice.get(), { hidden: ['top-rated'], offered: true, reading: false, saving: false, failed: false });
+    assert.deepEqual(dev.get('b'), ['top-rated']);
+  });
+
+  test(`#76: back on the first account, its new change is sent while its earlier save runs; ${first} answers first`, async () => {
+    const { a, b, dev, choice, switchTo } = twoAccounts();
+    await choice.read();
+    choice.set('next-up', false);
+    await tick();
+    await switchTo('b');
+    await switchTo('a');
+    choice.set('top-rated', false);
+    await tick();
+    assert.deepEqual(a.wrote, [patchOf('next-up', false), patchOf('top-rated', false)]);
+    assert.deepEqual(b.wrote, []);
+
+    if (first === 'the earlier save') {
+      a.gates[0].resolve();
+      await tick();
+      // Its answer takes nothing off what was queued since.
+      assert.deepEqual(choice.get(), { hidden: ['top-rated'], offered: true, reading: false, saving: true, failed: false });
+      a.gates[1].resolve();
+      await choice.settled();
+      assert.deepEqual(choice.get().hidden, ['next-up', 'top-rated']);
+    } else {
+      a.gates[1].resolve();
+      await choice.settled();
+      assert.deepEqual(choice.get().hidden, ['top-rated']);
+      a.gates[0].resolve();
+      await tick();
+      assert.deepEqual(choice.get().hidden, ['top-rated'], 'the late answer changes nothing');
+    }
+    assert.equal(choice.get().saving, false);
+    assert.equal(choice.get().failed, false);
+    assert.deepEqual(dev.get('a'), choice.get().hidden);
+  });
+}
+
+test('#76: a save of an earlier visit that fails takes nothing of the newer change back', async () => {
+  const gates: ReturnType<typeof later<unknown>>[] = [];
+  let open = 'a';
+  const choice = new HomeRowsChoice({
+    account: () => open,
+    server: {
+      read: async () => ({ home_rows_hidden: [] }),
+      write: () => {
+        const gate = later<unknown>();
+        gates.push(gate);
+        return gate.promise;
+      },
+    },
+    device: device(),
+    features: ON,
+  });
+  await choice.read();
+  choice.set('next-up', false);
+  await tick();
+  open = 'b';
+  choice.follow();
+  open = 'a';
+  choice.follow();
+  choice.set('top-rated', false);
+  await tick();
+  assert.equal(gates.length, 2);
+  gates[0].reject(new Error('chino-api 500'));
+  await tick();
+  assert.deepEqual(choice.get(), { hidden: ['top-rated'], offered: true, reading: false, saving: true, failed: false });
+  gates[1].resolve({ home_rows_hidden: ['top-rated'] });
+  await choice.settled();
+  assert.deepEqual(choice.get(), { hidden: ['top-rated'], offered: true, reading: false, saving: false, failed: false });
+});

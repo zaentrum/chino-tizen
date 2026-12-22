@@ -3,9 +3,10 @@
 // the app is opened, what shows once the screen is drawn, and what the remote
 // does there first.
 import { expect, type BrowserContext, type Page } from '@playwright/test';
-import { serve, type Answers } from './fakeServer';
+import { ANNA, SAM, whoHeading } from './accounts';
+import { ACCOUNT, serve, type Answers, type TestAccount } from './fakeServer';
 import { films, people, title } from './library';
-import { expectFocused, focused, press, stopClock, type } from './remote';
+import { expectFocused, focused, hold, press, stopClock, type } from './remote';
 
 export interface Screen {
   name: string;
@@ -15,7 +16,15 @@ export interface Screen {
   drawn: (page: Page) => Promise<void>;
   /** The TV without a server added, or with one and no account signed in. */
   start?: 'no server' | 'signed out';
+  /** More accounts on the TV: with them the app starts on who's watching. */
+  others?: TestAccount[];
 }
+
+/** Who's watching, drawn: the account used last has the focus. */
+const whoIsWatching = async (page: Page): Promise<void> => {
+  await expect(whoHeading(page)).toBeVisible();
+  await expectFocused(page, ACCOUNT.name);
+};
 
 const named = (role: string, name: string, n: number) =>
   Array.from({ length: n }, (_, i) => ({ person_id: `${name.toLowerCase()}-${i + 1}`, name: `${name} ${i + 1}`, role }));
@@ -190,6 +199,34 @@ export const SCREENS: Screen[] = [
     start: 'signed out',
     drawn: sees('ABCD-EFGH'),
   },
+  { name: "who's watching", answers: {}, path: '/', others: [ANNA, SAM], drawn: whoIsWatching },
+  {
+    name: 'the question before an account is removed',
+    answers: {},
+    path: '/',
+    others: [ANNA],
+    drawn: async (page) => {
+      await whoIsWatching(page);
+      await hold(page, 'ok', 700);
+      await expectFocused(page, 'cancel');
+    },
+  },
+  {
+    name: "an account's code",
+    answers: {
+      '/api/v1/me': (route) => {
+        const anna = route.request().headers().authorization === `Bearer ${ANNA.accessToken}`;
+        return { body: { sub: anna ? ANNA.sub : ACCOUNT.sub, lock: { set: true } } };
+      },
+    },
+    path: '/',
+    others: [ANNA],
+    drawn: async (page) => {
+      await whoIsWatching(page);
+      await press(page, 'ok');
+      await expectFocused(page, '1');
+    },
+  },
 ];
 
 /** Waits until nothing on the page moves any more: what grows or fades has
@@ -215,7 +252,7 @@ export async function open(context: BrowserContext, page: Page, baseURL: string,
   await page.addInitScript(() => {
     Math.random = () => 0.5;
   });
-  await serve(context, page, baseURL, screen.answers);
+  await serve(context, page, baseURL, screen.answers, screen.others);
   if (screen.start) {
     // After the server's seeding, which runs first: what this TV lacks.
     await page.addInitScript((start) => {

@@ -16,6 +16,14 @@ export interface Account {
   refreshToken?: string;
   /** Absolute expiry, epoch millis. 0 forces an immediate refresh attempt. */
   expiresAt: number;
+  /** When it was last opened, epoch millis: who's watching's order. */
+  lastUsedAt?: number;
+  /** The server's last answer to whether the account has a code (3.5.5):
+   *  the answer only, never a code. Absent until it has said. */
+  lockSet?: boolean;
+  /** The sign-in service has ended this sign-in: the account is not opened
+   *  again before a new one. */
+  ended?: boolean;
 }
 
 /** Raw OAuth/OIDC token-endpoint response (snake_case wire fields). */
