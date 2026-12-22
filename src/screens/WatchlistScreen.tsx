@@ -35,7 +35,7 @@ import { Frame } from '@/components/Frame';
 import { FocusableCard } from '@/components/FocusableCard';
 import { Spinner } from '@/components/Spinner';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
-import { focusKey, focusedKey, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, focusedKey, showFocused, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
 import { appNetwork, useNetworkConnected, useReloadOnReturn } from '@/state/network';
@@ -418,6 +418,11 @@ export default function WatchlistScreen(): JSX.Element {
     const prefix = more ? MORE : '';
     if (first && focusKey(`${prefix}${rowIdOf(to.at)}/${first.id}`)) return;
     focusKey(more ? `${MORE}back` : `${to.at.listId}/name`);
+  }, [entries]);
+
+  // A row above that filled may have moved the focused item off the screen.
+  useEffect(() => {
+    showFocused();
   }, [entries]);
 
   // BACK: from a MORE view return to the hub; from the hub pop the route.
