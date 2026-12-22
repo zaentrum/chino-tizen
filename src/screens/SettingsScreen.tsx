@@ -25,12 +25,13 @@
 // page is one vertical scroll region so the focus engine's scrollIntoView keeps
 // the focused row on screen as the user walks down it.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogOut, Users, Server, Plus, Minus, MessageSquareWarning, Trash2, ShieldCheck } from 'lucide-react';
 import { PRIVACY, PRIVACY_FROM_SETTINGS, PRIVACY_POLICY } from '@/lib/privacyWords';
 import { Frame } from '@/components/Frame';
 import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
+import { heldFocus } from '@/tv/heldFocus';
 import { TVKey } from '@/tv/keys';
 import { keepHere, leftHere } from '@/tv/returning';
 import { back, navigate } from '@/router';
@@ -67,6 +68,9 @@ const LANG_CHOICES: { code: string; name: string }[] = [
 ];
 /** Switch account, by the key the focus is given back by. */
 const SWITCH_ACCOUNT_KEY = 'settings-switch-account';
+/** The first setting, where settings open, and home's first switch. */
+const FIRST_SETTING_KEY = 'settings-first-setting';
+const HOME_FIRST_KEY = 'settings-home-first';
 
 // Sentinel code maps to `undefined` in the store (no preference). 'off' for
 // subtitles, 'orig' for audio — the value never persists, it's just the
@@ -102,6 +106,17 @@ export default function SettingsScreen(): JSX.Element {
   }, []);
   // Opened from home's "manage home": the focus goes to the group (4.C26).
   const atHome = window.location.search.indexOf('group=home') >= 0;
+
+  // Settings open with the focus on their first setting. The group home shows
+  // once the server has said it offers the choice: the focus goes there then,
+  // unless it was moved meanwhile.
+  const held = useRef(heldFocus());
+  useEffect(() => {
+    if (!fromAddAccount) held.current.hold([FIRST_SETTING_KEY]);
+  }, [fromAddAccount]);
+  useEffect(() => {
+    if (atHome && choice.offered === true) held.current.put(() => focusKey(HOME_FIRST_KEY));
+  }, [atHome, choice.offered]);
 
   useRemoteKey(TVKey.BACK, () => {
     if (overlay) {
@@ -158,6 +173,7 @@ export default function SettingsScreen(): JSX.Element {
             subtitle="Skip recurring parts back-to-back without leaving the player. A short countdown gives you a chance to cancel before each skip fires."
           >
             <ToggleRow
+              focusKey={FIRST_SETTING_KEY}
               label="Auto-skip intros & recaps"
               help={'Skips the title sequence and any "Previously on…" recap at the top of an episode.'}
               value={settings.autoSkipIntro}
@@ -240,7 +256,7 @@ export default function SettingsScreen(): JSX.Element {
                   label={row.name}
                   value={rowShown(choice.hidden, row.id)}
                   busy={choice.reading}
-                  autoFocus={atHome && i === 0}
+                  focusKey={i === 0 ? HOME_FIRST_KEY : undefined}
                   onChange={(on) => homeRows.set(row.id, on)}
                 />
               ))}
@@ -491,18 +507,19 @@ function ToggleRow({
   help,
   value,
   busy,
-  autoFocus,
+  focusKey: key,
   onChange,
 }: {
   label: string;
   help?: string;
-  autoFocus?: boolean;
+  /** The key the focus is put there by. */
+  focusKey?: string;
   value: boolean;
   /** The value is being read or saved: the switch shows what is known and takes no OK. */
   busy?: boolean;
   onChange: (v: boolean) => void;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter: () => (busy ? undefined : onChange(!value)), autoFocus });
+  const { ref, focused } = useFocusable({ onEnter: () => (busy ? undefined : onChange(!value)), focusKey: key });
   return (
     <div className={ROW}>
       <div
