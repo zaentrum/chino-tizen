@@ -265,8 +265,8 @@ test('home: with the focus on the rail, or nowhere, the rows on the screen stay 
   await downTo(page, /^Top 1/);
   await press(page, 'left');
   await page.waitForTimeout(600);
+  await expect(page.locator('nav [data-focused="true"]')).toHaveCount(1);
   const rail = await focused(page);
-  expect(rail).not.toMatch(/^Top 1/);
   const was = await headingTop(page, 'top rated');
   await net.drop();
   net.parts.movies.set('through');
