@@ -96,10 +96,12 @@ test('a refresh token the sign-in service refused is not sent again', async ({ c
     tokens.saw(route);
     return { status: 400, body: { error: 'invalid_grant' } };
   });
-  await expect(page.getByText('Could not load this title: chino-api 401.')).toBeVisible();
+  // The sign-in has ended (3.C20): whatever is asked for, it is the sign-in.
+  const signIn = page.getByRole('heading', { name: /^sign in to / });
+  await expect(signIn).toBeVisible();
   await openInApp(page, '/');
   await openInApp(page, film.path);
-  await expect(page.getByText('Could not load this title: chino-api 401.')).toBeVisible();
+  await expect(signIn).toBeVisible();
   await page.clock.runFor(120_000);
   await page.waitForTimeout(200);
   expect(tokens.sent).toEqual(['refresh-viewer']);
