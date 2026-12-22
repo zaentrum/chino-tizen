@@ -165,12 +165,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     return () => window.clearTimeout(timer);
   }, [id, loading]);
   useEffect(() => {
-    if (loading || !item) return;
+    // Not while the title before still shows: what this entry keeps is for
+    // this title's cards.
+    if (loading || !item || item.id !== id) return;
     const mayCome = !!leftHere().focus?.startsWith('section/') && !sectionsOver;
     const toCard = giveBack(mayCome, held.current.mayGive);
     if (toCard === 'waiting') held.current.put(() => focusKey(PLAY_KEY));
     else if (toCard === 'none' && focusedElement() === null) focusKey(PLAY_KEY);
-  }, [loading, item, sectionCards, sectionsOver]);
+  }, [id, loading, item, sectionCards, sectionsOver]);
 
   // Loads again once when the network comes back, if the title is not there.
   // With the title there, only the parts that did not come are asked again.

@@ -257,6 +257,42 @@ test('BACK gives the focus back to the title of "more like this" and to the pers
   await expectFocused(page, /^Film 2/);
 });
 
+declare global {
+  interface Window {
+    __answer?: () => void;
+  }
+}
+
+test('BACK gives the title of "more like this" the focus where a section of the title left is answered just then', async ({ context, page, baseURL }) => {
+  // That section's answer waits in the page itself, with nothing but the app
+  // between its release and what it draws: the order is the same each time.
+  await page.addInitScript((body) => {
+    const real = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (String(input).indexOf('/sample/more?title=film-2') < 0) return real(input, init);
+      const answer = { status: 200, ok: true, headers: new Headers(), body: null, text: () => Promise.resolve(JSON.stringify(body)) };
+      return new Promise<Response>((resolve) => {
+        window.__answer = () => resolve(answer as unknown as Response);
+      });
+    };
+  }, answerOf('more-sintel').body);
+  await serve(context, page, baseURL!, sintel(title({ id: 'film-2', type: 'movie', title: 'Film 2' })));
+  await page.goto('/detail/demo-sintel');
+  await expectFocused(page, 'Play');
+  await press(page, 'down');
+  await expectFocused(page, /^Film 2/);
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/detail\/film-2$/);
+  await expectFocused(page, 'Play');
+  await page.waitForFunction(() => !!window.__answer);
+  // Heard after the router: the answer follows BACK at once.
+  await page.evaluate(() => addEventListener('popstate', () => window.__answer!(), { once: true }));
+  await back(page);
+  await expect(page).toHaveURL(/\/detail\/demo-sintel$/);
+  await expect(row(page)).toBeVisible();
+  await expectFocused(page, /^Film 2/);
+});
+
 /** Opens film-5 from the first card of Sintel's row and comes back, on a
  *  clock the test moves; `second` is what the row is answered then. */
 async function backFromCard(page: Page, serveWith: (answers: Answers) => Promise<Seen[]>, second: () => Answer | Promise<Answer>): Promise<void> {
