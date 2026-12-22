@@ -5,8 +5,8 @@
 // quality / audio / subtitle menus, trickplay scrub preview, mark-watched on
 // credits/95%, auto-play-next) and chino-androidtv's PlayerScreen +
 // PlayerViewModel + Trickplay (the 10-foot UX — controls auto-hide while
-// playing, UP shows them, any remote key re-shows them, DPAD seeks ±10s while
-// hidden, media keys ±30s, no resume dialog, countdown auto-skip the DPAD can
+// playing, UP and DOWN show them, any remote key re-shows them, DPAD seeks ±10s
+// while hidden, media keys ±30s, no resume dialog, countdown auto-skip the DPAD can
 // cancel).
 //
 // One player for everything: a title's extras (a trailer, a teaser, …) play
@@ -1076,6 +1076,7 @@ function Player({
       TVKey.LEFT,
       TVKey.RIGHT,
       TVKey.UP,
+      TVKey.DOWN,
       TVKey.MEDIA_FAST_FORWARD,
       TVKey.MEDIA_REWIND,
     ],
@@ -1127,6 +1128,7 @@ function Player({
           e.preventDefault();
           break;
         case TVKey.UP:
+        case TVKey.DOWN:
           // Just reveal the chrome; let the focus engine handle focus moves
           // among the now-visible buttons on subsequent presses.
           if (!chromeVisible) e.preventDefault();
