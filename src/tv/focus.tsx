@@ -916,6 +916,32 @@ export function useFocusable(opts: UseFocusableOptions = {}): UseFocusableResult
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
+  // Puts the node into the engine: as it appears, and again where React mounts
+  // the component a second time on the same node (StrictMode, `npm run dev`).
+  const attachRef = useRef((el: HTMLElement) => {
+    engine.register({
+      el,
+      onEnter: optsRef.current.onEnter ? () => optsRef.current.onEnter?.() : undefined,
+      onHold: optsRef.current.onHold ? () => optsRef.current.onHold?.() : undefined,
+      once: !!optsRef.current.once,
+      onFocus: optsRef.current.onFocus ? () => optsRef.current.onFocus?.() : undefined,
+      focusKey: optsRef.current.focusKey,
+      disabled: !!optsRef.current.disabled,
+    });
+    unsubRef.current = engine.subscribe(el, setFocused);
+    if (optsRef.current.autoFocus) {
+      // Defer one microtask so all sibling focusables from the same commit
+      // are registered first, and layout has settled for scrollIntoView.
+      // A resolved promise rather than queueMicrotask, which the engines
+      // of the TVs of 2018 to 2020 don't have (Chromium 71).
+      void Promise.resolve().then(() => {
+        if (elRef.current === el && engine.current() !== el) {
+          engine.focus(el, { scroll: optsRef.current.autoFocusScroll !== false });
+        }
+      });
+    }
+  });
+
   // Stable ref callback: register synchronously as the DOM node appears (so
   // geometry is queryable immediately and autoFocus can fire), unregister on
   // detach.
@@ -929,29 +955,7 @@ export function useFocusable(opts: UseFocusableOptions = {}): UseFocusableResult
         engine.unregister(prev);
       }
       elRef.current = el;
-      if (el) {
-        engine.register({
-          el,
-          onEnter: optsRef.current.onEnter ? () => optsRef.current.onEnter?.() : undefined,
-          onHold: optsRef.current.onHold ? () => optsRef.current.onHold?.() : undefined,
-          once: !!optsRef.current.once,
-          onFocus: optsRef.current.onFocus ? () => optsRef.current.onFocus?.() : undefined,
-          focusKey: optsRef.current.focusKey,
-          disabled: !!optsRef.current.disabled,
-        });
-        unsubRef.current = engine.subscribe(el, setFocused);
-        if (optsRef.current.autoFocus) {
-          // Defer one microtask so all sibling focusables from the same commit
-          // are registered first, and layout has settled for scrollIntoView.
-          // A resolved promise rather than queueMicrotask, which the engines
-          // of the TVs of 2018 to 2020 don't have (Chromium 71).
-          void Promise.resolve().then(() => {
-            if (elRef.current === el && engine.current() !== el) {
-              engine.focus(el, { scroll: optsRef.current.autoFocusScroll !== false });
-            }
-          });
-        }
-      }
+      if (el) attachRef.current(el);
     };
   }
 
@@ -973,12 +977,16 @@ export function useFocusable(opts: UseFocusableOptions = {}): UseFocusableResult
     }
   });
 
-  // Final cleanup on unmount.
+  // Final cleanup on unmount. StrictMode runs it once on a component that
+  // stays, and its ref is not called again: the effect puts the node back.
   useEffect(() => {
+    const kept = elRef.current;
+    if (kept && !unsubRef.current) attachRef.current(kept);
     return () => {
       const el = elRef.current;
       if (el) {
         unsubRef.current?.();
+        unsubRef.current = undefined;
         engine.unregister(el);
       }
     };
