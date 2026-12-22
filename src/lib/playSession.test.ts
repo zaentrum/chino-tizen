@@ -805,6 +805,46 @@ for (const [name, first] of [
   });
 }
 
+test('a beat on its way as the session is opened anew: what it answers of the old one is ignored', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let beat: ((a: Answer) => void) | null = null;
+  let opening: ((a: Answer) => void) | null = null;
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  srv.answer = (a) =>
+    a.path.endsWith('/beat') ? new Promise<Answer>((r) => (beat = r)) : new Promise<Answer>((r) => (opening = r));
+  await pass(30_000);
+  const reopened = p.reopen();
+  await settle();
+  // The server ended the old one as the same device asked for the next.
+  beat!({ status: 410, body: { error: 'session_ended', by: 'self' } });
+  await settle();
+  assert.notEqual(p.state.kind, 'stopped');
+  opening!({ status: 201, body: { id: 's2', stream: 'pass2', beatSeconds: 30 } });
+  await reopened;
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass2' });
+  p.close();
+});
+
+test('a stream an admin stopped while a session was on its way stays stopped', async (t) => {
+  clock(t);
+  const srv = server();
+  let opening: ((a: Answer) => void) | null = null;
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  srv.answer = (a) => (a.method === 'POST' ? new Promise<Answer>((r) => (opening = r)) : undefined);
+  const reopened = p.reopen();
+  await settle();
+  await p.gone({ by: 'admin' });
+  opening!({ status: 201, body: { id: 's2', stream: 'pass2', beatSeconds: 30 } });
+  await reopened;
+  await settle();
+  assert.equal(p.state.kind, 'stopped');
+  assert.deepEqual(srv.paths(), ['POST /', 'POST /', 'DELETE /s2']);
+  p.close();
+});
+
 test('a request of the pass answered 410: an admin stopped it, no beat is asked', async (t) => {
   clock(t);
   const srv = server();

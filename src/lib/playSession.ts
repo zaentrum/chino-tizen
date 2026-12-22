@@ -355,6 +355,11 @@ export class PlaySession {
       if (answer.kind === 'open') this.end(answer.session.id);
       return 'unknown';
     }
+    // Stopped by someone while it was on its way: it stays stopped.
+    if (this.state.kind === 'stopped') {
+      if (answer.kind === 'open') this.end(answer.session.id);
+      return 'ended';
+    }
     // The limit is checked as a title is opened, never while it plays: a
     // session wanted back that finds it reached is tried for again.
     const opened: Opened = answer.kind === 'busy' && this.held ? { kind: 'none' } : answer;
@@ -617,7 +622,10 @@ export class PlaySession {
       return 'unknown';
     }
     const { r, ended } = answer;
-    if (this.session !== s || this.closed) return 'unknown';
+    // An answer for a session that is not the current one says nothing: one
+    // that is being replaced - the server ends it as it opens the next - no
+    // more than one that was let go.
+    if (this.session !== s || this.closed || this.opening) return 'unknown';
     if (r.status === 204) {
       this.told = named;
       this.beatFailures = 0;
