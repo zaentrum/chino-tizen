@@ -406,6 +406,8 @@ const actionsOf = (page: Page) => page.getByRole('dialog', { name: 'actions for 
 test("a held OK on a row opens its actions, named for the row; the key still held picks nothing; a fresh press does", async ({ context, page, baseURL }) => {
   const sent: Sent[] = [];
   await serve(context, page, baseURL!, pages({ [`${KEPT}/actions/let-go`]: action(sent, done('Let go.')) }));
+  // The rows say how long ago: the day is held, or the golden says another one.
+  await page.clock.setFixedTime(Date.parse('2026-12-12T18:11:08Z'));
   await page.goto('/addon/sample/kept');
   await expectFocused(page, ROW);
   expect(await hold(page, 'ok', 1200)).toBeGreaterThan(5);
