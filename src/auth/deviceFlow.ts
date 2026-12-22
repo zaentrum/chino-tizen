@@ -15,7 +15,7 @@
 // (../lib/renewal.ts), and who waits for it gives up at the same moment.
 
 import type { DeviceAuthorization, ServerConfig, Tokens } from './types';
-import { boundedFetch, type Stop } from '../lib/requests.ts';
+import { aborter, boundedFetch, type Stop } from '../lib/requests.ts';
 import { RENEWAL_LIMIT_MS, signInRefused, type Answer } from '../lib/renewal.ts';
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -193,8 +193,8 @@ export async function refreshTokens(
   // longer than a request's (RENEWAL_LIMIT_MS, @/lib/renewal). Who asks for it
   // waits no longer than usual. Where the engine can't stop a request (no
   // AbortController) the renewals give it up, and still hear its late answer.
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const limit = ctrl ? setTimeout(() => ctrl.abort(), RENEWAL_LIMIT_MS) : undefined;
+  const ctrl = aborter();
+  const limit = ctrl.sent ? setTimeout(() => ctrl.abort(), RENEWAL_LIMIT_MS) : undefined;
   try {
     const body = new URLSearchParams({
       client_id: cfg.clientId,
@@ -205,7 +205,7 @@ export async function refreshTokens(
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
-      ...(ctrl ? { signal: ctrl.signal } : {}),
+      signal: ctrl.sent,
     });
     if (r.status < 200 || r.status >= 300) {
       const answer: unknown = await r.json().catch(() => null);
