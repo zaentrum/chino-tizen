@@ -204,6 +204,10 @@ class AuthStore {
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token ?? a.refreshToken,
         expiresAt: Date.now() + (tokens.expires_in ?? 0) * 1000,
+        // New tokens are a sign-in that holds, after a refusal too: the late
+        // answer of a renewal given up at its limit (@/lib/renewal). The
+        // account stays closed; who's watching opens it.
+        ended: false,
       };
       return updated;
     });

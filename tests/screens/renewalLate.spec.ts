@@ -7,6 +7,7 @@ import { expect, test, type BrowserContext, type Page, type Route } from '@playw
 import { ACCOUNT, serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { SCREENS } from '../fixtures/screens';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
+import { openSub, whoHeading } from '../fixtures/accounts';
 import { launch } from '../fixtures/network';
 import { expectFocused, focused, openInApp, press, stopClock, type } from '../fixtures/remote';
 
@@ -88,6 +89,48 @@ test('a TV that cannot stop a request takes a renewal answered after the time li
   await page.clock.runFor(10 * 60_000);
   await page.waitForTimeout(200);
   expect(tokens.sent).toEqual(['refresh-viewer']);
+});
+
+test('3.C20: a token that arrives after the refusal opens the account again, from who is watching', async ({ context, page, baseURL }) => {
+  const tokens = sentTokens();
+  const late = held();
+  await stopClock(page);
+  await serve(context, page, baseURL!, {
+    ...home.answers,
+    '/api/v1/me': { body: { sub: ACCOUNT.sub, lock: { set: false } } },
+    '/api/issuer/device': {
+      body: { device_code: 'd', user_code: 'WDJB-MJHT', verification_uri: 'https://auth.example.com/device', expires_in: 3600, interval: 600 },
+    },
+    // The first request is never answered in time; the next one, with the
+    // same token, is refused.
+    [TOKEN]: (route) => {
+      tokens.saw(route);
+      return tokens.sent.length === 1 ? late.answer : { status: 400, body: { error: 'invalid_grant' } };
+    },
+  });
+  await page.addInitScript(() => {
+    delete (window as { AbortController?: unknown }).AbortController;
+    const kept = JSON.parse(localStorage.getItem('chino.auth.accounts.v1')!) as { accounts: { expiresAt: number }[] };
+    kept.accounts[0].expiresAt = 0;
+    localStorage.setItem('chino.auth.accounts.v1', JSON.stringify(kept));
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  });
+  await page.goto(home.path);
+  await expect.poll(() => tokens.sent.length).toBe(1);
+  // Past the renewal's limit of 3 minutes, and the longest pause after it.
+  await page.clock.runFor(3 * 60_000);
+  await page.waitForTimeout(200);
+  await page.clock.runFor(61_000);
+  await expect(page.getByRole('heading', { name: /^sign in to / })).toBeVisible();
+  expect(tokens.sent).toEqual(['refresh-viewer', 'refresh-viewer']);
+
+  late.give(NEW_TOKENS);
+  await expect(whoHeading(page)).toBeVisible();
+  expect(await openSub(page)).toBe(null);
+  await expectFocused(page, ACCOUNT.name);
+  await press(page, 'ok');
+  await expect(whoHeading(page)).toHaveCount(0);
+  await expect.poll(() => openSub(page)).toBe(ACCOUNT.sub);
 });
 
 test('a refresh token the sign-in service refused is not sent again', async ({ context, page, baseURL }) => {

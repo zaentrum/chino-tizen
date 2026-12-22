@@ -417,6 +417,7 @@ function onATv() {
       return tokens.access_token;
     },
     back: () => undefined,
+    ended: () => undefined,
   });
   return { kept, renewals };
 }
