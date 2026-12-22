@@ -295,14 +295,13 @@ test('a bearer the server holds run out while the TV does not is renewed, and th
   expect(net.seen.filter((r) => r.path === '/api/issuer/token')).toHaveLength(1);
 });
 
-test('a sign-in the server does not renew ends in the sentence for it', async ({ context, page, baseURL }) => {
+test('3.C20: a sign-in the sign-in service has ended leaves the film for the sign-in, and nothing plays again', async ({ context, page, baseURL }) => {
   const s = server();
   await playing(context, page, baseURL!, s, 600_000);
   s.bearerRunsOut(false);
   s.refused.add('stream-1');
   await fail(page);
-  await expect(page.getByText(REFUSED_SIGN_IN)).toBeVisible();
-  await expect(page.getByText('Try again')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^sign in to / })).toBeVisible();
   expect(s.minted()).toBe(1);
   expect((await avplayLog(page)).opened).toHaveLength(1);
 });

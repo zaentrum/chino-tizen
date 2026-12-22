@@ -84,7 +84,9 @@ test('a bearer refused and not renewed leaves the list that shows', async ({ con
     baseURL!,
     addonServer({
       [LIST_PATH]: () => (refused ? { status: 401, body: {} } : answerOf('list')),
-      '/api/issuer/token': { status: 400, body: { error: 'invalid_grant' } },
+      // No answer about the sign-in: one that the service has ended closes the
+      // account, and its list goes with it (accountGone.spec.ts).
+      '/api/issuer/token': { status: 503, body: {} },
       [DISCOVER]: answerOf('discover'),
     }),
   );
