@@ -14,7 +14,13 @@
 //   3. search opens from its field in the bar above, its keyboard opens on
 //      OK, a letter typed on it finds the library's titles, and the focus
 //      stays on the keyboard;
-//   4. no error reached the page on the way.
+//   4. a title's screen opens, at its head, its Play focused, and moving down
+//      it pulls nothing to the top edge;
+//   5. the player's screen opens that title: the stream is opened and the
+//      scrub bar's pictures are asked for. The page is then a TV with a
+//      stand-in for AVPlay, which these builds, without a TV's codecs, stand
+//      in for;
+//   6. no error reached the page on the way.
 // A picture of each step is written into the folder given with --out.
 //
 // Usage: node tests/old-engine/check.mjs <chrome or content_shell> --expect <what it reports> [--out <dir>]
@@ -63,11 +69,62 @@ const API = {
   '/api/v1/me/watchlists': { lists: [] },
   '/api/v1/notices': { available: true, notices: [], unread: 0 },
   '/api/v1/search': { items: films.slice(0, 4), people: [] },
+  // One title with enough on its screen to scroll, and what plays it.
+  '/api/v1/items/film-1': {
+    ...films[0],
+    duration_ms: 888000,
+    description: 'A made-up film, made up for this check.',
+    genres: ['Drama'],
+    cast: Array.from({ length: 12 }, (_, i) => ({ person_id: `actor-${i + 1}`, name: `Actor ${i + 1}`, role: 'actor' })),
+  },
+  '/api/v1/items/film-1/similar': { items: films.slice(1) },
+  '/api/v1/items/film-1/progress': { position_sec: 0 },
+  '/api/v1/items/film-1/play/info': { duration_ms: 888000, mode: 'packaged', default_quality: 'auto' },
+  '/api/v1/items/film-1/subtitles': { subtitles: [] },
+  '/api/v1/items/film-1/segments': { segments: [] },
+  '/api/v1/me/stream-token': { stream_token: 'stream-1' },
 };
+
+// A Tizen TV's player, in the engine's oldest syntax: the page says it is a
+// TV, and AVPlay opens, prepares and plays without a stream. What it was asked
+// to open is in window.__opened.
+const AVPLAY = `(function () {
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, get: function () {
+    return 'Mozilla/5.0 (SMART-TV; Linux; Tizen 4.0) AppleWebKit/537.36 (KHTML, like Gecko) TV Safari/537.36';
+  } });
+  var state = 'NONE';
+  var listener = null;
+  window.__opened = [];
+  window.__ready = function () { if (listener && listener.onbufferingcomplete) listener.onbufferingcomplete(); };
+  window.webapis = { avplay: {
+    open: function (url) { window.__opened.push(url); state = 'IDLE'; },
+    close: function () { state = 'NONE'; },
+    stop: function () { state = 'IDLE'; },
+    prepare: function () { state = 'READY'; },
+    prepareAsync: function (ok) { state = 'READY'; ok(); },
+    play: function () { state = 'PLAYING'; },
+    pause: function () { state = 'PAUSED'; },
+    seekTo: function () {},
+    getDuration: function () { return 888000; },
+    getCurrentTime: function () { return 0; },
+    getState: function () { return state; },
+    setDisplayRect: function () {},
+    setListener: function (l) { listener = l; },
+    getTotalTrackInfo: function () { return []; },
+    getCurrentStreamInfo: function () { return []; },
+    setSelectTrack: function () {}
+  } };
+})();`;
+
+/** Whether the app's page is handed out as a TV's, with the player above. */
+let tv = false;
+/** Every path of chino-api the app asked for. */
+const asked = [];
 
 async function answer(req, res) {
   const url = new URL(req.url ?? '/', 'http://app');
   if (url.pathname.startsWith('/api/')) {
+    asked.push(url.pathname);
     const body = API[url.pathname];
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body ?? { error: 'not_found' }));
@@ -78,7 +135,8 @@ async function answer(req, res) {
   const asset = path.lastIndexOf('/assets/');
   const name = asset >= 0 ? path.slice(asset + 1) : 'index.html';
   try {
-    const body = await readFile(join(DIST, normalize(name).replace(/^(\.\.[/\\])+/, '')));
+    let body = await readFile(join(DIST, normalize(name).replace(/^(\.\.[/\\])+/, '')));
+    if (tv && name === 'index.html') body = String(body).replace('<head>', () => `<head><script>${AVPLAY}</script>`);
     res.writeHead(200, { 'Content-Type': TYPES[extname(name)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(body);
   } catch {
@@ -315,6 +373,44 @@ async function main() {
     await picture('3-search');
     step('the letter typed finds the library\'s four titles', !!results);
     step('the focus stays on the key typed', (await evaluate(FOCUSED)) === 'f', await evaluate(FOCUSED));
+
+    // 4. A title's screen. Its heading is where the screen opened, and what
+    // the focus moves to below is brought in without being pulled to the top.
+    const heading = `(function () {
+      var h = document.querySelector('h1');
+      return h && h.textContent === 'Film 1' ? Math.round(h.getBoundingClientRect().top) : null;
+    })()`;
+    await send('Page.navigate', { url: `${origin}/detail/film-1` });
+    const onPlay = !!(await focusedIs('Play'));
+    await picture('4-title');
+    if (!step("a title's screen is drawn with Play focused", onPlay, await evaluate(FOCUSED))) return;
+    await pause(500);
+    const head = await evaluate(heading);
+    step('it opens at its head, its title in view', head !== null && head >= 0, `heading at ${head}`);
+    await press('down');
+    await pause(500);
+    const below = await evaluate(`(function () {
+      var el = document.querySelector('[data-focused="true"]');
+      return el ? Math.round(el.getBoundingClientRect().top) : null;
+    })()`);
+    await picture('5-title-down');
+    step('DOWN brings the next into view and not to the top edge', below !== null && below > 100 && below < 1080, `focus at ${below}`);
+
+    // 5. The player.
+    tv = true;
+    await send('Page.navigate', { url: `${origin}/player/film-1` });
+    const opened = await until('!!window.__opened && window.__opened.length > 0 && window.__opened[0]');
+    step("the player opens the title's master with the stream token", /film-1\/play\/master\.m3u8\?.*stream=stream-1/.test(String(opened)), String(opened));
+    await evaluate('window.__ready && window.__ready()');
+    const drawn = !!(await until(`(function () {
+      var h = document.querySelector('h1');
+      return !!h && h.textContent === 'Film 1';
+    })()`));
+    await picture('6-player');
+    step("the player's screen is drawn with the title", drawn);
+    const pictures = '/api/v1/items/film-1/play/trickplay/thumbnails.vtt';
+    for (let i = 0; i < 100 && asked.indexOf(pictures) < 0; i++) await pause(100);
+    step("the scrub bar's pictures are asked for", asked.indexOf(pictures) >= 0);
   } catch (err) {
     step('the check ran', false, err instanceof Error ? err.message : String(err));
   } finally {
@@ -327,7 +423,8 @@ async function main() {
         .send('Runtime.evaluate', { expression: 'typeof System === "object"', returnByValue: true })
         .then((r) => r.result.value === true, () => false);
       const moduleScript = (e) =>
-        classic && e.syntax && (e.url === `${origin}/` || (/\/assets\/index-[^/]*\.js$/.test(e.url) && !e.url.includes('-legacy')));
+        classic && e.syntax &&
+        ((e.url.startsWith(`${origin}/`) && !e.url.includes('/assets/')) || (/\/assets\/index-[^/]*\.js$/.test(e.url) && !e.url.includes('-legacy')));
       const setAside = page.errors.filter(moduleScript);
       const errors = page.errors.filter((e) => !moduleScript(e));
       if (setAside.length > 0) steps.push(`     set aside: ${setAside.length} syntax errors of the module script, which this engine can't read; it runs the classic one`);
