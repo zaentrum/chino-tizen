@@ -72,4 +72,33 @@ function clear(): void {
   changed();
 }
 
-export const serverConfigStore = { get, set, clear, subscribe };
+// The servers this TV was connected to before (change 3.C5): their addresses,
+// newest first, five at most. Kept apart from the server's own entry, so that
+// forgetting the server keeps them. An address is private: none is logged.
+const RECENT_KEY = 'chino.recentServers';
+const RECENT_MAX = 5;
+
+/** What is kept; nothing where the storage can't be read or holds no list. */
+function recents(): string[] {
+  try {
+    const list: unknown = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]');
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((a, i): a is string => typeof a === 'string' && a !== '' && list.indexOf(a) === i)
+      .slice(0, RECENT_MAX);
+  } catch {
+    return [];
+  }
+}
+
+/** Puts `address` (as @/auth/bootstrap normalizes it) at the top. */
+function addRecent(address: string): void {
+  try {
+    const list = [address, ...recents().filter((a) => a !== address)].slice(0, RECENT_MAX);
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    /* storage disabled / quota — the server is just not remembered */
+  }
+}
+
+export const serverConfigStore = { get, set, clear, subscribe, recents, addRecent };
