@@ -6,9 +6,38 @@
 // app in tests/old-engine.
 import { expect, test } from '@playwright/test';
 import { asChromium56InPlace, drawn } from '../fixtures/oldEngine';
-import { open, SCREENS, settled } from '../fixtures/screens';
+import { open, SCREENS, settled, type Screen } from '../fixtures/screens';
 
-for (const screen of SCREENS) {
+// What a player shows where it may not play (17.C16), before it has one: the
+// dialog at the limit, and a title that is not there, drawn as the stopped
+// stream's screen is.
+const film = SCREENS.find((s) => s.name === 'a film')!;
+const refused = (name: string, status: number, body: unknown, words: string): Screen => ({
+  name,
+  answers: { ...film.answers, '/api/v1/play/sessions': { status, body } },
+  path: '/player/demo-sintel',
+  drawn: async (page) => {
+    await expect(page.getByText(words, { exact: true })).toBeVisible();
+  },
+});
+const PLAY_STATES: Screen[] = [
+  refused(
+    'playing elsewhere',
+    409,
+    {
+      error: 'too_many_streams',
+      maxStreams: 2,
+      sessions: [
+        { id: 'a', device: { name: 'The big television in the living room', kind: 'tv' }, title: 'Sintel', state: 'playing' },
+        { id: 'b', device: { name: 'Phone', kind: 'phone' }, title: 'Sintel', state: 'paused' },
+      ],
+    },
+    'playing elsewhere',
+  ),
+  refused('a title that is not there', 404, { error: 'title_not_found' }, "this title isn't in the library anymore"),
+];
+
+for (const screen of [...SCREENS, ...PLAY_STATES]) {
   test(`#10: ${screen.name} looks the same without what Chromium 56 doesn't know`, async ({ context, page, baseURL }) => {
     await open(context, page, baseURL!, screen);
     // No channel of Zap's plays here (no master), so it goes on from one to the
