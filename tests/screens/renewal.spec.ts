@@ -49,6 +49,9 @@ async function refusedFilm(context: BrowserContext, page: Page, baseURL: string,
 const unanswered: [string, (route: Route) => Promise<Answer>][] = [
   ['a 503', async () => ({ status: 503 })],
   ['a 429', async () => ({ status: 429 })],
+  ['a bare 401', async () => ({ status: 401 })],
+  ['a 401 for the client', async () => ({ status: 401, body: { error: 'invalid_client' } })],
+  ['a 401 for what the client may do', async () => ({ status: 401, body: { error: 'unauthorized_client' } })],
   [
     'no answer at all',
     async (route) => {
@@ -106,9 +109,25 @@ test('a sign-in service that answers late is waited for, and the read goes once 
   expect(reads).toEqual(['Bearer token-viewer', 'Bearer token-new']);
 });
 
-test('a renewal the sign-in service refuses ends as before: the 401 is the answer', async ({ context, page, baseURL }) => {
-  await refusedFilm(context, page, baseURL!, () => ({ status: 400, body: { error: 'invalid_grant' } }));
-  await expect(page.getByText('Could not load this title: chino-api 401.')).toBeVisible();
+for (const status of [400, 401]) {
+  test(`a renewal the sign-in service refuses (${status} invalid_grant) ends as before: the 401 is the answer`, async ({ context, page, baseURL }) => {
+    await refusedFilm(context, page, baseURL!, () => ({ status, body: { error: 'invalid_grant' } }));
+    await expect(page.getByText('Could not load this title: chino-api 401.')).toBeVisible();
+  });
+}
+
+test('a renewal answered with a bare 401 is tried again after the pause, with the same sign-in', async ({ context, page, baseURL }) => {
+  const tokens = sentTokens();
+  let up = false;
+  await refusedFilm(context, page, baseURL!, (route) => {
+    tokens.saw(route);
+    return up ? NEW_TOKENS : { status: 401 };
+  });
+  await expect(page.getByText(UNREACHED)).toBeVisible();
+  up = true;
+  await page.clock.runFor(5_000);
+  await film.drawn(page);
+  expect(tokens.sent).toEqual(['refresh-viewer', 'refresh-viewer']);
 });
 
 test('reads refused at the same time share one renewal, and no refresh token is sent twice', async ({ context, page, baseURL }) => {

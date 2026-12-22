@@ -1,18 +1,19 @@
 // A renewal of the sign-in can end three ways: renewed, refused by the sign-in
-// service, or not answered (no answer in time, 408, 429, a 5xx, a page in the
-// answer's place). Only a refusal says the sign-in no longer holds. One not
-// answered is the connection's case: it is tried again after pauses that grow,
-// and when the network returns. Pure: renewal.test.ts runs it under
-// node --test.
+// service, or not answered (no answer in time, 408, 429, a 5xx, a 401 that
+// says nothing of the refresh token, a page in the answer's place). Only a
+// refusal says the sign-in no longer holds. One not answered is the
+// connection's case: it is tried again after pauses that grow, and when the
+// network returns. Pure: renewal.test.ts runs it under node --test.
 
 import { HEADERS_LIMIT_MS, type Fetch } from './requests.ts';
 
 /** Whether the token endpoint's answer to a renewal says the refresh token no
- *  longer holds: a 401, or a 400 whose OAuth error is `invalid_grant`
- *  (RFC 6749, 5.2), as Android TV reads it. */
+ *  longer holds: the OAuth error `invalid_grant` (RFC 6749, 5.2), answered
+ *  400 or 401. A 401 for anything else - the client's own fault, or something
+ *  in front of the service - says nothing about the token. */
 export function signInRefused(status: number, body: unknown): boolean {
-  if (status === 401) return true;
-  return status === 400 && !!body && typeof body === 'object' && (body as { error?: unknown }).error === 'invalid_grant';
+  if (status !== 400 && status !== 401) return false;
+  return !!body && typeof body === 'object' && (body as { error?: unknown }).error === 'invalid_grant';
 }
 
 /** The pause before a renewal nobody answered is tried again, doubled after

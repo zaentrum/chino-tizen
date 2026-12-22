@@ -22,7 +22,16 @@ test('a renewal is refused only where the sign-in service says the refresh token
   const service = t.mock.method(globalThis, 'fetch');
   const answers: [number, string, 'refused' | 'unaccepted' | null][] = [
     [400, '{"error":"invalid_grant"}', 'refused'],
-    [401, '', 'refused'],
+    [401, '{"error":"invalid_grant"}', 'refused'],
+    // A 401 that says anything else, or nothing that can be read - the client's
+    // own fault, or something in front of the service - is no answer about the
+    // refresh token.
+    [401, '{"error":"invalid_client"}', null],
+    [401, '{"error":"unauthorized_client"}', null],
+    [401, '', null],
+    [401, '<html>', null],
+    [401, '{}', null],
+    [401, 'null', null],
     // A 400 that says anything else: the request is not accepted.
     [400, '{"error":"invalid_client"}', 'unaccepted'],
     [400, '<html>', 'unaccepted'],
