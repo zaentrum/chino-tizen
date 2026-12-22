@@ -190,7 +190,6 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     setSeasonsLoaded(false);
     setSeriesTarget(null);
     setSimilar([]);
-    parts.clear();
 
     // Stream token authorises poster + backdrop URLs; failure just yields
     // un-tokenised URLs (the artwork proxy may still 401 — non-fatal to layout).

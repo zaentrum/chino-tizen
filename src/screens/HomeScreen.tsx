@@ -140,7 +140,6 @@ export default function HomeScreen(): JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
-    parts.clear();
 
     // A part that came later, put where it stands.
     const draw = (patch: (d: HomeData) => Partial<HomeData>): void =>

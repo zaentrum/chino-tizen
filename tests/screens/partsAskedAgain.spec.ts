@@ -351,6 +351,82 @@ test('home: the stream token that got no answer comes with the network, and the 
   expect(net.parts.token.asked()).toBe(2);
 });
 
+/* ──────────────────────────  what is asked, and not  ────────────────────── */
+
+/** Another screen, as a link or BACK would show it. */
+const show = (page: Page, path: string) =>
+  page.evaluate((to) => {
+    history.pushState({ depth: 1 }, '', to);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+
+test('home: genre rows that come one after another stand in their order, not in that of their answers', async ({ context, page, baseURL }) => {
+  const answers: Answers = { ...HOME, '/api/v1/genres': { body: { genres: ['Drama', 'Comedy', 'Horror'] } } };
+  const genre = (name: string): [Which, Fate] => [items((p) => p.get('genre') === name), 'lost'];
+  const net = await open(context, page, baseURL!, '/', answers, {
+    drama: genre('Drama'),
+    comedy: genre('Comedy'),
+    horror: genre('Horror'),
+  });
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await net.drop();
+  const parts = [net.parts.horror, net.parts.comedy, net.parts.drama];
+  for (const part of parts) part.set('held');
+  await net.back();
+  await expect.poll(() => parts.map((part) => part.held.length)).toEqual([1, 1, 1]);
+  for (const [i, name] of ['Horror', 'Comedy', 'Drama'].entries()) {
+    await parts[i].held[0].release();
+    await expect(heading(page, name)).toBeVisible();
+  }
+  expect((await headings(page)).slice(-3)).toEqual(['Drama', 'Comedy', 'Horror']);
+});
+
+test('home: a hero pool that was lost is not asked again once a recent title stands in for it', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { hero: [HERO, 'lost'] });
+  await expect(page.getByRole('button', { name: /More Info/ })).toBeVisible();
+  await net.drop();
+  net.parts.hero.set('through');
+  await net.back();
+  await page.waitForTimeout(500);
+  expect(net.parts.hero.asked()).toBe(1);
+});
+
+test('home: with nothing to show, the whole of it is asked again, and no part a second time on its own', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, {
+    cw: [CONTINUE, 'lost'],
+    movies: [NEW_MOVIES, 'lost'],
+    shows: [NEW_SHOWS, 'lost'],
+    top: [TOP, 'lost'],
+    hero: [HERO, 'lost'],
+    genres: [GENRES, 'lost'],
+  });
+  await expect(page.getByText('Couldn’t load the library')).toBeVisible();
+  await net.drop();
+  const parts = Object.values(net.parts);
+  for (const part of parts) part.set('through');
+  await net.back();
+  await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
+  await page.waitForTimeout(500);
+  expect(parts.map((part) => part.asked())).toEqual(parts.map(() => 2));
+});
+
+test('home, left: a request that was open then is not followed by another', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { top: [TOP, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await net.drop();
+  net.parts.top.set('held');
+  await net.back();
+  await expect.poll(() => net.parts.top.held.length).toBe(1);
+  // The network went and came back again: home would ask anew, were it shown.
+  await net.drop();
+  await net.back();
+  await show(page, '/settings');
+  await expect(heading(page, 'Drama')).toHaveCount(0);
+  await net.parts.top.held[0].lose();
+  await page.waitForTimeout(500);
+  expect(net.parts.top.asked()).toBe(2);
+});
+
 /* ─────────────────────────────  a renewed sign-in  ─────────────────────── */
 
 test('home: a row refused while the renewal is not accepted comes once the sign-in is renewed, with no loss of the network', async ({ context, page, baseURL }) => {
@@ -437,6 +513,24 @@ test('a title: similar titles the server refuses are not asked again', async ({ 
   await page.waitForTimeout(500);
   expect(net.parts.similar.asked()).toBe(1);
   await expect(heading(page, 'More like this')).toHaveCount(0);
+});
+
+test('a title: what was open for the title before never shows on the next', async ({ context, page, baseURL }) => {
+  const other = { ...FILM, id: 'film-b', title: 'B Film' };
+  const answers: Answers = { ...TITLES, ...title(other, { similar: films(3, 'Other') }) };
+  const net = await open(context, page, baseURL!, '/detail/film-a', answers, { similar: [FILM_SIMILAR, 'lost'] });
+  await expectFocused(page, 'Play');
+  await net.drop();
+  net.parts.similar.set('held');
+  await net.back();
+  await expect.poll(() => net.parts.similar.held.length).toBe(1);
+  await show(page, '/detail/film-b');
+  await expect(page.getByRole('heading', { level: 1, name: 'B Film' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: /^Other/ })).toHaveCount(3);
+  await net.parts.similar.held[0].release();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('heading', { level: 3, name: /^Like/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 3, name: /^Other/ })).toHaveCount(3);
 });
 
 test('a series: its seasons and episodes come with the network above the focused similar title, which stays where it is on the screen', async ({ context, page, baseURL }) => {
