@@ -7,6 +7,7 @@
 // 8.8.1) is in screens/WatchlistScreen.tsx.
 //
 // Pure, no browser: watchlistKind.test.ts runs it under node --test.
+import type { Cause } from './watchlistStates.ts';
 
 /** The group's heading, the switch and its line (16.4.7, 16.9). */
 export const WATCHLIST_GROUP = 'Watchlist';
@@ -32,6 +33,8 @@ export interface KindPart<T> {
   items: T[];
   /** The titles its answer named (its own count), where it came. */
   count: number | null;
+  /** Why it didn't come, where it couldn't load. */
+  cause?: Cause;
 }
 
 /** What a list by kind shows, in the order movies then shows (8.8.1): a row

@@ -14,6 +14,10 @@
 //          rename (any list) + delete (non-default only) actions. BACK returns
 //          to the hub.
 //
+// The empty and couldn't-load states are section 8.10's (@/lib/watchlistStates).
+// A row that couldn't load is tried again by itself, later each time, one ask
+// at a time and none while the TV has no network; its try again asks at once.
+//
 // Data is the @/api watchlist methods: listWatchlists() for the hub, then
 // getWatchlist(id) per list to hydrate its items (the membership endpoint only
 // yields ids; the client hydrates them). Poster URLs are authorised with a
@@ -32,7 +36,18 @@ import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { focusKey, focusedKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back } from '@/router';
-import { useReloadOnReturn } from '@/state/network';
+import { appNetwork, useNetworkConnected, useReloadOnReturn } from '@/state/network';
+import { EmptyState } from '@/components/EmptyState';
+import { TRY_AGAIN } from '@/lib/contributionContent';
+import {
+  COULDNT_LOAD_LISTS,
+  EMPTY_WATCHLIST_LINE,
+  causeOf,
+  nothingYet,
+  retryDelayMs,
+  whereFrom,
+  type Cause,
+} from '@/lib/watchlistStates';
 import {
   KIND_ROW_FAILED,
   MOVIES_ROW,
@@ -81,17 +96,50 @@ interface ListEntry {
   /** With Separate movies and shows on: the list's two rows, each as its own
    *  answer left it. */
   parts?: { movies: KindPart<Item>; shows: KindPart<Item> };
-  /** The list's items were asked for and did not come. */
-  failed?: boolean;
+  /** The list's items were asked for and did not come: why. */
+  failed?: Cause;
 }
 
 const PART_LOADING: KindPart<Item> = { state: 'loading', items: [], count: null };
+
+/** One row that is asked for: a list's one row, or with movies and shows
+ *  apart one of its two. */
+interface RowAt {
+  listId: string;
+  kind?: 'movie' | 'series';
+}
+
+const rowIdOf = ({ listId, kind }: RowAt): string =>
+  kind ? `${listId}|${kind === 'movie' ? 'movies' : 'shows'}` : listId;
+
+const tryAgainKey = (rowId: string): string => `${rowId}/${TRY_AGAIN}`;
+
+/** What the opened list's focus keys begin with. */
+const MORE = 'more/';
+
+function failedRows(entries: ListEntry[]): RowAt[] {
+  const rows: RowAt[] = [];
+  for (const { list, failed, parts } of entries) {
+    if (failed) rows.push({ listId: list.id });
+    if (parts?.movies.state === 'failed') rows.push({ listId: list.id, kind: 'movie' });
+    if (parts?.shows.state === 'failed') rows.push({ listId: list.id, kind: 'series' });
+  }
+  return rows;
+}
+
+/** Whether a list came with nothing in it. */
+function isEmptyList({ items, loading, failed, parts }: ListEntry): boolean {
+  if (parts) return [parts.movies, parts.shows].every((p) => p.state === 'ready' && p.items.length === 0);
+  return !loading && !failed && items.length === 0;
+}
 
 /** The active name-entry overlay: creating a new list, or renaming one. */
 type NameOverlay = { mode: 'create' } | { mode: 'rename'; list: Watchlist };
 
 export default function WatchlistScreen(): JSX.Element {
   const [entries, setEntries] = useState<ListEntry[] | null>(null);
+  // Why the lists themselves couldn't load, and what a failed action says.
+  const [listsFailed, setListsFailed] = useState<Cause | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
   // null = hub; a list id = that list's MORE (full-grid) view.
@@ -112,6 +160,7 @@ export default function WatchlistScreen(): JSX.Element {
   // on its two rows.
   const reloads = useReloadOnReturn(
     entries === null ||
+      listsFailed !== null ||
       error !== null ||
       entries.some(
         (e) => e.loading || e.failed || [e.parts?.movies, e.parts?.shows].some((p) => p && p.state !== 'ready'),
@@ -139,69 +188,158 @@ export default function WatchlistScreen(): JSX.Element {
     };
   }, [reloads]);
 
+  // What the lists hold, for what runs after an await.
+  const held = useRef(entries);
+  held.current = entries;
+  // How many loads and tries are under way: a row is not tried beside one.
+  const asking = useRef(0);
+  // A row that filled while its try again had the focus: the focus goes on.
+  const handOn = useRef<{ from: string; at: RowAt } | null>(null);
+
+  // Asks for one row and draws what came. A row that was there stays when
+  // asking again fails.
+  const askRow = useCallback(async (at: RowAt, mine: number): Promise<void> => {
+    let got: { list: Watchlist; items: Item[] } | null = null;
+    let cause: Cause | null = null;
+    try {
+      got = await api.getWatchlist(at.listId, at.kind);
+    } catch (e) {
+      cause = causeOf(e);
+    }
+    if (load.current !== mine) return;
+    const focused = focusedKey();
+    const button = tryAgainKey(rowIdOf(at));
+    if (got && (focused === button || focused === MORE + button)) handOn.current = { from: focused, at };
+    const change = (e: ListEntry): ListEntry => {
+      if (at.kind) {
+        const key = at.kind === 'movie' ? 'movies' : 'shows';
+        const parts = { movies: PART_LOADING, shows: PART_LOADING, ...e.parts };
+        if (!got && parts[key].state === 'ready') return e;
+        const part: KindPart<Item> = got
+          ? { state: 'ready', items: got.items, count: got.list.count ?? got.items.length }
+          : { state: 'failed', items: [], count: null, cause: cause! };
+        return { ...e, parts: { ...parts, [key]: part } };
+      }
+      if (got) return { list: got.list, items: got.items, loading: false };
+      return !e.loading && !e.failed ? e : { ...e, loading: false, failed: cause! };
+    };
+    setEntries((prev) =>
+      prev && load.current === mine ? prev.map((e) => (e.list.id === at.listId ? change(e) : e)) : prev,
+    );
+  }, []);
+
   // Load the lists, then hydrate each list's items. The meta lands first so the
   // shelves render with their titles immediately; items fill in per-list. Each
   // load has a number: the answer of an older one never replaces a newer one's.
+  // A row that is drawn already stays drawn until its new answer is there.
   const failedRef = useRef(false);
-  const reload = useCallback(async () => {
-    const mine = ++load.current;
-    const current = () => load.current === mine;
-    setError(null);
-    // The lists that did not come are asked again from the loading state, not from the failure.
-    if (failedRef.current) {
-      failedRef.current = false;
-      setEntries(null);
-    }
-    const update = (id: string, change: (e: ListEntry) => ListEntry) =>
-      setEntries((prev) => (prev && current() ? prev.map((e) => (e.list.id === id ? change(e) : e)) : prev));
-    try {
-      const lists = await api.listWatchlists();
-      if (!current()) return;
-      setEntries(
-        lists.map((list) =>
-          split
-            ? { list, items: [], loading: false, parts: { movies: PART_LOADING, shows: PART_LOADING } }
-            : { list, items: [], loading: true },
-        ),
-      );
-      await Promise.all(
-        lists.map(async (list) => {
-          if (split) {
+  const reload = useCallback(
+    async (inBackground: boolean) => {
+      const mine = ++load.current;
+      const current = () => load.current === mine;
+      asking.current += 1;
+      setError(null);
+      // The lists that did not come are asked again from the loading state, not from the failure.
+      if (failedRef.current) {
+        failedRef.current = false;
+        setListsFailed(null);
+        setEntries(null);
+      }
+      try {
+        let lists: Watchlist[];
+        try {
+          lists = await api.listWatchlists();
+        } catch (e) {
+          if (!current()) return;
+          const had = held.current;
+          // Asked again by itself, what is drawn stays.
+          if (inBackground && had && had.length > 0 && had.every((x) => !!x.parts === split)) return;
+          failedRef.current = true;
+          setEntries([]);
+          setListsFailed(causeOf(e));
+          return;
+        }
+        if (!current()) return;
+        setEntries((prev) =>
+          lists.map((list): ListEntry => {
+            const old = prev?.find((e) => e.list.id === list.id);
+            if (old && !!old.parts === split) return { ...old, list };
+            return split
+              ? { list, items: [], loading: false, parts: { movies: PART_LOADING, shows: PART_LOADING } }
+              : { list, items: [], loading: true };
+          }),
+        );
+        await Promise.all(
+          lists.map(async (list) => {
+            if (!split) return askRow({ listId: list.id }, mine);
             // A list's two rows are asked for one after the other, movies first,
             // and each is drawn as it came (8.8.1).
             for (const kind of ['movie', 'series'] as const) {
               if (!current()) return;
-              const key = kind === 'movie' ? 'movies' : 'shows';
-              let part: KindPart<Item>;
-              try {
-                const { items, list: meta } = await api.getWatchlist(list.id, kind);
-                part = { state: 'ready', items, count: meta.count ?? items.length };
-              } catch {
-                part = { state: 'failed', items: [], count: null };
-              }
-              update(list.id, (e) => ({ ...e, parts: { movies: PART_LOADING, shows: PART_LOADING, ...e.parts, [key]: part } }));
+              await askRow({ listId: list.id, kind }, mine);
             }
-            return;
-          }
-          try {
-            const { list: meta, items } = await api.getWatchlist(list.id);
-            update(list.id, () => ({ list: meta, items, loading: false }));
-          } catch {
-            update(list.id, (e) => ({ ...e, loading: false, failed: true }));
-          }
-        }),
-      );
-    } catch {
-      if (!current()) return;
-      failedRef.current = true;
-      setEntries([]);
-      setError("Couldn't load your lists.");
-    }
-  }, [split]);
+          }),
+        );
+      } finally {
+        asking.current -= 1;
+      }
+    },
+    [split, askRow],
+  );
 
   useEffect(() => {
-    void reload();
+    void reload(true);
   }, [reload, reloads]);
+
+  // Tries the rows that couldn't load, one after the other, where nothing else
+  // is being asked for.
+  const retry = useCallback(
+    async (rows: RowAt[]) => {
+      if (asking.current > 0) return;
+      const mine = load.current;
+      asking.current += 1;
+      try {
+        for (const at of rows) {
+          if (load.current !== mine || !appNetwork().connected()) return;
+          await askRow(at, mine);
+        }
+      } finally {
+        asking.current -= 1;
+      }
+    },
+    [askRow],
+  );
+
+  // By itself: later each time, and not at all while the TV has no network.
+  const connected = useNetworkConnected();
+  const anyFailed = entries !== null && failedRows(entries).length > 0;
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!anyFailed) setTries(0);
+  }, [anyFailed]);
+  useEffect(() => {
+    if (!connected || !anyFailed) return undefined;
+    const timer = setTimeout(() => {
+      void retry(failedRows(held.current ?? [])).then(() => setTries((n) => n + 1));
+    }, retryDelayMs(tries));
+    return () => clearTimeout(timer);
+  }, [connected, anyFailed, tries, retry]);
+
+  // The try again that had the focus is gone: its row's first card takes it,
+  // or, where the row came with nothing, the list's name or back.
+  useEffect(() => {
+    const to = handOn.current;
+    if (!to || !entries) return;
+    handOn.current = null;
+    const entry = entries.find((e) => e.list.id === to.at.listId);
+    if (!entry) return;
+    const part = to.at.kind ? entry.parts?.[to.at.kind === 'movie' ? 'movies' : 'shows'] : null;
+    const first = (part ? part.items : entry.items)[0];
+    const more = to.from.indexOf(MORE) === 0;
+    const prefix = more ? MORE : '';
+    if (first && focusKey(`${prefix}${rowIdOf(to.at)}/${first.id}`)) return;
+    focusKey(more ? `${MORE}back` : `${to.at.listId}/name`);
+  }, [entries]);
 
   // BACK: from a MORE view return to the hub; from the hub pop the route.
   useRemoteKey(TVKey.BACK, () => {
@@ -225,7 +363,7 @@ export default function WatchlistScreen(): JSX.Element {
     if (!trimmed) return;
     try {
       await api.createWatchlist(trimmed);
-      await reload();
+      await reload(false);
     } catch {
       setError("Couldn't create that list.");
     }
@@ -236,7 +374,7 @@ export default function WatchlistScreen(): JSX.Element {
     if (!trimmed) return;
     try {
       await api.renameWatchlist(id, trimmed);
-      await reload();
+      await reload(false);
     } catch {
       setError("Couldn't rename that list.");
     }
@@ -246,7 +384,7 @@ export default function WatchlistScreen(): JSX.Element {
     try {
       await api.deleteWatchlist(id);
       setOpenId(null);
-      await reload();
+      await reload(false);
     } catch {
       setError("Couldn't delete that list.");
     }
@@ -286,6 +424,7 @@ export default function WatchlistScreen(): JSX.Element {
           <MoreView
             entry={openEntry}
             streamToken={streamToken}
+            onRetry={(at) => void retry([at])}
             onBack={() => setOpenId(null)}
             onSelect={(item) => navigate(`/detail/${item.id}`)}
             onRename={() => {
@@ -300,6 +439,9 @@ export default function WatchlistScreen(): JSX.Element {
             note={memory.note}
             streamToken={streamToken}
             error={error}
+            listsFailed={listsFailed}
+            onReload={() => void reload(false)}
+            onRetry={(at) => void retry([at])}
             onNewList={() => {
               setName('');
               setOverlay({ mode: 'create' });
@@ -320,6 +462,9 @@ function HubView({
   note,
   streamToken,
   error,
+  listsFailed,
+  onReload,
+  onRetry,
   onNewList,
   onOpenList,
   onSelect,
@@ -328,44 +473,97 @@ function HubView({
   note: RowNote;
   streamToken?: string;
   error: string | null;
+  listsFailed: Cause | null;
+  onReload: () => void;
+  onRetry: (at: RowAt) => void;
   onNewList: () => void;
   onOpenList: (id: string) => void;
   onSelect: (item: Item) => void;
 }): JSX.Element {
+  // The Watchlist empty and no list of one's own: one state for the page (figure 8.12).
+  const nothing =
+    !listsFailed &&
+    (entries.length === 0 || (entries.length === 1 && !!entries[0].list.is_default && isEmptyList(entries[0])));
+  // The list's name had the focus and went: create list takes it.
+  useEffect(() => {
+    if (nothing && !document.querySelector('[data-focused="true"]')) focusKey(CREATE_KEY);
+  }, [nothing]);
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="font-mono text-3xl font-bold text-text">watchlist</h1>
-        <NewListChip onEnter={onNewList} autoFocus={entries.length === 0} />
+        {/* Create list comes back with the lists (figure 8.13). */}
+        {listsFailed ? null : <NewListChip onEnter={onNewList} autoFocus={nothing} />}
       </div>
 
       {error ? <p className="mb-4 text-red">{error}</p> : null}
 
-      {entries.length === 0 && error ? null : entries.length === 0 ? (
-        <p className="mt-8 text-muted">
-          You don’t have any lists yet. Create one, then save titles with the + button on any movie
-          or show.
-        </p>
+      {listsFailed ? (
+        <EmptyState
+          size="usual"
+          error
+          words={COULDNT_LOAD_LISTS}
+          line={listsFailed.sentence}
+          details={listsFailed.details}
+          action={{ label: TRY_AGAIN, onEnter: onReload, autoFocus: true }}
+        />
+      ) : nothing ? (
+        <EmptyState size="usual" words={nothingYet('Watchlist', true)} line={EMPTY_WATCHLIST_LINE} />
       ) : (
-        entries.map((entry, i) => (
-          <ListShelf
-            key={entry.list.id}
-            entry={entry}
-            note={note}
-            streamToken={streamToken}
-            autoFocusFirst={i === 0}
-            onOpen={() => onOpenList(entry.list.id)}
-            onSelect={onSelect}
-          />
-        ))
+        // Read line by line: DOWN from any card reaches a row's try again.
+        <div data-focus-lines="">
+          {entries.map((entry, i) => (
+            <ListShelf
+              key={entry.list.id}
+              entry={entry}
+              note={note}
+              streamToken={streamToken}
+              autoFocusFirst={i === 0}
+              onOpen={() => onOpenList(entry.list.id)}
+              onSelect={onSelect}
+              onRetry={onRetry}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
 }
 
+/** A row that couldn't load: the small empty state in place of its cards. */
+function FailedRow({
+  cause,
+  focusKey,
+  onFocus,
+  onRetry,
+}: {
+  cause: Cause;
+  focusKey: string;
+  onFocus?: () => void;
+  onRetry: () => void;
+}): JSX.Element {
+  return (
+    <div data-view-whole="">
+      <EmptyState
+        size="small"
+        error
+        words={KIND_ROW_FAILED}
+        line={cause.sentence}
+        details={cause.details}
+        action={{ label: TRY_AGAIN, onEnter: onRetry, focusKey, onFocus }}
+      />
+    </div>
+  );
+}
+
+/** An empty list's state, in a row's place or the opened list's. */
+function EmptyList({ list, size }: { list: Watchlist; size: 'small' | 'usual' }): JSX.Element {
+  return <EmptyState size={size} words={nothingYet(list.name, list.is_default)} line={whereFrom(list.is_default)} />;
+}
+
 /** One hub shelf: a focusable header ("Name · count", ENTER opens MORE), then
- *  the list's poster row capped by a "See all" card — or a hint when empty /
- *  still loading. */
+ *  the list's poster row capped by a "See all" card — or its state when empty,
+ *  still loading or not loaded. */
 function ListShelf({
   entry,
   note,
@@ -373,6 +571,7 @@ function ListShelf({
   autoFocusFirst,
   onOpen,
   onSelect,
+  onRetry,
 }: {
   entry: ListEntry;
   note: RowNote;
@@ -380,8 +579,9 @@ function ListShelf({
   autoFocusFirst: boolean;
   onOpen: () => void;
   onSelect: (item: Item) => void;
+  onRetry: (at: RowAt) => void;
 }): JSX.Element {
-  const { list, items, loading, parts } = entry;
+  const { list, items, loading, failed, parts } = entry;
   // Hub shelves are capped — the MORE view shows everything.
   const shelf = items.slice(0, HUB_SHELF_CAP);
   if (parts) {
@@ -395,22 +595,24 @@ function ListShelf({
         {shown.loading ? (
           <p className="px-1 py-3 text-sm text-muted">Loading…</p>
         ) : shown.rows.length === 0 ? (
-          <p className="px-1 py-3 text-sm text-muted">
-            Save titles with the + button on any movie or show.
-          </p>
+          <EmptyList list={list} size="small" />
         ) : (
-          shown.rows.map((row) => (
-            <KindShelf
-              key={row}
-              name={row === 'movies' ? MOVIES_ROW : SHOWS_ROW}
-              rowId={`${list.id}|${row}`}
-              note={note}
-              part={row === 'movies' ? parts.movies : parts.shows}
-              streamToken={streamToken}
-              onOpen={onOpen}
-              onSelect={onSelect}
-            />
-          ))
+          shown.rows.map((row) => {
+            const at: RowAt = { listId: list.id, kind: row === 'movies' ? 'movie' : 'series' };
+            return (
+              <KindShelf
+                key={row}
+                name={row === 'movies' ? MOVIES_ROW : SHOWS_ROW}
+                rowId={rowIdOf(at)}
+                note={note}
+                part={row === 'movies' ? parts.movies : parts.shows}
+                streamToken={streamToken}
+                onOpen={onOpen}
+                onSelect={onSelect}
+                onRetry={() => onRetry(at)}
+              />
+            );
+          })
         )}
       </section>
     );
@@ -420,10 +622,10 @@ function ListShelf({
       <ShelfHeader list={list} autoFocus={autoFocusFirst} onEnter={onOpen} />
       {loading ? (
         <p className="px-1 py-3 text-sm text-muted">Loading…</p>
+      ) : failed ? (
+        <FailedRow cause={failed} focusKey={tryAgainKey(list.id)} onRetry={() => onRetry({ listId: list.id })} />
       ) : items.length === 0 ? (
-        <p className="px-1 py-3 text-sm text-muted">
-          Save titles with the + button on any movie or show.
-        </p>
+        <EmptyList list={list} size="small" />
       ) : (
         <div className="flex items-stretch space-x-4 overflow-x-hidden py-3">
           {shelf.map((item) => (
@@ -431,6 +633,7 @@ function ListShelf({
               key={item.id}
               item={item}
               streamToken={streamToken}
+              focusKey={`${list.id}/${item.id}`}
               onEnter={() => onSelect(item)}
             />
           ))}
@@ -452,6 +655,7 @@ function KindShelf({
   streamToken,
   onOpen,
   onSelect,
+  onRetry,
 }: {
   name: string;
   rowId: string;
@@ -460,6 +664,7 @@ function KindShelf({
   streamToken?: string;
   onOpen: () => void;
   onSelect: (item: Item) => void;
+  onRetry: () => void;
 }): JSX.Element {
   return (
     <div className="mt-2">
@@ -469,7 +674,12 @@ function KindShelf({
       {part.state === 'loading' ? (
         <p className="px-1 py-3 text-sm text-muted">Loading…</p>
       ) : part.state === 'failed' ? (
-        <p className="px-1 py-3 text-sm text-muted">{KIND_ROW_FAILED}</p>
+        <FailedRow
+          cause={part.cause!}
+          focusKey={tryAgainKey(rowId)}
+          onFocus={note(rowId, tryAgainKey(rowId))}
+          onRetry={onRetry}
+        />
       ) : (
         <div className="flex items-stretch space-x-4 overflow-x-hidden py-3">
           {part.items.slice(0, HUB_SHELF_CAP).map((item) => (
@@ -499,7 +709,7 @@ function ShelfHeader({
   autoFocus?: boolean;
   onEnter: () => void;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey: `${list.id}/name` });
   return (
     <div
       ref={ref}
@@ -545,6 +755,8 @@ function SeeAllCard({
   );
 }
 
+const CREATE_KEY = 'watchlist/create';
+
 /** The "New list" chip in the hub header. */
 function NewListChip({
   onEnter,
@@ -553,7 +765,7 @@ function NewListChip({
   onEnter: () => void;
   autoFocus?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey: CREATE_KEY });
   return (
     <div
       ref={ref}
@@ -573,6 +785,7 @@ function NewListChip({
 function MoreView({
   entry,
   streamToken,
+  onRetry,
   onBack,
   onSelect,
   onRename,
@@ -580,19 +793,21 @@ function MoreView({
 }: {
   entry: ListEntry;
   streamToken?: string;
+  onRetry: (at: RowAt) => void;
   onBack: () => void;
   onSelect: (item: Item) => void;
   onRename: () => void;
   onDelete: () => void;
 }): JSX.Element {
-  const { list, items, loading, parts } = entry;
+  const { list, items, loading, failed, parts } = entry;
   const shown = parts ? kindRowsShown(parts.movies, parts.shows) : null;
   return (
-    <div>
+    // With something that couldn't load, read line by line: DOWN from back reaches its try again.
+    <div data-focus-lines={failedRows([entry]).length > 0 ? '' : undefined}>
       {/* Header row: back · title · count · rename / delete actions. The default
           list can be renamed but never deleted (chino-api rejects it anyway). */}
       <div className="mb-6 flex items-center">
-        <HeaderAction icon={<ArrowLeft className="h-5 w-5" />} label="Back" autoFocus onEnter={onBack} />
+        <HeaderAction icon={<ArrowLeft className="h-5 w-5" />} label="Back" autoFocus focusKey={`${MORE}back`} onEnter={onBack} />
         <h1 className="ml-4 text-3xl font-bold text-text">{list.name}</h1>
         {list.count != null ? <span className="ml-4 text-xl text-muted">· {list.count}</span> : null}
         <div className="ml-auto flex items-center space-x-3">
@@ -612,9 +827,7 @@ function MoreView({
         shown.loading ? (
           <Spinner label="Loading…" fullscreen={false} />
         ) : shown.rows.length === 0 ? (
-          <p className="mt-8 text-muted">
-            “{list.name}” is empty. Save titles with the + button on any movie or show.
-          </p>
+          <EmptyList list={list} size="usual" />
         ) : (
           // A list by kind, opened: movies over its movies, then shows over its
           // shows, each in the full grid (8.8.1). Up and down go line by line
@@ -622,6 +835,7 @@ function MoreView({
           <div data-focus-lines="">
             {shown.rows.map((row) => {
               const part = row === 'movies' ? parts.movies : parts.shows;
+              const at: RowAt = { listId: list.id, kind: row === 'movies' ? 'movie' : 'series' };
               return (
                 <div key={row} className="mb-6">
                   <h3 className="mb-2 px-1 font-mono text-lg font-semibold text-muted">
@@ -630,7 +844,11 @@ function MoreView({
                   {part.state === 'loading' ? (
                     <Spinner label="Loading…" fullscreen={false} />
                   ) : part.state === 'failed' ? (
-                    <p className="px-1 py-3 text-sm text-muted">{KIND_ROW_FAILED}</p>
+                    <FailedRow
+                      cause={part.cause!}
+                      focusKey={MORE + tryAgainKey(rowIdOf(at))}
+                      onRetry={() => onRetry(at)}
+                    />
                   ) : (
                     <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
                       {part.items.map((item) => (
@@ -638,6 +856,7 @@ function MoreView({
                           key={item.id}
                           item={item}
                           streamToken={streamToken}
+                          focusKey={`${MORE}${rowIdOf(at)}/${item.id}`}
                           onEnter={() => onSelect(item)}
                         />
                       ))}
@@ -650,10 +869,21 @@ function MoreView({
         )
       ) : loading ? (
         <Spinner label="Loading…" fullscreen={false} />
+      ) : failed ? (
+        <EmptyState
+          size="usual"
+          error
+          words={KIND_ROW_FAILED}
+          line={failed.sentence}
+          details={failed.details}
+          action={{
+            label: TRY_AGAIN,
+            onEnter: () => onRetry({ listId: list.id }),
+            focusKey: MORE + tryAgainKey(list.id),
+          }}
+        />
       ) : items.length === 0 ? (
-        <p className="mt-8 text-muted">
-          “{list.name}” is empty. Save titles with the + button on any movie or show.
-        </p>
+        <EmptyList list={list} size="usual" />
       ) : (
         // The MORE grid reuses MediaRow's card so progress/watched badges match
         // the rest of the shell; a wrapping flex track gives the full-grid feel
@@ -664,6 +894,7 @@ function MoreView({
               key={item.id}
               item={item}
               streamToken={streamToken}
+              focusKey={`${MORE}${list.id}/${item.id}`}
               onEnter={() => onSelect(item)}
             />
           ))}
@@ -679,15 +910,17 @@ function HeaderAction({
   label,
   danger,
   autoFocus,
+  focusKey,
   onEnter,
 }: {
   icon: JSX.Element;
   label: string;
   danger?: boolean;
   autoFocus?: boolean;
+  focusKey?: string;
   onEnter: () => void;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey });
   return (
     <div
       ref={ref}

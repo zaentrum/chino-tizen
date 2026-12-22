@@ -152,7 +152,7 @@ test('the watchlist: an older load that fails late does not replace the newer, g
   // The first load fails now: the lists stay.
   await expect.poll(() => calls).toBe(2);
   await page.waitForTimeout(3500);
-  await expect(page.getByText("Couldn't load your lists.")).toHaveCount(0);
+  await expect(page.getByText("couldn't load your watchlists")).toHaveCount(0);
   await expect(page.getByText('Show 1').first()).toBeVisible();
 });
 

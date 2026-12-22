@@ -43,9 +43,9 @@ const CASES: Case[] = [
   {
     name: 'the watchlist',
     path: '/watchlist',
-    failed: "Couldn't load your lists.",
+    failed: "couldn't load your watchlists",
     loading: 'Loading your lists…',
-    empty: /You don’t have any lists yet/,
+    empty: 'nothing in your Watchlist yet',
   },
 ];
 

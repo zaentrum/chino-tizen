@@ -178,7 +178,7 @@ test('16.C25: a list with nothing in it shows what it shows with the setting off
   await serve(context, page, baseURL!, lists([], setting(true), { movie: [], series: [] }));
   await page.addInitScript(() => localStorage.setItem('chino.watchlistByKind.viewer', 'true'));
   await page.goto('/watchlist');
-  await expect(page.getByText('Save titles with the + button on any movie or show.')).toBeVisible();
+  await expect(page.getByText('nothing in your Watchlist yet')).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
 });
 
