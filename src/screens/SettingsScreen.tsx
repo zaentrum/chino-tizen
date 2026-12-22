@@ -32,6 +32,7 @@ import { Frame } from '@/components/Frame';
 import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
+import { keepHere, leftHere } from '@/tv/returning';
 import { back, navigate } from '@/router';
 import { useCoversTopBar } from '@/state/network';
 import { useSettings } from '@/state/settings';
@@ -64,6 +65,9 @@ const LANG_CHOICES: { code: string; name: string }[] = [
   { code: 'pt', name: 'Português' },
   { code: 'nl', name: 'Nederlands' },
 ];
+/** Switch account, by the key the focus is given back by. */
+const SWITCH_ACCOUNT_KEY = 'settings-switch-account';
+
 // Sentinel code maps to `undefined` in the store (no preference). 'off' for
 // subtitles, 'orig' for audio — the value never persists, it's just the
 // selected pill when the stored preference is empty.
@@ -77,6 +81,13 @@ export default function SettingsScreen(): JSX.Element {
   // At most one overlay is open at a time. BACK closes the open overlay first,
   // then (when none is open) routes back to the previous screen.
   const [overlay, setOverlay] = useState<'report' | 'accounts' | null>(null);
+
+  // Back from Add account with nobody added: the focus is on Switch account,
+  // which led there (@/tv/returning).
+  const [fromAddAccount] = useState(() => leftHere().focus === SWITCH_ACCOUNT_KEY);
+  useEffect(() => {
+    if (fromAddAccount) keepHere({ focus: undefined });
+  }, [fromAddAccount]);
 
   // The account's choice of home's rows (16.C28), kept by the server: read as
   // settings open; a switch is busy while it is read or a change is saved.
@@ -252,6 +263,8 @@ export default function SettingsScreen(): JSX.Element {
                   label="Switch account"
                   icon={<Users className="h-5 w-5" />}
                   onEnter={() => setOverlay('accounts')}
+                  focusKey={SWITCH_ACCOUNT_KEY}
+                  autoFocus={fromAddAccount}
                 />
                 <ActionButton
                   label="Sign out"
@@ -751,9 +764,9 @@ function ReportProblemDialog({ onClose }: { onClose: () => void }): JSX.Element 
 
 /**
  * Switch-account picker. Lists the signed-in accounts (ENTER makes one active
- * and closes) plus an "Add account" row that re-runs onboarding's Add-Server /
- * device-flow on the same server. Mirrors the account-switch affordance the
- * androidtv Settings exposes via onSwitchAccount.
+ * and closes) plus an "Add account" row that opens the sign-in code for the
+ * same server. Mirrors the account-switch affordance the androidtv Settings
+ * exposes via onSwitchAccount.
  */
 function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const { accounts, account } = useAuth();
@@ -778,11 +791,8 @@ function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element 
         label="Add account"
         autoFocus={accounts.length === 0}
         onEnter={() => {
-          // Re-run the sign-in flow on the same server. App.tsx renders the
-          // device-flow / account onboarding when prompted; navigating home
-          // with no active session change is the safe default — the integrator
-          // routes unauthed/add-account intents from there.
-          navigate('/');
+          keepHere({ focus: SWITCH_ACCOUNT_KEY });
+          navigate('/settings/add-account');
         }}
       />
     </DialogCard>

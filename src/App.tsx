@@ -77,6 +77,8 @@ function MainApp(): JSX.Element {
       );
     case 'deleteAccount':
       return <DeleteAccountScreen />;
+    case 'addAccount':
+      return <DeviceCodeScreen adding />;
     case 'notices':
       return <NoticesScreen />;
     case 'zap':

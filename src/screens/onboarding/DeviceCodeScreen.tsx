@@ -7,13 +7,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { startDeviceFlow, fetchUserInfo, bestDisplayName, DeviceAuthError } from '@/auth/deviceFlow';
-import { authStore } from '@/auth/session';
+import { accountFromTokens, authStore } from '@/auth/session';
 import type { Account, ServerConfig, Tokens } from '@/auth/types';
 import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { focusKey, useRemoteKey } from '@/tv/focus';
 import { Stop } from '@/lib/requests';
 import { TVKey } from '@/tv/keys';
-import { navigate } from '@/router';
+import { backOrHome, navigate, replace } from '@/router';
 import { leaveApp } from '@/tv/tizen';
 import { serverConfigStore } from '@/state/serverConfig';
 import { qrModules } from '@/lib/qr';
@@ -45,25 +45,30 @@ function deviceErrorMessage(e: unknown): string {
 
 /** Turns a completed device-flow token bundle + the server config into a
  *  persisted, active Account. Hits userinfo for the stable `sub`/name/email;
- *  falls back to a synthetic id if that round-trip fails. Mirrors
- *  AuthViewModel's account assembly. */
+ *  if that round-trip fails, the `sub` is the one the token claims, so that an
+ *  account signed in again stays one account. Mirrors AuthViewModel's account
+ *  assembly. */
 async function completeSignIn(cfg: ServerConfig, tokens: Tokens, stop: Stop): Promise<void> {
   const info = cfg.userinfoEndpoint
     ? await fetchUserInfo(cfg.userinfoEndpoint, tokens.access_token)
     : null;
   if (stop.stopped) return;
+  const claimed = accountFromTokens(tokens);
+  // What the TV holds of this account stays where userinfo says nothing.
+  const held = authStore.getAccounts().find((a) => a.sub === claimed.sub);
   const account: Account = {
-    sub: info?.sub ?? `anon-${Date.now()}`,
-    name: info ? bestDisplayName(info) : 'Account',
-    email: info?.email,
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAt: Date.now() + (tokens.expires_in ?? 0) * 1000,
+    ...claimed,
+    sub: info?.sub ?? claimed.sub,
+    name: info ? bestDisplayName(info) : (held?.name ?? 'Account'),
+    email: info ? info.email : held?.email,
   };
   authStore.addOrUpdate(account, true);
 }
 
-export default function DeviceCodeScreen(): JSX.Element {
+/** `adding`: opened from Add account, with an account open. That account stays
+ *  as it is until another is signed in, and there is no change server: the
+ *  accounts on the TV are this server's. */
+export default function DeviceCodeScreen({ adding = false }: { adding?: boolean }): JSX.Element {
   const [state, setState] = useState<State>({ phase: 'starting' });
   // Bumping this re-runs the start effect (retry button).
   const [attempt, setAttempt] = useState(0);
@@ -71,9 +76,10 @@ export default function DeviceCodeScreen(): JSX.Element {
   // begins: then nothing more is asked and no answer signs anybody in.
   const running = useRef<Stop | null>(null);
 
-  // The app shows this screen whatever the history holds: a step back would
-  // be one nobody can see, so RETURN leaves the app.
-  useRemoteKey(TVKey.BACK, () => leaveApp());
+  // Before sign-in the app shows this screen whatever the history holds: a
+  // step back would be one nobody can see, so RETURN leaves the app. Adding an
+  // account, it goes back, as cancel does.
+  useRemoteKey(TVKey.BACK, () => (adding ? backOrHome() : leaveApp()));
 
   useEffect(() => {
     const cfg = serverConfigStore.get();
@@ -101,7 +107,9 @@ export default function DeviceCodeScreen(): JSX.Element {
         await completeSignIn(cfg, tokens, stop);
         if (stop.stopped) return;
         setState({ phase: 'done' });
-        navigate('/');
+        // Home, as the account signed in.
+        if (adding) replace('/');
+        else navigate('/');
       } catch (e) {
         if (stop.stopped) return;
         setState({ phase: 'error', message: deviceErrorMessage(e) });
@@ -162,11 +170,16 @@ export default function DeviceCodeScreen(): JSX.Element {
           </div>
         ) : null}
 
-        <FocusButton focusKey={AWAY_KEY} onEnter={changeServer} autoFocus={state.phase !== 'error'} className="tv-focus-lift">
-          change server
+        <FocusButton
+          focusKey={AWAY_KEY}
+          onEnter={adding ? backOrHome : changeServer}
+          autoFocus={state.phase !== 'error'}
+          className="tv-focus-lift"
+        >
+          {adding ? 'cancel' : 'change server'}
         </FocusButton>
 
-        <PrivacyButton />
+        {adding ? null : <PrivacyButton />}
       </div>
     </div>
   );

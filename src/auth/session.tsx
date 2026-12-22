@@ -273,7 +273,7 @@ function decodeJwt(token: string): Record<string, unknown> | null {
 
 /** Builds an Account from a token bundle, preferring an explicit id_token's
  *  claims, falling back to the access token, then to a synthetic sub. */
-function accountFromTokens(tokens: Tokens): Account {
+export function accountFromTokens(tokens: Tokens): Account {
   const claims = decodeJwt(tokens.id_token ?? tokens.access_token) ?? {};
   const sub =
     typeof claims.sub === 'string' && claims.sub !== ''
