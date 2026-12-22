@@ -166,32 +166,68 @@ test('8.10: one row couldn\'t load: it keeps its name, the other rows show, and 
   await expectFocused(page, /^Sunday nights/);
 });
 
+/** A gate an answer waits at until the test opens it. */
+function gate(): { opened: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const opened = new Promise<void>((done) => (open = done));
+  return { opened, open };
+}
+
 test('8.10: a row that couldn\'t load is tried again by itself, later each time, and the focus stays where it is', async ({ context, page, baseURL }) => {
-  const state = { up: false, asks: 0 };
+  // The answers that are waited for come late, on purpose: the Watchlist's
+  // titles after Sunday nights has failed, and each later failure after its
+  // ask was seen.
+  const titles = gate();
+  const later = [gate(), gate()];
+  // Each try fails with a status of its own: the screen says which it has drawn.
+  const failures = [503, 502, 500];
+  let up = false;
+  let asks = 0;
   await stopClock(page);
-  await serve(context, page, baseURL!, { ...BASE, ...listing('default', 'sunday'), [DEFAULT]: THREE, ...sunday(state) });
+  await serve(context, page, baseURL!, {
+    ...BASE,
+    ...listing('default', 'sunday'),
+    [DEFAULT]: THREE,
+    ...Object.fromEntries(FILMS.map((f) => [`/api/v1/items/${f.id}`, () => titles.opened.then(() => ({ body: f }))])),
+    [SUNDAY]: async () => {
+      const n = asks++;
+      if (up) return holds('sunday', 'Sunday nights', FILMS.map((f) => f.id));
+      if (n > 0) await later[n - 1].opened;
+      return { status: failures[n], body: {} };
+    },
+  });
+  // A failure drawn has set when its row is due again: from here the clock can move.
+  const drawn = (status: string) => expect(page.getByText(`HTTP ${status}`, { exact: true })).toBeVisible();
   await page.goto('/watchlist');
-  await expect(rowFailed(page)).toBeVisible();
+  await drawn('503 Service Unavailable');
+  await expectFocused(page, /^Watchlist/);
+  // DOWN before the Watchlist's cards are there would pass their row by.
+  titles.open();
+  await expect(page.locator('[data-focusable]').filter({ hasText: 'Film 2' })).toBeVisible();
   await press(page, 'down', 'right');
   await expectFocused(page, /Film 2/);
   // Once after 5 s, not before.
   await page.clock.runFor(4000);
-  expect(state.asks).toBe(1);
+  expect(asks).toBe(1);
   await page.clock.runFor(1500);
-  await expect.poll(() => state.asks).toBe(2);
+  await expect.poll(() => asks).toBe(2);
+  later[0].open();
+  await drawn('502 Bad Gateway');
   // Then after 10 s more.
   await page.clock.runFor(8000);
-  expect(state.asks).toBe(2);
+  expect(asks).toBe(2);
   await page.clock.runFor(3000);
-  await expect.poll(() => state.asks).toBe(3);
-  state.up = true;
+  await expect.poll(() => asks).toBe(3);
+  later[1].open();
+  await drawn('500 Internal Server Error');
+  up = true;
   await page.clock.runFor(21_000);
   await expect(rowFailed(page)).toHaveCount(0);
   await expectFocused(page, /Film 2/);
   // Filled: nothing more is asked.
-  const asks = state.asks;
+  const filled = asks;
   await page.clock.runFor(120_000);
-  expect(state.asks).toBe(asks);
+  expect(asks).toBe(filled);
 });
 
 test('8.10: a row filling by itself takes the focus from its try again to its first card', async ({ context, page, baseURL }) => {
