@@ -89,9 +89,9 @@ export default function AccountPickerScreen(): JSX.Element {
 
   useRemoteKey(
     TVKey.BACK,
-    (e) => {
+    (_, again) => {
       // A held RETURN is one press: what it closed stays the only thing.
-      if (e.repeat) return;
+      if (again) return;
       if (removing) {
         setRemoving(null);
         setFocusAt(removing.sub);

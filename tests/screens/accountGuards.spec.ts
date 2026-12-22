@@ -227,6 +227,49 @@ test('3.C16: a held RETURN closes the code dialog and does not leave the app', a
   await leftTimes(page, 0);
 });
 
+/** A keydown alone, with no keyup, `repeat` as the TV marks it. */
+const keydown = (page: Page, code: number, repeat: boolean) =>
+  page.evaluate(
+    ({ code, repeat }) => {
+      const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, repeat });
+      Object.defineProperty(e, 'keyCode', { get: () => code });
+      Object.defineProperty(e, 'which', { get: () => code });
+      window.dispatchEvent(e);
+    },
+    { code, repeat },
+  );
+const KEY_5 = 53;
+const RETURN = 10009;
+
+test('3.C16: a TV that marks no repeats: a held digit types one, a held RETURN does not leave', async ({ context, page, baseURL }) => {
+  await standInExit(page);
+  await tv(context, page, baseURL!);
+  await page.goto('/');
+  await expectFocused(page, 'Alex Urban');
+  await press(page, 'ok');
+  await expect(dialog(page)).toBeVisible();
+  for (let i = 0; i < 4; i++) await keydown(page, KEY_5, false);
+  await expect(dots(page)).toHaveText('•');
+  for (let i = 0; i < 4; i++) {
+    await keydown(page, RETURN, false);
+    await page.waitForTimeout(80);
+  }
+  await expect(dialog(page)).toHaveCount(0);
+  await leftTimes(page, 0);
+});
+
+test('3.C16: a TV that marks every key a repeat: digits type and RETURN closes', async ({ context, page, baseURL }) => {
+  await tv(context, page, baseURL!);
+  await page.goto('/');
+  await expectFocused(page, 'Alex Urban');
+  await press(page, 'ok');
+  await expect(dialog(page)).toBeVisible();
+  await keydown(page, KEY_5, true);
+  await expect(dots(page)).toHaveText('•');
+  await keydown(page, RETURN, true);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
 test('3.C16: past the limit of 15 s nothing more is sent', async ({ context, page, baseURL }) => {
   await page.clock.install();
   let sent = 0;

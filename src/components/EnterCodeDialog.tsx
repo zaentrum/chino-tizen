@@ -110,12 +110,12 @@ export function EnterCodeDialog({
   };
 
   // A held key is one press: one digit, one RETURN.
-  useRemoteKey(TVKey.BACK, (e) => {
-    if (!e.repeat) onClose();
+  useRemoteKey(TVKey.BACK, (_, again) => {
+    if (!again) onClose();
   });
-  useRemoteKey(DIGIT_KEYS, (e) => {
+  useRemoteKey(DIGIT_KEYS, (e, again) => {
     e.preventDefault();
-    if (!e.repeat) type(String((e.keyCode || e.which) - TVKey.DIGIT_ZERO));
+    if (!again) type(String((e.keyCode || e.which) - TVKey.DIGIT_ZERO));
   });
 
   const digit = (d: string): JSX.Element => (

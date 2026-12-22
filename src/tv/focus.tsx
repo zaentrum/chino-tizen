@@ -75,6 +75,7 @@ import {
   type ReactNode,
 } from 'react';
 import { nextPlaced, type Placed } from '@/lib/focusLines';
+import { HeldKeys } from '@/lib/heldKeys';
 import { OkPresses } from '@/lib/okPresses';
 import { RailKeys, type RailKey, type RailMove } from '@/lib/railKeys';
 import { TVKey } from './keys';
@@ -98,7 +99,7 @@ interface Focusable {
 interface RemoteSub {
   /** Key codes this subscriber listens for. */
   codes: number[];
-  handler: (e: KeyboardEvent) => void;
+  handler: (e: KeyboardEvent, again: boolean) => void;
   /** Its BACK leaves the app. */
   leavesApp: () => boolean;
 }
@@ -332,6 +333,8 @@ function createDriver(): FocusDriver {
   let currentEl: HTMLElement | null = null;
   let moves = 0;
   const ok = new OkPresses<HTMLElement>();
+  // Which keys are down, for the subscribers that act once a press.
+  const held = new HeldKeys();
   // The screen shown: another after each navigation.
   let screen = 0;
   const rail = new RailKeys();
@@ -738,6 +741,8 @@ function createDriver(): FocusDriver {
 
   const handleKey = (e: KeyboardEvent) => {
     const code = e.keyCode || e.which;
+    // Taken first: a key the rail keeps to itself is down all the same.
+    const again = held.keydown(code, e.repeat === true);
 
     // 0) The rail's keys, before the screen's: in the open rail every arrow,
     //    OK and BACK is the rail's, and the keys it holds back until they
@@ -759,7 +764,7 @@ function createDriver(): FocusDriver {
     for (let i = remoteSubs.length - 1; i >= 0; i--) {
       const sub = remoteSubs[i];
       if (sub.codes.includes(code)) {
-        sub.handler(e);
+        sub.handler(e, again);
         if (e.defaultPrevented) return;
         if (!isNavCode(code)) return;
       }
@@ -799,6 +804,7 @@ function createDriver(): FocusDriver {
   };
 
   const handleKeyUp = (e: KeyboardEvent) => {
+    held.keyup(e.keyCode || e.which);
     const key = railKeyOf(e);
     if (key && rail.keyup(key) === 'drop') {
       e.preventDefault();
@@ -816,6 +822,7 @@ function createDriver(): FocusDriver {
     lostKeys: () => {
       ok.lost();
       rail.lost();
+      held.lost();
     },
     screenChanged: () => {
       screen++;
@@ -1003,14 +1010,15 @@ export function useFocusable(opts: UseFocusableOptions = {}): UseFocusableResult
  * Used by the player (MEDIA_*), Zap (CHANNEL_*) and every screen (BACK). The
  * handler runs BEFORE the engine's built-in arrow/enter navigation; call
  * `e.preventDefault()` inside the handler to stop the engine also acting on the
- * key (e.g. when an overlay wants UP/DOWN for itself).
+ * key (e.g. when an overlay wants UP/DOWN for itself). Its `again` says the
+ * keydown is a held key's repeat (@/lib/heldKeys), for what acts once a press.
  *
  * Most-recently-mounted subscriber for a given code fires first — so a player or
  * modal overlay on top of a screen intercepts before the screen does.
  */
 export function useRemoteKey(
   keyCode: number | number[],
-  handler: (e: KeyboardEvent) => void,
+  handler: (e: KeyboardEvent, again: boolean) => void,
   opts: {
     /** Its BACK leaves the app (home's): from an open rail, with nothing on
      *  the page to go back to, BACK then does nothing. */
@@ -1031,7 +1039,7 @@ export function useRemoteKey(
   useEffect(() => {
     const sub: RemoteSub = {
       codes: codesKey.split(',').map(Number),
-      handler: (e) => handlerRef.current(e),
+      handler: (e, again) => handlerRef.current(e, again),
       leavesApp: () => leavesRef.current,
     };
     return engine.subscribeRemote(sub);
