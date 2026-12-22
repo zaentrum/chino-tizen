@@ -111,7 +111,8 @@ export function PlayingElsewhere({
       role="dialog"
       aria-modal="true"
       aria-labelledby="play-elsewhere-title"
-      className="fixed left-0 top-0 flex h-full w-full items-center justify-center bg-black"
+      // Over everything of the screen it stands on: Zap's own layers go to 20.
+      className="fixed left-0 top-0 z-50 flex h-full w-full items-center justify-center bg-black"
     >
       {/* Laid out as Android TV's: from the left, **cancel** under the rows. */}
       <div className={`flex flex-col ${QUESTION_CARD} !w-[52rem]`}>

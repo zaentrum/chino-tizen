@@ -572,6 +572,31 @@ test('Zap: a pass the server refuses is renewed once, not without end', async ({
   expect(s.openings).toHaveLength(2);
 });
 
+test('Zap at the limit: nothing of Zap lies over the dialog', async ({ context, page, baseURL }) => {
+  const s = zapChannels({ answer: null });
+  s.refuse.push(busy(2));
+  await onTv(context, page, baseURL!, s, '/zap');
+  await expect(page.getByRole('heading', { name: 'playing elsewhere' })).toBeVisible();
+  await expect(page.getByText('TUNING…')).toBeAttached();
+  // What is painted on top where the dialog's words and buttons stand,
+  // whether it takes the pointer or not.
+  const covered = await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.textContent = '* { pointer-events: auto !important }';
+    document.head.appendChild(style);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const out = Array.from(dialog.querySelectorAll('[role="button"], p, h2')).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left + 2, r.left + r.width / 2, r.right - 2].some(
+        (x) => !dialog.contains(document.elementFromPoint(x, r.top + r.height / 2)),
+      );
+    });
+    style.remove();
+    return out.map((el) => el.textContent);
+  });
+  expect(covered).toEqual([]);
+});
+
 test('a visit to Zap is one session: its channels carry the pass, and each is named at once', async ({ context, page, baseURL }) => {
   const s = zapServer();
   await onTv(context, page, baseURL!, s, '/zap');
