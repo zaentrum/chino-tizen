@@ -95,6 +95,7 @@ const AVPLAY = `(function () {
   var state = 'NONE';
   var listener = null;
   window.__opened = [];
+  window.__played = 0;
   window.__ready = function () { if (listener && listener.onbufferingcomplete) listener.onbufferingcomplete(); };
   window.webapis = { avplay: {
     open: function (url) { window.__opened.push(url); state = 'IDLE'; },
@@ -102,7 +103,7 @@ const AVPLAY = `(function () {
     stop: function () { state = 'IDLE'; },
     prepare: function () { state = 'READY'; },
     prepareAsync: function (ok) { state = 'READY'; ok(); },
-    play: function () { state = 'PLAYING'; },
+    play: function () { window.__played += 1; state = 'PLAYING'; },
     pause: function () { state = 'PAUSED'; },
     seekTo: function () {},
     getDuration: function () { return 888000; },
@@ -391,16 +392,22 @@ async function main() {
     await pause(500);
     const below = await evaluate(`(function () {
       var el = document.querySelector('[data-focused="true"]');
-      return el ? Math.round(el.getBoundingClientRect().top) : null;
+      if (!el) return null;
+      var r = el.getBoundingClientRect();
+      return { name: (el.getAttribute('aria-label') || el.textContent || '').trim(), top: Math.round(r.top), bottom: Math.round(r.bottom), screen: window.innerHeight };
     })()`);
     await picture('5-title-down');
-    step('DOWN brings the next into view and not to the top edge', below !== null && below > 100 && below < 1080, `focus at ${below}`);
+    const at = below ? `"${below.name}" from ${below.top} to ${below.bottom} of ${below.screen}` : 'nothing focused';
+    step('DOWN leaves Play', !!below && below.name !== 'Play', at);
+    // What has the focus grows a little once it is there: a few pixels.
+    step('it is brought in whole, not to the top edge', !!below && below.top > 100 && below.bottom <= below.screen + 4, at);
 
     // 5. The player.
     tv = true;
     await send('Page.navigate', { url: `${origin}/player/film-1` });
     const opened = await until('!!window.__opened && window.__opened.length > 0 && window.__opened[0]');
     step("the player opens the title's master with the stream token", /film-1\/play\/master\.m3u8\?.*stream=stream-1/.test(String(opened)), String(opened));
+    step('the player is told to play', !!(await until('window.__played > 0')));
     await evaluate('window.__ready && window.__ready()');
     const drawn = !!(await until(`(function () {
       var h = document.querySelector('h1');
