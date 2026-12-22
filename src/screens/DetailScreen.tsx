@@ -43,6 +43,7 @@ import { TVKey } from '@/tv/keys';
 import { RETURN_WITHIN_MS, giveBack, leftHere, openFrom } from '@/tv/returning';
 import { navigate, back } from '@/router';
 import { Spinner } from '@/components/Spinner';
+import { FocusHold } from '@/components/FocusHold';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { TitleSections } from '@/components/addons/TitleSections';
 import { WatchedDayQuestion } from '@/components/WatchedDayQuestion';
@@ -408,12 +409,19 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     }
   }, [asking]);
 
-  if (loading) return <Spinner label="Loading…" />;
-  if (error || !item) {
+  // While the title is read, and where it can't be, the screen itself holds
+  // the focus: it has nothing else to give it to.
+  if (loading || error || !item) {
     return (
-      <div className="flex min-h-screen w-full items-center justify-center bg-bg p-16 text-center text-red">
-        {failedLine('Could not load this title', error)}
-      </div>
+      <FocusHold>
+        {loading ? (
+          <Spinner label="Loading…" />
+        ) : (
+          <div className="flex min-h-screen w-full items-center justify-center bg-bg p-16 text-center text-red">
+            {failedLine('Could not load this title', error)}
+          </div>
+        )}
+      </FocusHold>
     );
   }
 
