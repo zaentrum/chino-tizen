@@ -9,7 +9,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { refreshTokens } from './deviceFlow';
 import type { Account, ServerConfig, Tokens } from './types';
-import { Retries } from '@/lib/renewal';
+import { Renewals } from '@/lib/renewal';
 import { ServerUnreachableError } from '@/lib/requests';
 import { appNetwork } from '@/state/network';
 
@@ -73,11 +73,17 @@ type Listener = () => void;
 class AuthStore {
   private blob: AccountsBlob = readBlob();
   private listeners = new Set<Listener>();
-  // In-flight refresh promises keyed by account sub — single-flight so a burst
-  // of API calls all await one refresh instead of stampeding the token endpoint.
-  private refreshing = new Map<string, Promise<string | null>>();
-  // Renewals nobody answered, and their next tries (@/lib/renewal).
-  private retries = new Retries((sub) => void this.refreshAccount(sub, true));
+  // The renewals under way and those tried again (@/lib/renewal): one at a time
+  // for an account, so a burst of API calls awaits one.
+  private renewals = new Renewals<Tokens>({
+    held: (sub) => (readServerConfig() ? this.blob.accounts.find((a) => a.sub === sub) : undefined),
+    send: (refreshToken) => {
+      const cfg = readServerConfig()!; // held() answers nothing without it
+      return refreshTokens({ tokenEndpoint: cfg.tokenEndpoint, clientId: cfg.clientId }, refreshToken);
+    },
+    keep: (sub, tokens) => this.updateTokensFor(sub, tokens)?.accessToken ?? null,
+    back: () => undefined,
+  });
 
   // --- subscription -------------------------------------------------------
   subscribe(fn: Listener): () => void {
@@ -122,6 +128,7 @@ class AuthStore {
       accounts: [...without, account],
       activeSub: setActive ? account.sub : this.blob.activeSub,
     };
+    this.renewals.signedIn(account.sub);
     this.persistAndEmit();
   }
 
@@ -186,7 +193,7 @@ class AuthStore {
     const current = this.getActiveAccount();
     if (!current) return null;
     if (Date.now() < current.expiresAt - REFRESH_SLACK_MS) return current.accessToken;
-    return this.refreshAccount(current.sub);
+    return (await this.renewals.renew(current.sub)).token;
   }
 
   /** Forces a refresh of the active account regardless of expiry — a 401's
@@ -209,8 +216,8 @@ class AuthStore {
    *  the sign-in service refused it; where it gave no answer this rejects as
    *  a server that can't be reached, so a 401 is never the answer then. */
   async renew(sub: string): Promise<string | null> {
-    const token = await this.refreshAccount(sub, true);
-    if (!token && this.retries.waiting(sub)) throw new ServerUnreachableError();
+    const { token, failed } = await this.renewals.renew(sub);
+    if (failed === 'unanswered') throw new ServerUnreachableError();
     return token;
   }
 
@@ -218,40 +225,12 @@ class AuthStore {
    *  an answer. */
   async renewAhead(): Promise<void> {
     const sub = this.blob.activeSub;
-    if (sub && !this.retries.waiting(sub)) await this.ensureFreshToken();
+    if (sub && !this.renewals.waiting(sub)) await this.ensureFreshToken();
   }
 
   /** The network is back: what waits for an answer is asked again at once. */
   networkBack(): void {
-    this.retries.networkBack();
-  }
-
-  private refreshAccount(sub: string, force = false): Promise<string | null> {
-    const existing = this.refreshing.get(sub);
-    if (existing) return existing;
-
-    const run = (async (): Promise<string | null> => {
-      const account = this.blob.accounts.find((a) => a.sub === sub);
-      if (account && !force && Date.now() < account.expiresAt - REFRESH_SLACK_MS) {
-        return account.accessToken;
-      }
-      const rt = account?.refreshToken;
-      const cfg = readServerConfig();
-      const refreshed =
-        rt && cfg
-          ? await refreshTokens({ tokenEndpoint: cfg.tokenEndpoint, clientId: cfg.clientId }, rt)
-          : 'refused'; // nothing to renew with: nothing to try again
-      if (refreshed) this.retries.answered(sub);
-      else this.retries.noAnswer(sub);
-      if (!refreshed || refreshed === 'refused') return null;
-      const updated = this.updateTokensFor(sub, refreshed);
-      return updated?.accessToken ?? null;
-    })().finally(() => {
-      this.refreshing.delete(sub);
-    });
-
-    this.refreshing.set(sub, run);
-    return run;
+    this.renewals.networkBack();
   }
 }
 

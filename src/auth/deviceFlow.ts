@@ -193,7 +193,11 @@ export async function refreshTokens(
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     });
-    const r = await boundedFetch(cfg.tokenEndpoint, {
+    // Where the engine can't stop a request (no AbortController), a renewal has
+    // no time limit of its own: its late answer may carry the only token that
+    // still holds. Who asks for it waits no longer than usual (@/lib/renewal).
+    const send = typeof AbortController === 'function' ? boundedFetch : (i: string, n: RequestInit) => fetch(i, n);
+    const r = await send(cfg.tokenEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),

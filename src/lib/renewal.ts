@@ -5,7 +5,7 @@
 // and when the network returns. Pure: renewal.test.ts runs it under
 // node --test.
 
-import type { Fetch } from './requests.ts';
+import { HEADERS_LIMIT_MS, type Fetch } from './requests.ts';
 
 /** Whether the token endpoint's answer to a renewal says the refresh token no
  *  longer holds: a 401, or a 400 whose OAuth error is `invalid_grant`
@@ -70,6 +70,116 @@ export class Retries {
       at.pause = 0;
       this.again(sub);
     }
+  }
+}
+
+/** What the sign-in service answered to a renewal: the new tokens, that the
+ *  refresh token doesn't hold, or null where it didn't answer. */
+export type Answer<T> = T | 'refused' | null;
+
+/** A renewal's outcome: the account's access token, or why there is none. */
+export interface Renewed {
+  token: string | null;
+  failed?: 'unanswered';
+}
+
+/** What the renewals need of the session (@/auth/session). */
+export interface SignIns<T> {
+  /** The account's tokens as they are now; undefined where it left. */
+  held(sub: string): { accessToken: string; refreshToken?: string } | undefined;
+  send(refreshToken: string): Promise<Answer<T>>;
+  /** Stores the new tokens; the new access token. */
+  keep(sub: string, tokens: T): string | null;
+  /** A renewal that had failed for lack of an answer got one. */
+  back(): void;
+}
+
+/** `run`, or `late()` where it has nothing after `ms`; `run` goes on. */
+function within<T>(run: Promise<T>, ms: number, late: () => T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(late()), ms);
+    run.then(
+      (got) => {
+        clearTimeout(timer);
+        resolve(got);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * The renewals of the accounts' sign-ins. One is under way at a time for a
+ * refresh token: who asks meanwhile gets it too. It is waited for as long as a
+ * request may take, then it counts as not answered - but it stays under way
+ * until it ends, so its late answer is kept and no second one carries the
+ * same token. An answer is taken only while the account still holds the token
+ * it was made with.
+ */
+export class Renewals<T> {
+  private readonly underway = new Map<string, { sent: string; heard: Promise<Renewed> }>();
+  private readonly retries = new Retries((sub) => void this.renew(sub));
+  private readonly parts: SignIns<T>;
+
+  constructor(parts: SignIns<T>) {
+    this.parts = parts;
+  }
+
+  renew(sub: string): Promise<Renewed> {
+    const sent = this.parts.held(sub)?.refreshToken;
+    if (!sent) {
+      this.retries.answered(sub); // nothing to renew with: nothing to try again
+      return Promise.resolve({ token: null });
+    }
+    const under = this.underway.get(sub);
+    if (under && under.sent === sent) return under.heard;
+    const run = this.parts.send(sent).then((answer) => this.took(sub, sent, answer));
+    const heard = within(run, HEADERS_LIMIT_MS, (): Renewed => {
+      if (this.parts.held(sub)?.refreshToken === sent) this.retries.noAnswer(sub);
+      return { token: null, failed: 'unanswered' };
+    });
+    const entry = { sent, heard };
+    this.underway.set(sub, entry);
+    const over = (): void => {
+      if (this.underway.get(sub) === entry) this.underway.delete(sub);
+    };
+    void run.then(over, over);
+    return heard;
+  }
+
+  private took(sub: string, sent: string, answer: Answer<T>): Renewed {
+    const held = this.parts.held(sub);
+    // The account left, or signed in again meanwhile: the answer is about a
+    // sign-in that is gone.
+    if (!held || held.refreshToken !== sent) return { token: held?.accessToken ?? null };
+    if (answer === null) {
+      this.retries.noAnswer(sub);
+      return { token: null, failed: 'unanswered' };
+    }
+    const failedBefore = this.retries.waiting(sub);
+    this.retries.answered(sub);
+    if (answer === 'refused') return { token: null };
+    const token = this.parts.keep(sub, answer);
+    if (failedBefore) this.parts.back();
+    return { token };
+  }
+
+  /** The account signed in anew: nothing waits for its old sign-in. */
+  signedIn(sub: string): void {
+    this.retries.answered(sub);
+  }
+
+  /** Whether the account's last renewal failed for lack of an answer. */
+  waiting(sub: string): boolean {
+    return this.retries.waiting(sub);
+  }
+
+  /** The network is back: what waits for an answer is asked again at once. */
+  networkBack(): void {
+    this.retries.networkBack();
   }
 }
 
