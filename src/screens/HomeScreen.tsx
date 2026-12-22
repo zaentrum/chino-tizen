@@ -195,6 +195,18 @@ export default function HomeScreen(): JSX.Element {
       });
     };
 
+    // Where the pool is answered empty, a recent title stands in for it, as
+    // at the load: one of a row that comes later too.
+    let poolEmpty = false;
+    let recent: Item[] = [];
+    const standIn = (): void => {
+      if (poolEmpty && recent.length > 0) takeHero(recent.slice(0, 1));
+    };
+    const takeRecent = (items: Item[]): void => {
+      if (items.length > 0) recent = items;
+      standIn();
+    };
+
     async function load(): Promise<void> {
       setError(null);
       // A load that failed is asked again from the loading state, not from its failure.
@@ -234,13 +246,19 @@ export default function HomeScreen(): JSX.Element {
             'movies',
             list({ type: 'movie', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
-            (items) => draw(() => ({ recentMovies: items })),
+            (items) => {
+              draw(() => ({ recentMovies: items }));
+              takeRecent(items);
+            },
           ),
           soft(
             'shows',
             list({ type: 'series', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
-            (items) => draw(() => ({ recentSeries: items })),
+            (items) => {
+              draw(() => ({ recentSeries: items }));
+              takeRecent(items);
+            },
           ),
           soft(
             'top',
@@ -258,9 +276,15 @@ export default function HomeScreen(): JSX.Element {
           // foregrounds something good. Fall back below to recent items.
           soft(
             'hero',
-            list({ type: 'movie', sort: 'rating', rating_min: 7, unwatched: true, limit: HERO_POOL_SIZE }),
+            () =>
+              list({ type: 'movie', sort: 'rating', rating_min: 7, unwatched: true, limit: HERO_POOL_SIZE })().then(
+                (items) => {
+                  poolEmpty = items.length === 0;
+                  return items;
+                },
+              ),
             [] as Item[],
-            takeHero,
+            (pool) => (pool.length > 0 ? takeHero(pool) : standIn()),
           ),
           soft('genres', () => api.genres(), [] as string[], takeGenres),
         ]);

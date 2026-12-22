@@ -5,7 +5,7 @@
 // again. The page's network is what a browser reports; a lost request fails as
 // it does with no network.
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
-import { serve, type Answers } from '../fixtures/fakeServer';
+import { serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { films, title } from '../fixtures/library';
 import { expectFocused, focused, press } from '../fixtures/remote';
 
@@ -294,6 +294,49 @@ test('home: with the focus on the rail, or nowhere, the rows on the screen stay 
   await expect.poll(() => headings(next)).toEqual(ALL_ROWS);
   await next.waitForTimeout(500);
   expect(Math.abs((await headingTop(next, 'recently added shows')) - stood)).toBeLessThanOrEqual(1);
+});
+
+test('home: with the hero query answered empty, a recent title stands in once its row comes, and takes no focus', async ({ context, page, baseURL }) => {
+  const answers: Answers = {
+    ...HOME,
+    '/api/v1/items': (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      if (q.get('rating_min') === '7') return { body: { items: [] } };
+      return (HOME['/api/v1/items'] as (r: Route) => Answer)(route);
+    },
+  };
+  const banner = (of: Page) => of.getByRole('button', { name: /More Info/ });
+
+  // Answered empty at the load; the recent rows were lost.
+  const net = await open(context, page, baseURL!, '/', answers, { movies: [NEW_MOVIES, 'lost'], shows: [NEW_SHOWS, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await downTo(page, /^Top 1/);
+  await net.drop();
+  net.parts.movies.set('through');
+  net.parts.shows.set('through');
+  await net.back();
+  await expect(banner(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await focused(page)).toMatch(/^Top 1/);
+
+  // Lost at the load, and answered empty only after the rows have come.
+  const next = await context.newPage();
+  const second = await open(context, next, baseURL!, '/', answers, {
+    hero: [HERO, 'lost'],
+    movies: [NEW_MOVIES, 'lost'],
+    shows: [NEW_SHOWS, 'lost'],
+  });
+  await expect(heading(next, 'Drama')).toBeVisible();
+  await second.drop();
+  second.parts.hero.set('held');
+  second.parts.movies.set('through');
+  second.parts.shows.set('through');
+  await second.back();
+  await expect(heading(next, 'recently added movies')).toBeVisible();
+  await expect(banner(next)).toHaveCount(0);
+  await second.parts.hero.held[0].release();
+  await expect(banner(next)).toBeVisible();
 });
 
 test('home: the stream token that got no answer comes with the network, and the pictures carry it', async ({ context, page, baseURL }) => {
