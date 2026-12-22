@@ -780,6 +780,31 @@ test('a session handed over to a player built while the app is hidden is ended a
   next.p.close();
 });
 
+for (const [name, first] of [
+  ['answered', { status: 201, body: { id: 's9', stream: 'p9', beatSeconds: 30 } }],
+  ['failed', { status: 502 }],
+] as const) {
+  test(`a first opening that ${name} while the app was hidden: the title never played, and the limit applies once back`, async (t) => {
+    clock(t);
+    const srv = server();
+    let answer: ((a: Answer) => void) | null = null;
+    srv.answer = (a) => (a.method === 'POST' && !answer ? new Promise<Answer>((r) => (answer = r)) : undefined);
+    const { p } = player(srv, { keepers: new Set([BASE]) });
+    const started = p.start({ itemId: 'title-1' });
+    await settle();
+    p.release();
+    answer!(first);
+    await started;
+    await settle();
+    srv.answer = (a) => (a.method === 'POST' ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } } : undefined);
+    p.returned();
+    p.resume();
+    await settle();
+    assert.equal(p.state.kind, 'busy');
+    p.close();
+  });
+}
+
 test('a request of the pass answered 410: an admin stopped it, no beat is asked', async (t) => {
   clock(t);
   const srv = server();

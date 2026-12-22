@@ -359,14 +359,12 @@ export class PlaySession {
     // session wanted back that finds it reached is tried for again.
     const opened: Opened = answer.kind === 'busy' && this.held ? { kind: 'none' } : answer;
     // A server known to keep sessions that gave no answer: as for a lost one.
-    if (opened.kind === 'none' && opened.unanswered && this.d.keepers.has(this.d.base)) this.held = true;
-    // The app was hidden while the opening was under way: nothing is held
-    // for a player nobody sees.
+    if (!this.away && opened.kind === 'none' && opened.unanswered && this.d.keepers.has(this.d.base)) this.held = true;
+    // The app was hidden while the opening was under way: nothing is held for
+    // a player nobody sees, and a title it never got to play is asked for as
+    // it is opened, the limit included.
     if (this.away && (opened.kind === 'open' || opened.kind === 'none')) {
-      if (opened.kind === 'open') {
-        this.end(opened.session.id);
-        this.held = true;
-      }
+      if (opened.kind === 'open') this.end(opened.session.id);
       this.session = null;
       this.set({ kind: 'parked' });
       return 'unknown';
