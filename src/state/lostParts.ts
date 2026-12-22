@@ -37,11 +37,10 @@ function firstInView(): HTMLElement | null {
 /** Draws what came later, and scrolls so that what has the focus is where it
  *  was on the screen, with what arrived above it. */
 export function drawInPlace(draw: () => void): void {
-  const focused = focusedElement();
-  // What arrives moves neither the rail nor the top bar, only the rows: with
-  // the focus outside them, or nowhere, the first row on the screen is what
-  // stays.
-  const anchor = focused?.closest('[data-page-content]') ? focused : firstInView();
+  // What has the focus keeps its place, on the rail and in the top bar too,
+  // though the rows beside it may then move. Only with the focus nowhere is it
+  // the first row on the screen that stays.
+  const anchor = focusedElement() ?? firstInView();
   if (!anchor) draw();
   else keepPlace(anchor, () => flushSync(draw));
 }

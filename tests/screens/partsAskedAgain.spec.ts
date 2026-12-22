@@ -259,25 +259,30 @@ test('home: the hero that got no answer comes with the network and does not take
 /** Where a row's heading stands on the screen. */
 const headingTop = (page: Page, name: string) => heading(page, name).evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
-test('home: with the focus on the rail, or nowhere, the rows on the screen stay where they are', async ({ context, page, baseURL }) => {
+/** The focused item keeps its place on the screen, and is wholly on it. */
+async function staysInSight(page: Page, name: string, was: number): Promise<void> {
+  expect(await focused(page)).toBe(name);
+  expect(Math.abs((await top(page)) - was), `how far "${name}" moved`).toBeLessThanOrEqual(1);
+  await expect(page.locator('[data-focused="true"]')).toBeInViewport({ ratio: 1 });
+}
+
+test('home: with the focus on the rail or in the top bar, what has it stays where it is on the screen as two rows come', async ({ context, page, baseURL }) => {
   const net = await open(context, page, baseURL!, '/', HOME, { movies: [NEW_MOVIES, 'lost'], cw: [CONTINUE, 'lost'] });
   await expect(heading(page, 'Drama')).toBeVisible();
   await downTo(page, /^Top 1/);
   await press(page, 'left');
   await page.waitForTimeout(600);
   await expect(page.locator('nav [data-focused="true"]')).toHaveCount(1);
-  const rail = await focused(page);
-  const was = await headingTop(page, 'top rated');
+  const [rail, railAt] = [await focused(page), await top(page)];
   await net.drop();
   net.parts.movies.set('through');
   net.parts.cw.set('through');
   await net.back();
   await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
   await page.waitForTimeout(500);
-  expect(await focused(page)).toBe(rail);
-  expect(Math.abs((await headingTop(page, 'top rated')) - was)).toBeLessThanOrEqual(1);
+  await staysInSight(page, rail, railAt);
 
-  // No banner and nothing opened yet: nothing has the focus.
+  // No banner: the first arrow lands in the top bar, above where rows come.
   const next = await context.newPage();
   const second = await open(context, next, baseURL!, '/', HOME, {
     hero: [HERO, 'lost'],
@@ -286,13 +291,35 @@ test('home: with the focus on the rail, or nowhere, the rows on the screen stay 
     cw: [CONTINUE, 'lost'],
   });
   await expect(heading(next, 'Drama')).toBeVisible();
-  await next.waitForTimeout(400);
-  await expect(next.locator('[data-focused="true"]')).toHaveCount(0);
-  const stood = await headingTop(next, 'top rated');
+  await press(next, 'down');
+  await next.waitForTimeout(600);
+  await expectFocused(next, /^Search/);
+  const [bar, barAt] = [await focused(next), await top(next)];
   await second.drop();
-  const { hero, movies, shows, cw } = second.parts;
-  for (const part of [hero, movies, shows, cw]) part.set('held');
+  second.parts.movies.set('through');
+  second.parts.cw.set('through');
   await second.back();
+  await expect.poll(() => headings(next)).toEqual(['continue watching', 'recently added movies', 'top rated', 'Drama']);
+  await next.waitForTimeout(500);
+  await staysInSight(next, bar, barAt);
+});
+
+test('home: with the focus nowhere, the rows on the screen stay where they are', async ({ context, page, baseURL }) => {
+  // No banner and nothing opened yet: nothing has the focus.
+  const net = await open(context, page, baseURL!, '/', HOME, {
+    hero: [HERO, 'lost'],
+    movies: [NEW_MOVIES, 'lost'],
+    shows: [NEW_SHOWS, 'lost'],
+    cw: [CONTINUE, 'lost'],
+  });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-focused="true"]')).toHaveCount(0);
+  const stood = await headingTop(page, 'top rated');
+  await net.drop();
+  const { hero, movies, shows, cw } = net.parts;
+  for (const part of [hero, movies, shows, cw]) part.set('held');
+  await net.back();
   // One at a time, the upper row first: what comes next goes between it, by
   // then scrolled out but for its foot, and the rows on the screen.
   for (const [part, name] of [
@@ -302,12 +329,12 @@ test('home: with the focus on the rail, or nowhere, the rows on the screen stay 
   ] as const) {
     await expect.poll(() => part.held.length).toBe(1);
     await part.held[0].release();
-    await expect(heading(next, name)).toBeAttached();
-    expect(Math.abs((await headingTop(next, 'top rated')) - stood)).toBeLessThanOrEqual(1);
+    await expect(heading(page, name)).toBeAttached();
+    expect(Math.abs((await headingTop(page, 'top rated')) - stood)).toBeLessThanOrEqual(1);
   }
   await hero.held[0].release();
-  await expect(next.getByRole('button', { name: /More Info/ })).toBeAttached();
-  expect(Math.abs((await headingTop(next, 'top rated')) - stood)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('button', { name: /More Info/ })).toBeAttached();
+  expect(Math.abs((await headingTop(page, 'top rated')) - stood)).toBeLessThanOrEqual(1);
 });
 
 test('home: with the hero query answered empty, a recent title stands in once its row comes, and takes no focus', async ({ context, page, baseURL }) => {

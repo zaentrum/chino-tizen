@@ -438,8 +438,8 @@ export default function HomeScreen(): JSX.Element {
 
   return (
     <Frame current="home" grows>
-      {/* The whole content column scrolls; the focus engine's scrollIntoView
-          walks DOWN past the visible region. The rail + TopBar stay fixed. */}
+      {/* The page scrolls as a whole, the rail and the TopBar with it: the
+          focus engine's scrollIntoView walks DOWN past the visible region. */}
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-12 pt-6" data-page-content="">
         {hero ? (
           <Hero
