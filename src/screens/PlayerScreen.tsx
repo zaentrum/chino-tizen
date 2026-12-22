@@ -906,10 +906,11 @@ function Player({
       // Through the ref: this render's handleEnded has no item yet.
       void handleEndedRef.current();
     });
-    // Where the play stands, and whether the viewer had paused it.
+    // Where the play stands, and whether the viewer had paused it - also while
+    // a start that is to pause has not shown its first picture.
     const stand = () => ({
       at: seeks.position(guardRef.current?.reached() ?? startedAtRef.current ?? 0),
-      paused: firstFrameRef.current && pausedRef.current,
+      paused: holdRef.current || (firstFrameRef.current && pausedRef.current),
     });
     // The server refused the pass (401): a new one, and the play goes on from
     // where it stood — once; a new one refused as well is the sign-in.

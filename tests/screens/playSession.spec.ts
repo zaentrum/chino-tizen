@@ -681,6 +681,24 @@ test('the app hidden while a stop is under way in the dialog: nothing opens unti
   expect(s.openings).toHaveLength(2);
 });
 
+test('a paused play stays paused through two starts for a master the server cannot check', async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 300_000);
+  await press(page, 'ok');
+  await expectFocused(page, 'Play');
+  s.dead.set('pass-1', { status: 503, body: { error: 'session_unchecked' }, headers: { 'Retry-After': '1' } });
+  // The second start fails too, before it has shown a picture.
+  for (const n of [2, 3]) {
+    await fail(page);
+    await page.waitForTimeout(300);
+    await page.clock.runFor(2_000);
+    await opened(page, n);
+  }
+  s.dead.clear();
+  await stream(page, 300_000);
+  expect(await avplayState(page)).toBe('PAUSED');
+});
+
 test('in the browser, a request the server could not check is asked again after its wait, and nothing fails', async ({ context, page, baseURL }) => {
   const s = server();
   const masters: string[] = [];
