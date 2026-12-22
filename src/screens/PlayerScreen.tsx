@@ -1648,7 +1648,14 @@ function Player({
 
       {/* Text subtitles, drawn here on both engines (AVPlay draws none);
           raised above the control bar while it is up. */}
-      <SubtitleOverlay url={activeTextUrl} time={current} lifted={chromeVisible} />
+      <SubtitleOverlay
+        url={activeTextUrl}
+        time={current}
+        lifted={chromeVisible}
+        onEnded={(r) => {
+          if (passRef.current) void endedOf(r).then((ended) => session?.gone(ended));
+        }}
+      />
 
       {/* Loading / buffering overlay — Spinner per the contract. */}
       {showSpinner ? (

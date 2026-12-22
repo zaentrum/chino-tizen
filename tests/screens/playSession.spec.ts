@@ -401,6 +401,21 @@ test('a pass called ended while the session is alive: started again at once, the
   expect(s.openings).toHaveLength(1);
 });
 
+test('a session found ended by the subtitles is looked into at once, not at the next beat', async ({ context, page, baseURL }) => {
+  const s = server();
+  s.answers[TRICKPLAY] = { status: 404 };
+  s.answers['/api/v1/play/subs/sub-de.vtt'] = (route) =>
+    passOf(route.request().url()) === 'pass-1' ? endedBy('timeout') : { raw: Buffer.from('WEBVTT\n'), contentType: 'text/vtt' };
+  await playing(context, page, baseURL!, s, 200_000);
+  s.beatAnswers.push(endedBy('timeout'));
+  // The clock stands: no beat is due for 30 s.
+  await focusSubtitles(page);
+  await opened(page, 2);
+  expect(s.beats).toHaveLength(1);
+  expect(passOf(await lastOpened(page))).toBe('pass-2');
+  expect(await lastSeek(page)).toBe(200_000);
+});
+
 test('a title that is not there for the account: the screen says so in place of the player', async ({ context, page, baseURL }) => {
   const s = server();
   s.refuse.push({ status: 404, body: { error: 'title_not_found' } });
