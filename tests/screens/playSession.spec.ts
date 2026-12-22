@@ -798,6 +798,8 @@ test('a master the server keeps failing to check is waited for about a minute, t
   await fail(page);
   await expect(page.getByText('Playback failed', { exact: true })).toBeVisible();
   // The viewer's own try has its minute again.
+  await press(page, 'right');
+  await expectFocused(page, 'Try again');
   await press(page, 'ok');
   await opened(page, 9);
   await fail(page);
