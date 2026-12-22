@@ -230,7 +230,7 @@ export class ChinoClient {
       apiBase: this.base(),
       request: r,
       headers: this.authHeaders(),
-      fetch: withRenewal(authStore, (i, n) => fetch(i, n)),
+      renewing: (send) => withRenewal(authStore, send),
       asBefore: () =>
         searchAsBefore(r, {
           list: (p) => this.listItems(p).then((l) => l.items),

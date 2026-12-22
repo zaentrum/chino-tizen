@@ -80,8 +80,13 @@ export async function searchCatalog(opts: {
   /** For tests; the browser's fetch otherwise. Either way within the time
    *  limits of ./requests.ts. */
   fetch?: Fetch;
+  /** Goes round the request and its limits: the renewal after a 401
+   *  (./renewal.ts), so its time isn't the search's. */
+  renewing?: (send: Fetch) => Fetch;
 }): Promise<SearchResult> {
-  const res = await boundedFetch(searchUrl(opts.apiBase, opts.request), { headers: opts.headers }, opts.fetch);
+  const within: Fetch = (input, init) => boundedFetch(input, init, opts.fetch);
+  const send = opts.renewing ? opts.renewing(within) : within;
+  const res = await send(searchUrl(opts.apiBase, opts.request), { headers: opts.headers });
   if (res.status === 404) return opts.asBefore();
   if (!res.ok) throw new Error(`chino-api ${res.status}`);
   return searchResultOf(await res.json());
