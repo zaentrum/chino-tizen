@@ -127,6 +127,16 @@ function failedRows(entries: ListEntry[]): RowAt[] {
   return rows;
 }
 
+/** `entry` with each row or part still loading turned into couldn't load:
+ *  what was asked for it is no longer waited for. */
+function loadingFailed(entry: ListEntry, cause: Cause): ListEntry {
+  const { parts } = entry;
+  if (!parts) return entry.loading ? { ...entry, loading: false, failed: cause } : entry;
+  const part = (p: KindPart<Item>): KindPart<Item> =>
+    p.state === 'loading' ? { state: 'failed', items: [], count: null, cause } : p;
+  return { ...entry, parts: { movies: part(parts.movies), shows: part(parts.shows) } };
+}
+
 /** Whether a list came with nothing in it. */
 function isEmptyList({ items, loading, failed, parts }: ListEntry): boolean {
   if (parts) return [parts.movies, parts.shows].every((p) => p.state === 'ready' && p.items.length === 0);
@@ -252,8 +262,13 @@ export default function WatchlistScreen(): JSX.Element {
         } catch (e) {
           if (!current()) return;
           const had = held.current;
-          // Asked again by itself, what is drawn stays.
-          if (inBackground && had && had.length > 0 && had.every((x) => !!x.parts === split)) return;
+          // Asked again by itself, what is drawn stays. A row still loading
+          // then couldn't load: this load dropped the answer it waited for.
+          if (inBackground && had && had.length > 0 && had.every((x) => !!x.parts === split)) {
+            const cause = causeOf(e);
+            setEntries((prev) => (prev && current() ? prev.map((x) => loadingFailed(x, cause)) : prev));
+            return;
+          }
           failedRef.current = true;
           setEntries([]);
           setListsFailed(causeOf(e));
