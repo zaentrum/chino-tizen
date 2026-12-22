@@ -14,8 +14,8 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const list = (page: Page) => page.getByText('recent', { exact: true });
 const row = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-/** A TV with no server, with `kept` as what its storage holds for the list. */
-async function open(context: BrowserContext, page: Page, baseURL: string, kept?: string): Promise<void> {
+/** The test's own origin answers as a chino server; nothing else answers. */
+async function answer(context: BrowserContext, page: Page, baseURL: string): Promise<void> {
   const origin = new URL(baseURL).origin;
   await context.route((url) => url.origin !== origin, (route) => route.abort('blockedbyclient'));
   await page.route((url) => url.origin === origin && /^\/(api|issuer|\.well-known)\//.test(url.pathname), (route) => {
@@ -31,6 +31,11 @@ async function open(context: BrowserContext, page: Page, baseURL: string, kept?:
     }
     return json({ error: 'authorization_pending' }, 400);
   });
+}
+
+/** A TV with no server, with `kept` as what its storage holds for the list. */
+async function open(context: BrowserContext, page: Page, baseURL: string, kept?: string): Promise<void> {
+  await answer(context, page, baseURL);
   if (kept !== undefined) {
     await page.addInitScript(
       ({ key, value }) => {
@@ -115,6 +120,14 @@ test('3.C5: a kept server that no longer answers stays in the list, the focus go
   await expect(row(page, 'gone.example.com')).toBeEnabled();
   expect(await stored(page)).toEqual([GONE]);
   expect(logged.filter((line) => line.includes('gone.example'))).toEqual([]);
+});
+
+test('3.C5: after a typed address that does not answer the focus goes back to the field', async ({ context, page, baseURL }) => {
+  await open(context, page, baseURL!);
+  await typeAddress(page, 'gone.example.com');
+  await expect(page.getByText("Couldn't reach that server.", { exact: false })).toBeVisible();
+  await expectFocused(page, /gone\.example\.com/);
+  await expect(page.getByRole('button', { name: /^Server address/ })).toHaveAttribute('data-focused', 'true');
 });
 
 test('3.C5: a long address is cut inside its row', async ({ context, page, baseURL }) => {

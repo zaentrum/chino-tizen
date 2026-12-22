@@ -75,7 +75,7 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
     else leaveApp();
   });
 
-  const connect = async (raw: string, fromRecent = false): Promise<void> => {
+  const connect = async (raw: string): Promise<void> => {
     if (probing || raw.trim() === '') return;
     setProbing(true);
     setError(null);
@@ -88,8 +88,8 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
     } catch (e) {
       const kind = e instanceof BootstrapError ? e.kind : 'UNREACHABLE';
       setError(messageFor(kind));
-      // The row lost its focus while it waited: back to the field (3.3.4).
-      if (fromRecent) focusKey(FIELD_KEY);
+      // What was pressed has lost its focus: back to the field (3.3.4).
+      focusKey(FIELD_KEY);
     } finally {
       setProbing(false);
     }
@@ -121,7 +121,7 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
                 key={r}
                 onEnter={() => {
                   setUrl(r);
-                  void connect(r, true);
+                  void connect(r);
                 }}
                 disabled={probing}
                 full
