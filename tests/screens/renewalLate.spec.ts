@@ -1,14 +1,14 @@
 // The corners of a sign-in renewal (@/lib/renewal): one answered after its time
-// limit, where the TV can't stop a request; a refused token; a request the
-// sign-in service doesn't accept; one renewal for one refused request, the
-// search's and the stream pass's too; and a screen that failed for lack of an
-// answer, which loads by itself once one comes.
+// limit, where the TV can't stop a request; one answered after a new sign-in; a
+// refused token; a request the sign-in service doesn't accept; one renewal for
+// one refused request, the search's and the stream pass's too; and a screen
+// that failed for lack of an answer, which loads by itself once one comes.
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
-import { serve, type Answer, type Answers } from '../fixtures/fakeServer';
+import { ACCOUNT, serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { SCREENS } from '../fixtures/screens';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { launch } from '../fixtures/network';
-import { expectFocused, openInApp, press, stopClock, type } from '../fixtures/remote';
+import { expectFocused, focused, openInApp, press, stopClock, type } from '../fixtures/remote';
 
 const film = SCREENS.find((s) => s.name === 'a film')!;
 const home = SCREENS.find((s) => s.name === 'home')!;
@@ -103,6 +103,61 @@ test('a refresh token the sign-in service refused is not sent again', async ({ c
   await page.clock.runFor(120_000);
   await page.waitForTimeout(200);
   expect(tokens.sent).toEqual(['refresh-viewer']);
+});
+
+const kept = (page: Page): Promise<[string, string][]> =>
+  page.evaluate(() =>
+    (JSON.parse(localStorage.getItem('chino.auth.accounts.v1')!) as { accounts: { accessToken: string; refreshToken: string }[] }).accounts.map(
+      (a): [string, string] => [a.accessToken, a.refreshToken],
+    ),
+  );
+
+test("a renewal answered after the same person signed in again leaves the new sign-in's tokens", async ({ context, page, baseURL }) => {
+  const old = held();
+  let renewals = 0;
+  await serve(context, page, baseURL!, {
+    '/api/issuer/device': {
+      body: { device_code: 'device-1', user_code: 'WDJB-MJHT', verification_uri: 'https://auth.example.com/device', expires_in: 600, interval: 1 },
+    },
+    // A renewal is held; the sign-in code is entered at once, by the same person.
+    [TOKEN]: (route) => {
+      if (new URLSearchParams(route.request().postData() ?? '').get('grant_type') === 'refresh_token') {
+        renewals += 1;
+        return old.answer;
+      }
+      const id = `x.${Buffer.from(JSON.stringify({ sub: ACCOUNT.sub })).toString('base64url')}.y`;
+      return { body: { access_token: 'token-signed-in', refresh_token: 'refresh-signed-in', expires_in: 3600, id_token: id } };
+    },
+  });
+  // After the server's seeding, which runs first: the access token has run out.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('test:ran-out')) return;
+    sessionStorage.setItem('test:ran-out', '1');
+    const blob = JSON.parse(localStorage.getItem('chino.auth.accounts.v1')!) as { accounts: { expiresAt: number }[] };
+    blob.accounts[0].expiresAt = 0;
+    localStorage.setItem('chino.auth.accounts.v1', JSON.stringify(blob));
+  });
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect.poll(() => renewals).toBe(1);
+  for (let i = 0; i < 30 && (await focused(page)) !== 'Switch account'; i++) {
+    const now = await focused(page);
+    await press(page, 'down');
+    await expect.poll(() => focused(page)).not.toBe(now);
+  }
+  await expectFocused(page, 'Switch account');
+  await press(page, 'ok');
+  await expectFocused(page, /current/);
+  await press(page, 'down');
+  await expectFocused(page, 'Add account');
+  await press(page, 'ok');
+  const signedIn = [['token-signed-in', 'refresh-signed-in']];
+  await expect.poll(() => kept(page)).toEqual(signedIn);
+  const answered = page.waitForResponse((r) => (r.request().postData() ?? '').includes('grant_type=refresh_token'));
+  old.give(NEW_TOKENS);
+  await answered;
+  await page.waitForTimeout(500);
+  expect(await kept(page)).toEqual(signedIn);
 });
 
 test("a renewal the sign-in service doesn't accept says so, not that the server can't be reached, and the account stays", async ({ context, page, baseURL }) => {
