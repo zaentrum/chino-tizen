@@ -63,8 +63,9 @@ function readServerConfig(): ServerConfig | null {
 type Listener = () => void;
 
 /** An account's sign-in as a request needs it: its access token, 'refused'
- *  where the sign-in service says it has ended, or null where there is none to
- *  send and no such answer. */
+ *  where only a new sign-in brings one (the sign-in service has ended it, or
+ *  the TV has nothing to renew it with), or null where there is none to send
+ *  just now. */
 export type SignIn = { token: string } | 'refused' | null;
 
 /**
@@ -278,7 +279,10 @@ class AuthStore {
         ? account.accessToken
         : (await this.renewals.renew(sub)).token;
     if (token) return { token };
-    return this.blob.accounts.find((a) => a.sub === sub)?.ended ? 'refused' : null;
+    const after = this.blob.accounts.find((a) => a.sub === sub);
+    // With nothing to renew it, no later try brings a token: only a new
+    // sign-in does.
+    return after && (after.ended || !after.refreshToken) ? 'refused' : null;
   }
 }
 

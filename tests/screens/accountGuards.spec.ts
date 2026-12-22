@@ -285,6 +285,21 @@ test('3.C16: storage that takes nothing: the wrong tries still count as one devi
   expect(devices[0]).toBe(devices[1]);
 });
 
+test('3.C20: an account whose token ran out, with nothing to renew it, is signed in again', async ({ context, page, baseURL }) => {
+  await tv(context, page, baseURL!, {
+    '/api/issuer/device': {
+      body: { device_code: 'd', user_code: 'WDJB-MJHT', verification_uri: 'https://auth.example.com/device', expires_in: 600, interval: 5 },
+    },
+  });
+  // Empty rather than undefined: what is handed to the page goes as JSON, which
+  // would drop the property and leave the token in place.
+  await patch(page, { alex: { expiresAt: 1, refreshToken: '', lockSet: true } });
+  await page.goto('/');
+  await expectFocused(page, 'Alex Urban');
+  await press(page, 'ok');
+  await expect(page.getByRole('heading', { name: /^sign in to / })).toBeVisible();
+});
+
 test('3.C20: a sign-in service that refuses the app itself ends nobody', async ({ context, page, baseURL }) => {
   await tv(context, page, baseURL!, { '/api/issuer/token': { status: 401, body: { error: 'invalid_client' } } });
   await patch(page, { alex: { expiresAt: 1 }, anna: { expiresAt: 1 } });
