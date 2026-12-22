@@ -537,9 +537,12 @@ export class ChinoClient {
    * media-asset URLs (HLS master/segments, artwork, subtitles, trickplay) so
    * an OIDC silent renew doesn't rotate the URL mid-stream. Wire:
    * { stream_token, expires_at }.
+   * `renews` false: a 401 is the answer. The player's pass asks so, and renews
+   * the sign-in itself, once (@/lib/playPass).
    */
-  async streamToken(): Promise<string> {
-    const r = await boundedFetch(`${this.base()}/v1/me/stream-token`, {
+  async streamToken(renews = true): Promise<string> {
+    const send = renews ? boundedFetch : fetchOnce;
+    const r = await send(`${this.base()}/v1/me/stream-token`, {
       method: 'POST',
       headers: this.authHeaders(),
     });

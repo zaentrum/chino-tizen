@@ -323,7 +323,7 @@ function masterStatus(url: string): Promise<number | null> {
 
 /** Where a play's pass comes from. */
 const PASS_SOURCE: PassSource = {
-  mint: () => api.streamToken(),
+  mint: () => api.streamToken(false),
   renewSignIn: async () => !!(await authStore.forceRefresh()),
 };
 
