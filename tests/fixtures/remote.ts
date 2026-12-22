@@ -71,6 +71,16 @@ export async function expectFocused(page: Page, name: string | RegExp, message?:
   else await at.toMatch(name);
 }
 
+/** DOWN until what is called `name` has the focus. */
+export async function downTo(page: Page, name: string): Promise<void> {
+  for (let i = 0; i < 30 && (await focused(page)) !== name; i++) {
+    const now = await focused(page);
+    await press(page, 'down');
+    await expect.poll(() => focused(page)).not.toBe(now);
+  }
+  await expectFocused(page, name);
+}
+
 /** Waits until what grows or fades is done, however slow the machine: a card
  *  that takes the focus grows for a moment, and is measured after that. What
  *  never ends, like a grey block's pulse, isn't waited for. */

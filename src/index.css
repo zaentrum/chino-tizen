@@ -229,6 +229,18 @@ h6 {
   transform: scale(1.05);
 }
 
+/* Who's watching's tiles (figure 3.10): the ring is round the avatar's
+   square, not round the name under it. */
+.tv-account[data-focused='true'],
+.tv-account:focus-visible {
+  outline: none;
+}
+
+.tv-account[data-focused='true'] .tv-account-face {
+  outline: 6px solid #58a6ff;
+  outline-offset: 4px;
+}
+
 /* The small waiting ring of the sign-in screen: the box stands still, the
    arc turns on a pseudo-element, so no element's size depends on the turn. */
 .tv-waiting-ring {

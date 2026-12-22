@@ -43,7 +43,6 @@ function components(dir = 'components'): string[] {
 test('the registration holds exactly the keys a shown screen handles', () => {
   const screens = shownScreens();
   assert.ok(screens.length > 10, 'the screens App.tsx shows were found');
-  assert.ok(!screens.some((s) => s.includes('AccountPickerScreen')), 'the account picker is not shown');
 
   const handled = new Set<string>();
   for (const file of [...screens, ...components()]) {

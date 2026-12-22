@@ -16,6 +16,8 @@ export interface Account {
   refreshToken?: string;
   /** Absolute expiry, epoch millis. 0 forces an immediate refresh attempt. */
   expiresAt: number;
+  /** When it was last opened, epoch millis: who's watching's order. */
+  lastUsedAt?: number;
 }
 
 /** Raw OAuth/OIDC token-endpoint response (snake_case wire fields). */

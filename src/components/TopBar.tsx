@@ -76,7 +76,8 @@ function NoticesBell() {
 export function TopBar() {
   const { account } = useAuth();
   const search = useFocusable({ onEnter: () => navigate('/search') });
-  const avatar = useFocusable({ onEnter: () => navigate('/settings') });
+  // The avatar opens who's watching (docs/chino, 3.5; change 3.C11).
+  const avatar = useFocusable({ onEnter: () => navigate('/who') });
   useTopBarShown();
 
   return (

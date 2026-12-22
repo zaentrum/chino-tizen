@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { loadWebapis } from './tv/tizen';
 import { registerRemoteKeys } from './tv/keys';
 import App from './App';
+import { authStore } from './auth/session';
 import './index.css';
 
 declare global {
@@ -24,6 +25,7 @@ async function boot() {
   window.__chinoStarted = true;
   await loadWebapis();
   registerRemoteKeys();
+  authStore.start();
   const root = document.getElementById('root');
   if (!root) throw new Error('#root missing');
   createRoot(root).render(

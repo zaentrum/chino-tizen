@@ -5,8 +5,9 @@
 // is saved or forgotten, which on the start path changes no path:
 //
 //   no server configured        -> AddServerScreen   (sets config, navigate('/'))
-//   server set, not signed in    -> DeviceCodeScreen  (device flow, navigate('/'))
-//   signed in                    -> MainApp (route switch + per-screen shell)
+//   no account on the TV        -> DeviceCodeScreen  (device flow, navigate('/'))
+//   no account open, or /who    -> who's watching (and its add account)
+//   an account open             -> MainApp (route switch + per-screen shell)
 //
 // FocusProvider installs the single global D-pad keydown handler; AuthProvider
 // runs the background token-refresh timer.
@@ -23,6 +24,7 @@ import NetworkNotice from './components/NetworkNotice';
 
 import AddServerScreen from './screens/onboarding/AddServerScreen';
 import DeviceCodeScreen from './screens/onboarding/DeviceCodeScreen';
+import AccountPickerScreen from './screens/onboarding/AccountPickerScreen';
 
 import HomeScreen from './screens/HomeScreen';
 import BrowseScreen from './screens/BrowseScreen';
@@ -117,17 +119,19 @@ function Root(): JSX.Element {
   useCrashDrain(); // install crash drain + flush pending reports once, at root
 
   const hasServer = useSyncExternalStore(serverConfigStore.subscribe, () => serverConfigStore.get() != null);
-  if (hasServer && auth.status === 'authed') return <MainApp />;
+  const route = matchRoute(path).name;
+  if (hasServer && auth.status === 'authed' && route !== 'who') return <MainApp />;
 
   // Before sign-in the privacy policy lies over the screen it was opened
   // from, which stays mounted under it: BACK finds that screen as it was (a
   // sign-in code that was showing is still the same code).
-  const privacy = matchRoute(path).name === 'privacy' ? <PrivacyScreen /> : null;
+  const privacy = route === 'privacy' ? <PrivacyScreen /> : null;
   let screen: JSX.Element;
   if (!hasServer) screen = <AddServerScreen />;
   else if (auth.status === 'loading') screen = <Spinner fullscreen label="Starting…" />;
-  else if (auth.status === 'unauthed') screen = <DeviceCodeScreen />;
-  else screen = <MainApp />;
+  else if (auth.accounts.length === 0) screen = <DeviceCodeScreen key="sign-in" />;
+  else if (route === 'addAccount') screen = <DeviceCodeScreen key="add" adding />;
+  else screen = <AccountPickerScreen />;
   return (
     <>
       {screen}

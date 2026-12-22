@@ -12,6 +12,7 @@ import type { Account, ServerConfig, Tokens } from './types';
 import { Renewals } from '@/lib/renewal';
 import { RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
 import { appNetwork, signInBack } from '@/state/network';
+import { atStart, closed, opened, withAccount, type AccountsState } from '@/lib/accounts';
 
 // localStorage keys. The server config is written by @/state's
 // serverConfigStore; the session reads it (token endpoint + client id) to
@@ -23,10 +24,7 @@ const SERVER_CONFIG_KEY = 'chino.serverConfig';
 // Refresh once we're within 60s of expiry. Mirrors TokenManager.REFRESH_SLACK_MS.
 const REFRESH_SLACK_MS = 60_000;
 
-interface AccountsBlob {
-  accounts: Account[];
-  activeSub: string | null;
-}
+type AccountsBlob = AccountsState;
 
 function readBlob(): AccountsBlob {
   try {
@@ -119,23 +117,38 @@ class AuthStore {
   }
 
   // --- mutations ----------------------------------------------------------
+  /** As the app starts, before it draws: with two accounts or more nobody is
+   *  open (@/lib/accounts atStart). */
+  start(): void {
+    const next = atStart(this.blob, Date.now());
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
+  }
+
   /** Append a new account or update tokens of an existing one (matched by
    *  sub). setActive=true makes it the current account after sign-in.
    *  Mirrors AccountStore.addOrUpdate. */
   addOrUpdate(account: Account, setActive = false): void {
-    const without = this.blob.accounts.filter((a) => a.sub !== account.sub);
-    this.blob = {
-      accounts: [...without, account],
-      activeSub: setActive ? account.sub : this.blob.activeSub,
-    };
+    this.blob = withAccount(this.blob, account, setActive, Date.now());
     this.renewals.signedIn(account.sub);
     this.persistAndEmit();
   }
 
-  /** Sets the active account (no-op if unknown). Mirrors AccountStore.setActive. */
+  /** Sets the active account (no-op if unknown): the one place where an
+   *  account becomes the open one. Mirrors AccountStore.setActive. */
   setActive(sub: string): void {
-    if (!this.blob.accounts.some((a) => a.sub === sub)) return;
-    this.blob = { ...this.blob, activeSub: sub };
+    const next = opened(this.blob, sub, Date.now());
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
+  }
+
+  /** Nobody is open: who's watching asks. */
+  close(): void {
+    const next = closed(this.blob);
+    if (next === this.blob) return;
+    this.blob = next;
     this.persistAndEmit();
   }
 
