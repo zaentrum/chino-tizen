@@ -230,8 +230,11 @@ h6 {
 }
 
 /* Who's watching's tiles (figure 3.10): the ring is round the avatar's
-   square, not round the name under it. */
-.tv-account[data-focused='true'],
+   square, not round the name under it. Two rules, as for the ring above. */
+.tv-account[data-focused='true'] {
+  outline: none;
+}
+
 .tv-account:focus-visible {
   outline: none;
 }
