@@ -76,10 +76,22 @@ export default function DeviceCodeScreen({ adding = false }: { adding?: boolean 
   // begins: then nothing more is asked and no answer signs anybody in.
   const running = useRef<Stop | null>(null);
 
+  // cancel, and RETURN while adding an account. The sign-in under way stops
+  // first: the step back takes the screen away only a moment later, and an
+  // answer in that moment would sign the person in. Until it has, a second
+  // press would take a second step: it does nothing.
+  const left = useRef(false);
+  const leave = (): void => {
+    if (left.current) return;
+    left.current = true;
+    running.current?.stop();
+    backOrHome();
+  };
+
   // Before sign-in the app shows this screen whatever the history holds: a
   // step back would be one nobody can see, so RETURN leaves the app. Adding an
   // account, it goes back, as cancel does.
-  useRemoteKey(TVKey.BACK, () => (adding ? backOrHome() : leaveApp()));
+  useRemoteKey(TVKey.BACK, () => (adding ? leave() : leaveApp()));
 
   useEffect(() => {
     const cfg = serverConfigStore.get();
@@ -172,7 +184,7 @@ export default function DeviceCodeScreen({ adding = false }: { adding?: boolean 
 
         <FocusButton
           focusKey={AWAY_KEY}
-          onEnter={adding ? backOrHome : changeServer}
+          onEnter={adding ? leave : changeServer}
           autoFocus={state.phase !== 'error'}
           className="tv-focus-lift"
         >

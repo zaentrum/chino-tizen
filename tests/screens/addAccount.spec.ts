@@ -14,7 +14,7 @@ const ACCOUNTS = 'chino.auth.accounts.v1';
 
 interface Stored {
   activeSub: string;
-  accounts: { sub: string; accessToken: string }[];
+  accounts: { sub: string; accessToken: string; name: string }[];
 }
 
 const stored = (page: Page): Promise<Stored> =>
@@ -23,21 +23,30 @@ const stored = (page: Page): Promise<Stored> =>
 const tokens = async (page: Page): Promise<[string, string][]> =>
   (await stored(page)).accounts.map((a) => [a.sub, a.accessToken]);
 
-/** A token in the shape of the sign-in service's, naming `sub`. */
-const idToken = (sub: string): string => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
+/** A token in the shape of the sign-in service's, naming `sub`, with what
+ *  else it claims of the person. */
+const idToken = (sub: string, claims: object): string =>
+  `x.${Buffer.from(JSON.stringify({ sub, ...claims })).toString('base64url')}.y`;
 
 /** What the TV does at the sign-in service: how often it asked whether the
  *  code was entered, and the answer once it is. */
 interface SignIn {
   polls: number;
   /** The person enters the code: the next poll gives this account's tokens. */
-  enter(sub: string): void;
+  enter(sub: string, claims?: object): void;
 }
 
 /** Settings of a TV with one account, whose sign-in service gives a code. */
 async function settings(context: BrowserContext, page: Page, baseURL: string, answers: Answers = {}): Promise<SignIn> {
   let entered: string | null = null;
-  const signIn: SignIn = { polls: 0, enter: (sub) => (entered = sub) };
+  let claimed: object = {};
+  const signIn: SignIn = {
+    polls: 0,
+    enter: (sub, claims = {}) => {
+      entered = sub;
+      claimed = claims;
+    },
+  };
   await serve(context, page, baseURL, {
     '/api/issuer/device': {
       body: { device_code: 'device-1', user_code: 'WDJB-MJHT', verification_uri: 'https://auth.example.com/device', expires_in: 600, interval: 1 },
@@ -45,7 +54,7 @@ async function settings(context: BrowserContext, page: Page, baseURL: string, an
     '/api/issuer/token': () => {
       signIn.polls += 1;
       return entered
-        ? { body: { access_token: `new-${entered}`, refresh_token: `refresh-new-${entered}`, expires_in: 3600, id_token: idToken(entered) } }
+        ? { body: { access_token: `new-${entered}`, refresh_token: `refresh-new-${entered}`, expires_in: 3600, id_token: idToken(entered, claimed) } }
         : { status: 400, body: { error: 'authorization_pending' } };
     },
     '/api/issuer/userinfo': (route) => {
@@ -158,6 +167,69 @@ test('the account that is open, signed in once more while userinfo fails, is sti
   expect(await tokens(page)).toEqual([[ACCOUNT.sub, `new-${ACCOUNT.sub}`]]);
   expect((await stored(page)).accounts[0]).toMatchObject({ name: ACCOUNT.name });
 });
+
+/** A step back that is still to come, as it is until the browser gets to it:
+ *  `history.back()` is only counted, and `stepBack` takes the step. */
+async function holdSteps(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const back = window.history.back.bind(window.history);
+    const w = window as unknown as { __backs: number; __back: () => void };
+    w.__backs = 0;
+    w.__back = back;
+    window.history.back = () => {
+      w.__backs += 1;
+    };
+  });
+}
+
+const stepsAsked = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { __backs: number }).__backs);
+const stepBack = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as { __back: () => void }).__back());
+
+for (const way of ['cancel', 'RETURN'] as const) {
+  const leave = (page: Page): Promise<void> => (way === 'cancel' ? press(page, 'ok') : back(page));
+
+  test(`${way} signs nobody in although the account is read before the step back is taken`, async ({ context, page, baseURL }) => {
+    await holdSteps(page);
+    let asked = false;
+    let answer = (): void => undefined;
+    const held = new Promise<void>((done) => (answer = done));
+    const signIn = await settings(context, page, baseURL!, {
+      '/api/issuer/userinfo': async () => {
+        asked = true;
+        await held;
+        return { body: { sub: 'second', name: 'Second' } };
+      },
+    });
+    const before = await tokens(page);
+    await addAccount(page);
+    await expect(code(page)).toHaveCount(8);
+    signIn.enter('second');
+    await expect.poll(() => asked).toBe(true);
+    await leave(page);
+    await expect.poll(() => stepsAsked(page)).toBe(1);
+    const read = page.waitForResponse('**/api/issuer/userinfo');
+    answer();
+    await (await read).finished();
+    await page.waitForTimeout(300);
+    expect(await tokens(page)).toEqual(before);
+    expect((await stored(page)).activeSub).toBe(ACCOUNT.sub);
+    await stepBack(page);
+    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  });
+
+  test(`${way} twice before the step back is taken goes back one step`, async ({ context, page, baseURL }) => {
+    await holdSteps(page);
+    await settings(context, page, baseURL!);
+    await addAccount(page);
+    await expect(code(page)).toHaveCount(8);
+    await leave(page);
+    await leave(page);
+    expect(await stepsAsked(page)).toBe(1);
+    await stepBack(page);
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  });
+}
 
 test('cancel while the account is being read signs nobody in', async ({ context, page, baseURL }) => {
   let asked = false;
