@@ -267,7 +267,9 @@ function Biography({
 }
 
 function ReadMore({ onEnter }: { onEnter: () => void }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, focusKey: READ_MORE_KEY });
+  // Once a press, as Close: a held OK would open the overlay and close it
+  // over and over.
+  const { ref, focused } = useFocusable({ onEnter, focusKey: READ_MORE_KEY, once: true });
   return (
     <div
       ref={ref}
@@ -296,7 +298,7 @@ function BiographyOverlay({
   onClose: () => void;
 }): JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const close = useFocusable({ onEnter: onClose, autoFocus: true });
+  const close = useFocusable({ onEnter: onClose, autoFocus: true, once: true });
   useRemoteKey([TVKey.UP, TVKey.DOWN, TVKey.LEFT, TVKey.RIGHT], (e) => {
     e.preventDefault();
     const el = scrollRef.current;
