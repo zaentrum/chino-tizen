@@ -48,6 +48,30 @@ test('3.C5: forgetting the server, as change server does, keeps the list', () =>
   assert.deepEqual(serverConfigStore.recents(), [server(1)]);
 });
 
+const save = (base: string): void =>
+  serverConfigStore.set({
+    apiBase: `${base}/api`,
+    issuer: `${base}/issuer`,
+    clientId: 'chino',
+    deviceAuthEndpoint: `${base}/issuer/device`,
+    tokenEndpoint: `${base}/issuer/token`,
+    userinfoEndpoint: `${base}/issuer/userinfo`,
+  });
+
+test('3.C5: forgetting a server from before there was a list puts its address on it, once', () => {
+  save(server(1));
+  serverConfigStore.clear();
+  serverConfigStore.clear();
+  assert.deepEqual(serverConfigStore.recents(), [server(1)]);
+});
+
+test('3.C5: a list that has an entry is not added to as the server is forgotten', () => {
+  serverConfigStore.addRecent(server(2));
+  save(server(1));
+  serverConfigStore.clear();
+  assert.deepEqual(serverConfigStore.recents(), [server(2)]);
+});
+
 test('3.C5: nonsense in the storage is no list, and only the addresses of a half-good one are read', () => {
   for (const nonsense of ['{not json', '{"a":1}', '"https://media.example.com"', 'null', '42', '']) {
     kept.set(KEY, nonsense);

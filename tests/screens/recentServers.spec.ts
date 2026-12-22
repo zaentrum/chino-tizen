@@ -130,6 +130,26 @@ test('3.C5: after a typed address that does not answer the focus goes back to th
   await expect(page.getByRole('button', { name: /^Server address/ })).toHaveAttribute('data-focused', 'true');
 });
 
+test('3.C5: a server the TV had before it kept a list is under recent after change server', async ({ context, page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  // A server saved, no list, no account: the sign-in code.
+  await page.addInitScript((at) => {
+    if (sessionStorage.getItem('test:server')) return;
+    sessionStorage.setItem('test:server', '1');
+    localStorage.setItem(
+      'chino.serverConfig',
+      JSON.stringify({ apiBase: `${at}/api`, issuer: `${at}/issuer`, clientId: 'chino', deviceAuthEndpoint: `${at}/issuer/device`, tokenEndpoint: `${at}/issuer/token` }),
+    );
+  }, origin);
+  await answer(context, page, baseURL!);
+  await page.goto('/');
+  await expectFocused(page, 'change server');
+  await press(page, 'ok');
+  await expect(heading(page)).toHaveText('connect to a server');
+  await expect(row(page, origin)).toBeVisible();
+  expect(await stored(page)).toEqual([origin]);
+});
+
 test('3.C5: a long address is cut inside its row', async ({ context, page, baseURL }) => {
   await open(context, page, baseURL!, JSON.stringify([LONG, GONE]));
   const long = row(page, LONG.slice('https://'.length));

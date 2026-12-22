@@ -64,6 +64,9 @@ function set(cfg: ServerConfig): void {
 /** Forget the configured server (Settings → Change server wipes this, then the
  *  shell falls back to the Add-Server screen on the next boot). */
 function clear(): void {
+  // A server saved before the TV kept a list is its first entry.
+  const saved = get();
+  if (saved && recents().length === 0) addRecent(saved.apiBase.replace(/\/api$/, ''));
   try {
     window.localStorage.removeItem(KEY);
   } catch {
