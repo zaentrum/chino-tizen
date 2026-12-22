@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { serve, type Answers } from '../fixtures/fakeServer';
 import { films } from '../fixtures/library';
 import { asked, launch } from '../fixtures/network';
-import { expectFocused, inView, openInApp, press, still, stopClock } from '../fixtures/remote';
+import { expectFocused, inView, openInApp, press, stopClock } from '../fixtures/remote';
 
 // A golden of a page is of the page and the rail under the bar (addonPages.spec.ts).
 const UNDER_THE_BAR = { x: 0, y: 88, width: 1920, height: 992 };
@@ -576,7 +576,7 @@ test('a row above that fills does not push the focused card off the screen', asy
   await expectFocused(page, /Beta/);
   const card = page.locator('[data-focused="true"]');
   // The card has grown to its full size, as it has long before a row is tried again.
-  await still(page);
+  await expect.poll(() => card.evaluate((el) => getComputedStyle(el).transform)).toBe('matrix(1.05, 0, 0, 1.05, 0, 0)');
   await expect.poll(() => inView(card)).toBe(true);
   up = true;
   await page.clock.runFor(5500);
