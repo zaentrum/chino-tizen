@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, cardsOf, held, listOf, LIST_PATH } from '../fixtures/addons';
 import { ACCOUNT, serve, type Answer, type Answers, type Seen, type TestAccount } from '../fixtures/fakeServer';
 import { films, found, people, title } from '../fixtures/library';
-import { opensAs } from '../fixtures/accounts';
+import { meAnswer, opensAs } from '../fixtures/accounts';
 import { back, expectFocused, focused, inView, openInApp, press, still, stopClock, type } from '../fixtures/remote';
 
 const SEARCH = '/api/v1/search';
@@ -468,7 +468,7 @@ test('another account chosen meanwhile comes back to a search of its own', async
     context,
     page,
     baseURL!,
-    addonServer({ [SEARCH]: found(films(9)), [FIND]: answerOf('find-el'), ...title({ id: 'film-1', type: 'movie', title: 'Film 1' }) }),
+    addonServer({ [SEARCH]: found(films(9)), [FIND]: answerOf('find-el'), '/api/v1/me': meAnswer, ...title({ id: 'film-1', type: 'movie', title: 'Film 1' }) }),
     [OTHER],
   );
   // Two accounts: the app starts on who's watching, the open one first.

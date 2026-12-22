@@ -110,9 +110,10 @@ test('a sign-in service that answers late is waited for, and the read goes once 
 });
 
 for (const status of [400, 401]) {
-  test(`a renewal the sign-in service refuses (${status} invalid_grant) ends as before: the 401 is the answer`, async ({ context, page, baseURL }) => {
+  test(`3.C20: a renewal the sign-in service refuses (${status} invalid_grant) ends the sign-in: the screen is left for sign in`, async ({ context, page, baseURL }) => {
     await refusedFilm(context, page, baseURL!, () => ({ status, body: { error: 'invalid_grant' } }));
-    await expect(page.getByText('Could not load this title: chino-api 401.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^sign in to / })).toBeVisible();
+    await expect(page.getByText('Could not load this title')).toHaveCount(0);
   });
 }
 
