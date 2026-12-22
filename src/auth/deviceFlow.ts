@@ -14,7 +14,7 @@
 // the code, each poll, a renewal and the userinfo.
 
 import type { DeviceAuthorization, ServerConfig, Tokens } from './types';
-import { boundedFetch } from '../lib/requests.ts';
+import { boundedFetch, type Stop } from '../lib/requests.ts';
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const DEFAULT_SCOPE = 'openid profile email offline_access';
@@ -78,7 +78,8 @@ export interface DeviceFlowHandle {
   interval: number;
   /** Seconds until the user_code expires (for an on-screen countdown). */
   expires_in: number;
-  poll(): Promise<Tokens>;
+  /** Once `stop` is stopped, nothing more is asked and the promise rejects. */
+  poll(stop?: Stop): Promise<Tokens>;
 }
 
 /**
@@ -114,12 +115,13 @@ export async function startDeviceFlow(
 
   let interval = Math.max(auth.interval ?? 5, 1);
 
-  const poll = async (): Promise<Tokens> => {
+  const poll = async (stop?: Stop): Promise<Tokens> => {
     // OAuth device-flow uses 400 with an `error` field for
     // pending/slow-down/expired, and other 4xx/5xx for everything else. Parse
-    // defensively. The caller cancels by simply not awaiting / unmounting.
+    // defensively. The caller cancels with `stop`.
     for (;;) {
       await sleep(interval * 1000);
+      if (stop?.stopped) throw new Error('Token poll stopped');
       const body = new URLSearchParams({
         client_id: cfg.clientId,
         grant_type: DEVICE_GRANT,
@@ -130,7 +132,7 @@ export async function startDeviceFlow(
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: body.toString(),
-      });
+      }, undefined, stop);
       const payload = await r.text();
       if (r.status >= 200 && r.status < 300) {
         const tok = JSON.parse(payload) as TokenResponse;

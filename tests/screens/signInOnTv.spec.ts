@@ -86,3 +86,48 @@ test('3.C7: after a code that failed try again has the focus and change server s
   expect((await box('change server')).y).toBeGreaterThan((await box('Try again')).y);
   if (PICTURES) await page.screenshot({ path: `${PICTURES}/sign-in-failed.png` });
 });
+
+test('after try again change server has the focus while the code is asked for, and try again on a second failure', async ({ context, page, baseURL }) => {
+  // The first code fails at once; the second is asked for until the test
+  // lets it fail too.
+  let asked = 0;
+  let failSecond = (): void => undefined;
+  const second = new Promise<void>((done) => (failSecond = done));
+  await signedOut(context, page, baseURL!, {
+    '/api/issuer/device': async () => {
+      asked += 1;
+      if (asked > 1) await second;
+      return { status: 500, body: { error: 'server_error' } };
+    },
+  });
+  await page.goto('/');
+  await expectFocused(page, 'Try again');
+  await press(page, 'ok');
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expectFocused(page, 'change server');
+  failSecond();
+  await expectFocused(page, 'Try again');
+});
+
+/** How often the sign-in service was asked whether the code was entered. */
+function polls(page: Page): { count: number } {
+  const seen = { count: 0 };
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/issuer/token') seen.count += 1;
+  });
+  return seen;
+}
+
+test('after change server the server that was left is not asked again', async ({ context, page, baseURL }) => {
+  await signedOut(context, page, baseURL!, {});
+  const asked = polls(page);
+  await page.goto('/');
+  await expectFocused(page, 'change server');
+  await expect.poll(() => asked.count).toBeGreaterThan(0);
+  await press(page, 'ok');
+  await expect(page.getByText('connect to a server')).toBeVisible();
+  const left = asked.count;
+  // Three of the code's intervals of 1 s.
+  await page.waitForTimeout(3200);
+  expect(asked.count).toBe(left);
+});

@@ -10,12 +10,16 @@ import { startDeviceFlow, fetchUserInfo, bestDisplayName, DeviceAuthError } from
 import { authStore } from '@/auth/session';
 import type { Account, ServerConfig, Tokens } from '@/auth/types';
 import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
-import { useRemoteKey } from '@/tv/focus';
+import { focusKey, useRemoteKey } from '@/tv/focus';
+import { Stop } from '@/lib/requests';
 import { TVKey } from '@/tv/keys';
 import { navigate, replace } from '@/router';
 import { leaveApp } from '@/tv/tizen';
 import { serverConfigStore } from '@/state/serverConfig';
 import { qrModules } from '@/lib/qr';
+
+/** The control that stays on the screen whatever the code does. */
+const AWAY_KEY = 'sign-in-away';
 
 type State =
   | { phase: 'starting' }
@@ -43,10 +47,11 @@ function deviceErrorMessage(e: unknown): string {
  *  persisted, active Account. Hits userinfo for the stable `sub`/name/email;
  *  falls back to a synthetic id if that round-trip fails. Mirrors
  *  AuthViewModel's account assembly. */
-async function completeSignIn(cfg: ServerConfig, tokens: Tokens): Promise<void> {
+async function completeSignIn(cfg: ServerConfig, tokens: Tokens, stop: Stop): Promise<void> {
   const info = cfg.userinfoEndpoint
     ? await fetchUserInfo(cfg.userinfoEndpoint, tokens.access_token)
     : null;
+  if (stop.stopped) return;
   const account: Account = {
     sub: info?.sub ?? `anon-${Date.now()}`,
     name: info ? bestDisplayName(info) : 'Account',
@@ -62,9 +67,9 @@ export default function DeviceCodeScreen(): JSX.Element {
   const [state, setState] = useState<State>({ phase: 'starting' });
   // Bumping this re-runs the start effect (retry button).
   const [attempt, setAttempt] = useState(0);
-  // Guards against a poll resolving after the component has unmounted / a
-  // newer attempt has begun.
-  const liveAttempt = useRef(0);
+  // Stopped when the screen is left, the server is changed or a newer attempt
+  // begins: then nothing more is asked and no answer signs anybody in.
+  const running = useRef<Stop | null>(null);
 
   // The app shows this screen whatever the history holds: a step back would
   // be one nobody can see, so RETURN leaves the app.
@@ -77,36 +82,33 @@ export default function DeviceCodeScreen(): JSX.Element {
       navigate('/');
       return;
     }
-    const myAttempt = attempt + 1;
-    liveAttempt.current = myAttempt;
-    let cancelled = false;
+    const stop = new Stop();
+    running.current = stop;
 
     void (async () => {
       setState({ phase: 'starting' });
       try {
         const handle = await startDeviceFlow(cfg);
-        if (cancelled || liveAttempt.current !== myAttempt) return;
+        if (stop.stopped) return;
         setState({
           phase: 'waiting',
           userCode: handle.user_code,
           verificationUri: handle.verification_uri,
           verificationUriComplete: handle.verification_uri_complete,
         });
-        const tokens = await handle.poll();
-        if (cancelled || liveAttempt.current !== myAttempt) return;
-        await completeSignIn(cfg, tokens);
-        if (cancelled || liveAttempt.current !== myAttempt) return;
+        const tokens = await handle.poll(stop);
+        if (stop.stopped) return;
+        await completeSignIn(cfg, tokens, stop);
+        if (stop.stopped) return;
         setState({ phase: 'done' });
         navigate('/');
       } catch (e) {
-        if (cancelled || liveAttempt.current !== myAttempt) return;
+        if (stop.stopped) return;
         setState({ phase: 'error', message: deviceErrorMessage(e) });
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
+    return () => stop.stop();
   }, [attempt]);
 
   const cfg = serverConfigStore.get();
@@ -115,7 +117,7 @@ export default function DeviceCodeScreen(): JSX.Element {
   // change server: back to connect to a server, as settings' does. The code
   // asked for is this server's, so no more asking after it.
   const changeServer = (): void => {
-    liveAttempt.current = -1;
+    running.current?.stop();
     serverConfigStore.clear();
     // This screen is at '/', and the gate draws again only when the path
     // changes: the way to connect to a server is the same screen at /connect.
@@ -150,13 +152,20 @@ export default function DeviceCodeScreen(): JSX.Element {
         {state.phase === 'error' ? (
           <div className="flex flex-col items-center space-y-4">
             <p className="max-w-xl text-center text-red">{state.message}</p>
-            <FocusButton onEnter={() => setAttempt((n) => n + 1)} autoFocus>
+            <FocusButton
+              onEnter={() => {
+                // This button goes: the focus moves on before it does.
+                focusKey(AWAY_KEY);
+                setAttempt((n) => n + 1);
+              }}
+              autoFocus
+            >
               Try again
             </FocusButton>
           </div>
         ) : null}
 
-        <FocusButton onEnter={changeServer} autoFocus={state.phase !== 'error'} className="tv-focus-lift">
+        <FocusButton focusKey={AWAY_KEY} onEnter={changeServer} autoFocus={state.phase !== 'error'} className="tv-focus-lift">
           change server
         </FocusButton>
 
