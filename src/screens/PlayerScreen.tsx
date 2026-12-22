@@ -97,6 +97,7 @@ import { TVKey } from '@/tv/keys';
 import { back, replace } from '@/router';
 import { useSettings } from '@/state/settings';
 import { appNetwork, useNetworkConnected, useNetworkSaidHere } from '@/state/network';
+import { aborter } from '@/lib/requests';
 import { NETWORK_WORDS } from '@/lib/networkWords';
 import { Spinner } from '@/components/Spinner';
 import { SubtitleOverlay } from '@/components/SubtitleOverlay';
@@ -1032,10 +1033,11 @@ function Player({
       return undefined;
     }
     if (!playInfo) return undefined;
-    const ctrl = new AbortController();
-    fetch(api.trickplayVttUrl(itemId, token), { signal: ctrl.signal })
+    const ctrl = aborter();
+    fetch(api.trickplayVttUrl(itemId, token), { signal: ctrl.sent })
       .then((r) => (r.ok ? r.text() : ''))
       .then((text) => {
+        if (ctrl.signal.aborted) return;
         if (text) setTrickplayCues(parseTrickplayVTT(text));
         else setTrickplayCues([]);
       })

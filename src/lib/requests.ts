@@ -93,6 +93,47 @@ export class Stop {
 }
 
 /**
+ * new AbortController(), for a TV engine that may have none (Chromium 56 and
+ * 63): there nothing is aborted and `sent` is undefined, while
+ * `signal.aborted` still says whether abort() was called, so that a late
+ * answer can be dropped. `sent` is what a fetch takes. The app makes no
+ * AbortController anywhere else but below (tools/old-engine-globals.test.js).
+ */
+export function aborter(): {
+  readonly signal: { readonly aborted: boolean };
+  readonly sent: AbortSignal | undefined;
+  abort(): void;
+} {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const signal = { aborted: false };
+  return {
+    signal,
+    sent: ctrl?.signal,
+    abort(): void {
+      signal.aborted = true;
+      ctrl?.abort();
+    },
+  };
+}
+
+/** What `ask` gives within `ms`; null where it fails or takes longer. Past the
+ *  time its request is aborted where the engine can, and given up anyway. */
+export function answerWithin<T>(ms: number, ask: (signal: AbortSignal | undefined) => Promise<T>): Promise<T | null> {
+  const ctrl = aborter();
+  return new Promise<T | null>((resolve) => {
+    const timer = setTimeout(() => {
+      ctrl.abort();
+      resolve(null);
+    }, ms);
+    const end = (value: T | null): void => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    ask(ctrl.sent).then(end, () => end(null));
+  });
+}
+
+/**
  * fetch(input, init), within the limits above. `doFetch` is for tests; the
  * browser's fetch otherwise. The request's own signal is this function's;
  * `stop` aborts it too.

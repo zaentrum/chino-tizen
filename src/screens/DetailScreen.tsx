@@ -48,7 +48,7 @@ import { TitleSections } from '@/components/addons/TitleSections';
 import { WatchedDayQuestion } from '@/components/WatchedDayQuestion';
 import { CARD_LINE, CARD_TITLE } from '@/components/cardFaces';
 import { groupCredits } from '@/lib/credits';
-import { failedLine } from '@/lib/requests';
+import { aborter, failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
 import { languageName } from '@/lib/subtitles';
 import { sectionTitleId } from '@/lib/titleSections';
@@ -177,7 +177,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // Primary load. AbortController so a fast id change doesn't race a stale
   // response into state. Resets all derived state up front.
   useEffect(() => {
-    const ctrl = new AbortController();
+    const ctrl = aborter();
     setLoading(true);
     setError(null);
     setItem(null);
@@ -237,7 +237,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // fetched each of its items. Best-effort: a failure leaves the icon empty.
   // Asked again with the title when the network returns (reloads).
   useEffect(() => {
-    const ctrl = new AbortController();
+    const ctrl = aborter();
     listsKnownRef.current = false;
     defaultListIdRef.current = null;
     void (async () => {

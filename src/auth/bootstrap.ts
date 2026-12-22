@@ -6,6 +6,7 @@
 // the Add-Server UI show actionable errors. Mirrors chino-androidtv
 // data/ServerBootstrap.kt + data/auth/OidcDiscovery.kt.
 
+import { answerWithin } from '@/lib/requests';
 import { BootstrapError, type BootstrapErrorKind, type ServerConfig } from './types';
 
 // Re-export ServerConfig from this module: @/state.serverConfigStore imports
@@ -57,17 +58,11 @@ export function candidates(raw: string): string[] {
  *  error (a browser fetch can't distinguish a TLS failure from an unreachable
  *  host — both surface as a generic TypeError). */
 async function getJson<T>(url: string, timeoutMs: number): Promise<T | null> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const resp = await fetch(url, { method: 'GET', signal: ctrl.signal });
+  return answerWithin(timeoutMs, async (signal) => {
+    const resp = await fetch(url, { method: 'GET', signal });
     if (!resp.ok) return null;
     return (await resp.json()) as T;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
 interface HealthDoc {
