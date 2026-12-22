@@ -15,6 +15,12 @@
 // Surfing must NOT touch progress / watched / continue-watching — only an OK
 // "Watch from here" expand promotes a channel into the real player at the
 // playhead the teaser reached.
+//
+// One visit is one play session (@/lib/playSession, kind "zap"), opened before
+// the first channel is asked for and told of every other. A new session is a
+// new pass, and the channel on screen starts again where it stood. Where the
+// account may not play, or its stream was stopped, Zap says so as the player
+// does (@/components/PlayStates).
 
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, BookmarkCheck, Volume2, VolumeX } from 'lucide-react';
@@ -25,6 +31,11 @@ import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, navigate } from '@/router';
 import { useReloadOnReturn } from '@/state/network';
+import { PlayEnded, PlayingElsewhere } from '@/components/PlayStates';
+import { masterAnswer, UNCHECKED_WAITS } from '@/lib/masterAnswer';
+import { mayRenewPass } from '@/lib/playPass';
+import { PLAY_SESSION_WORDS, stoppedSentence } from '@/lib/playSessionWords';
+import { usePlaySession } from '@/state/playSession';
 
 /* ─────────────────────────────  Tunables  ──────────────────────────────── */
 
@@ -152,30 +163,86 @@ export default function ZapScreen(): JSX.Element {
   // change so the next channel shows its own backdrop while it spins up.
   const [firstFrame, setFirstFrame] = useState(false);
   const [saved, setSaved] = useState(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
 
-  // ── Build the master URL for an item at its rolled mid-scene seek. ──
-  const masterUrlFor = (item: Item): string =>
-    api.masterUrl(item.id, {
-      streamToken: tokenRef.current,
-      quality: TEASER_QUALITY,
-      caps: capsRef.current,
-    });
+  // ── The play session of this visit. ──
+  // The address loaded, and where a channel that starts again goes on.
+  const urlRef = useRef('');
+  const goOnRef = useRef<{ entry: ZapEntry; sec: number } | null>(null);
+  // Moves to load the channel on screen once more.
+  const [again, setAgain] = useState(0);
+  const troubleRef = useRef<{ unchecked: number; restartedAt: number | null }>({
+    unchecked: 0,
+    restartedAt: null,
+  });
+  const startAgain = (): void => {
+    const entry = historyRef.current[cursorRef.current];
+    const sec = Math.floor(playerRef.current?.currentTime() ?? 0);
+    goOnRef.current = entry && sec > 0 ? { entry, sec } : null;
+    setAgain((n) => n + 1);
+  };
+  const { state, session } = usePlaySession('zap', active ? { itemId: active.item.id } : null, {
+    renew: startAgain,
+    hide: () => playerRef.current?.pause(),
+    // Zap plays by itself: its session opens again as the app is back.
+    resumeNow: () => true,
+  });
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const stopped = state.kind === 'stopped';
+  // The dialog or the screen over the channel takes the remote.
+  const blocked = stopped || state.kind === 'busy';
+  const playable = state.kind === 'open' || state.kind === 'none';
+  const pass = session?.pass() ?? null;
 
-  // ── Promote a history entry to the active channel: swap the player source
-  // (reuse, never recreate) and emit the cold-start artwork. ──
+  // ── Promote a history entry to the active channel: its cold-start artwork
+  // now, its stream as soon as the session says with which pass. ──
   const showEntry = (entry: ZapEntry): void => {
     setActive(entry);
     setFirstFrame(false);
     setPhase('active');
     void refreshSaved(entry.item.id);
+  };
+
+  // ── Swap the player source (reuse, never recreate). ──
+  useEffect(() => {
     const player = playerRef.current;
-    if (!player) return;
-    const url = masterUrlFor(entry.item);
+    if (!player || !active || !playable) return;
+    const url = api.masterUrl(active.item.id, {
+      streamToken: pass ?? tokenRef.current,
+      quality: TEASER_QUALITY,
+      caps: capsRef.current,
+    });
+    urlRef.current = url;
+    const goOn = goOnRef.current;
+    goOnRef.current = null;
+    const startSec = goOn && goOn.entry === active ? goOn.sec : active.seekSec;
     // load() seeks to startSec once the engine is ready — the client-side seek
     // that makes packaged items land mid-scene (server `?t=` is ignored there).
-    void player.load(url, { startSec: entry.seekSec > 0 ? entry.seekSec : undefined });
-    applyMute(stageRef.current, muted);
-  };
+    void player.load(url, { startSec: startSec > 0 ? startSec : undefined });
+    applyMute(stageRef.current, mutedRef.current);
+  }, [active, playable, pass, again]);
+
+  useEffect(() => {
+    if (!session) return;
+    session.report = () => {
+      const second = Math.floor(playerRef.current?.currentTime() ?? 0);
+      const height = playerRef.current?.videoHeight() ?? 0;
+      return {
+        state: 'playing',
+        ...(second > 0 ? { positionSec: second } : {}),
+        ...(height > 0 ? { height } : {}),
+      };
+    };
+  }, [session]);
+
+  // A stream stopped by someone plays no more.
+  useEffect(() => {
+    if (!stopped) return;
+    playerRef.current?.destroy();
+    playerRef.current = null;
+  }, [stopped]);
 
   // ── Advance to the next not-yet-shown candidate (DOWN / CH+ at the head). ──
   const advanceToNext = (): void => {
@@ -210,6 +277,52 @@ export default function ZapScreen(): JSX.Element {
     cursorRef.current -= 1;
     showEntry(historyRef.current[cursorRef.current]);
   };
+
+  // A channel that did not play. In a session the master is asked first: the
+  // session may be what ended.
+  const skipDead = (): void => {
+    if (deadCountRef.current < MAX_DEAD_CHANNELS_IN_A_ROW) {
+      deadCountRef.current += 1;
+      setOverlayVisible(false);
+      zapNext();
+    }
+  };
+  const failed = (): void => {
+    const held = sessionRef.current;
+    if (!held?.holds() || !held.pass()) {
+      // Parked, the channel starts again with the next pass.
+      if (!held?.parked()) skipDead();
+      return;
+    }
+    const url = urlRef.current;
+    void masterAnswer(url).then((answer) => {
+      // The channel is another one by now.
+      if (urlRef.current !== url || !playerRef.current) return;
+      const trouble = troubleRef.current;
+      const now = performance.now();
+      if (answer.status === 410) void held.gone(answer.ended);
+      else if (answer.status === 401) void held.reopen();
+      else if (answer.status === 503 && answer.wait != null && trouble.unchecked < UNCHECKED_WAITS) {
+        trouble.unchecked += 1;
+        window.setTimeout(() => {
+          if (urlRef.current === url) startAgain();
+        }, answer.wait);
+      } else if (answer.status === 200 && mayRenewPass(trouble.restartedAt, now)) {
+        trouble.restartedAt = now;
+        startAgain();
+      } else skipDead();
+    });
+  };
+  // The player's listeners register once: they call the latest of these.
+  const failedRef = useRef(failed);
+  failedRef.current = failed;
+
+  // A title the account may not see is a channel that is not there.
+  useEffect(() => {
+    if (state.kind === 'missing') skipDead();
+    // Once per answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
 
   // ── OK / CENTER → hand off to the full player at the current playhead (the
   // scene the teaser reached, or the rolled seek if it never advanced). ──
@@ -270,25 +383,24 @@ export default function ZapScreen(): JSX.Element {
     const offFrame = player.on('firstframe', () => {
       setFirstFrame(true);
       deadCountRef.current = 0;
+      troubleRef.current.unchecked = 0;
     });
     const offPlaying = player.on('playing', () => {
       deadCountRef.current = 0;
+      sessionRef.current?.resume();
     });
+    const offTime = player.on('timeupdate', () => sessionRef.current?.tick());
     // Dead channel (404 master / no playable asset) → auto-skip to the next,
     // bounded so an unplayable run can't loop forever.
-    const offError = player.on('error', () => {
-      if (deadCountRef.current < MAX_DEAD_CHANNELS_IN_A_ROW) {
-        deadCountRef.current += 1;
-        setOverlayVisible(false);
-        zapNext();
-      }
-    });
+    const offError = player.on('error', () => failedRef.current());
 
     return () => {
       offFrame();
       offPlaying();
+      offTime();
       offError();
-      player.destroy();
+      // Already gone where the stream was stopped.
+      if (playerRef.current === player) player.destroy();
       playerRef.current = null;
     };
     // Run once on mount — the player is reused across channel changes.
@@ -357,6 +469,7 @@ export default function ZapScreen(): JSX.Element {
       TVKey.ENTER,
     ],
     (e) => {
+      if (blocked) return;
       switch (e.keyCode || e.which) {
         // Next channel — DPAD-down (doom-scroll) or CH+.
         case TVKey.DOWN:
@@ -392,6 +505,8 @@ export default function ZapScreen(): JSX.Element {
 
   // BACK → one step back (consume so the focus engine / history pop doesn't fire too).
   useRemoteKey(TVKey.BACK, (e) => {
+    // The dialog's and the screen's own.
+    if (blocked) return;
     e.preventDefault();
     back();
   });
@@ -453,6 +568,20 @@ export default function ZapScreen(): JSX.Element {
             <ChannelInfo item={item} muted={muted} saved={saved} />
           </div>
         </>
+      ) : null}
+
+      {state.kind === 'busy' ? (
+        <PlayingElsewhere
+          maxStreams={state.maxStreams}
+          sessions={state.sessions}
+          onStop={(id) => session!.stopStream(id)}
+          onCancel={back}
+        />
+      ) : null}
+      {state.kind === 'stopped' ? (
+        <div className="absolute left-0 top-0 z-50 h-full w-full">
+          <PlayEnded title={PLAY_SESSION_WORDS.stopped} line={stoppedSentence(state)} onBack={back} />
+        </div>
       ) : null}
     </div>
   );
