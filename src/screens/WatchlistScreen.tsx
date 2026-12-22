@@ -15,8 +15,10 @@
 //          to the hub.
 //
 // The empty and couldn't-load states are section 8.10's (@/lib/watchlistStates).
-// A row that couldn't load is tried again by itself, later each time, one ask
-// at a time and none while the TV has no network; its try again asks at once.
+// A row that couldn't load is tried again by itself, later each time, by a wait
+// of its own: one ask at a time, none while the TV has no network or the app is
+// hidden, and none after the screen is left. Its try again asks at once, and
+// starts its wait anew.
 //
 // Data is the @/api watchlist methods: listWatchlists() for the hub, then
 // getWatchlist(id) per list to hydrate its items (the membership endpoint only
@@ -25,7 +27,7 @@
 // group). Create / rename use the shared on-screen keyboard. New lists, renames
 // and deletes refresh the hub in place.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Item, Watchlist } from '@/api/types';
 import { api } from '@/api/instance';
@@ -143,6 +145,20 @@ function isEmptyList({ items, loading, failed, parts }: ListEntry): boolean {
   return !loading && !failed && items.length === 0;
 }
 
+/** The wait of a row that couldn't load: how often it was tried by itself,
+ *  and when it is due again (performance.now's ms). */
+interface Wait {
+  tries: number;
+  due: number;
+}
+
+/** Whether the app is shown: a TV hides it as a browser hides a page. */
+const isShown = (): boolean => document.visibilityState !== 'hidden';
+const onShownChange = (changed: () => void): (() => void) => {
+  document.addEventListener('visibilitychange', changed);
+  return () => document.removeEventListener('visibilitychange', changed);
+};
+
 /** The active name-entry overlay: creating a new list, or renaming one. */
 type NameOverlay = { mode: 'create' } | { mode: 'rename'; list: Watchlist };
 
@@ -201,14 +217,31 @@ export default function WatchlistScreen(): JSX.Element {
   // What the lists hold, for what runs after an await.
   const held = useRef(entries);
   held.current = entries;
-  // How many loads and tries are under way: a row is not tried beside one.
-  const asking = useRef(0);
+  // The rows asked for and unanswered, by id: a row is asked once at a time. A
+  // load starts a set of its own, as it drops the answers of the one before.
+  const busy = useRef(new Set<string>());
+  // Whether a load is under way, and how many loads and rounds of tries ended.
+  const loading = useRef(false);
+  const [ended, setEnded] = useState(0);
+  // The wait of each row that couldn't load, by its id.
+  const waits = useRef(new Map<string, Wait>());
+  // Leaving the screen ends what is under way: no row is asked after it.
+  useEffect(
+    () => () => {
+      load.current += 1;
+    },
+    [],
+  );
   // A row that filled while its try again had the focus: the focus goes on.
   const handOn = useRef<{ from: string; at: RowAt } | null>(null);
 
   // Asks for one row and draws what came. A row that was there stays when
   // asking again fails.
   const askRow = useCallback(async (at: RowAt, mine: number): Promise<void> => {
+    const row = rowIdOf(at);
+    const asked = busy.current;
+    if (asked.has(row)) return;
+    asked.add(row);
     let got: { list: Watchlist; items: Item[] } | null = null;
     let cause: Cause | null = null;
     try {
@@ -216,7 +249,12 @@ export default function WatchlistScreen(): JSX.Element {
     } catch (e) {
       cause = causeOf(e);
     }
+    asked.delete(row);
     if (load.current !== mine) return;
+    // A row's wait starts anew with each answer it didn't get.
+    const wait = waits.current.get(row);
+    if (got) waits.current.delete(row);
+    else if (wait) wait.due = performance.now() + retryDelayMs(wait.tries);
     const focused = focusedKey();
     const button = tryAgainKey(rowIdOf(at));
     if (got && (focused === button || focused === MORE + button)) handOn.current = { from: focused, at };
@@ -247,7 +285,8 @@ export default function WatchlistScreen(): JSX.Element {
     async (inBackground: boolean) => {
       const mine = ++load.current;
       const current = () => load.current === mine;
-      asking.current += 1;
+      busy.current = new Set();
+      loading.current = true;
       setError(null);
       // The lists that did not come are asked again from the loading state, not from the failure.
       if (failedRef.current) {
@@ -296,7 +335,10 @@ export default function WatchlistScreen(): JSX.Element {
           }),
         );
       } finally {
-        asking.current -= 1;
+        if (current()) {
+          loading.current = false;
+          setEnded((n) => n + 1);
+        }
       }
     },
     [split, askRow],
@@ -306,39 +348,61 @@ export default function WatchlistScreen(): JSX.Element {
     void reload(true);
   }, [reload, reloads]);
 
-  // Tries the rows that couldn't load, one after the other, where nothing else
-  // is being asked for.
-  const retry = useCallback(
-    async (rows: RowAt[]) => {
-      if (asking.current > 0) return;
-      const mine = load.current;
-      asking.current += 1;
-      try {
-        for (const at of rows) {
-          if (load.current !== mine || !appNetwork().connected()) return;
-          await askRow(at, mine);
-        }
-      } finally {
-        asking.current -= 1;
-      }
+  // A row's try again asks at once, whatever else is unanswered; with no
+  // network it would only fail.
+  const tryAgain = useCallback(
+    (at: RowAt) => {
+      if (appNetwork().connected()) void askRow(at, load.current);
     },
     [askRow],
   );
 
-  // By itself: later each time, and not at all while the TV has no network.
+  // By itself: the rows whose wait is over, one after the other, and none
+  // beside a load or an unanswered ask.
+  const round = useRef(false);
+  const tryDue = useCallback(async () => {
+    if (round.current) return;
+    const mine = load.current;
+    round.current = true;
+    try {
+      for (const at of failedRows(held.current ?? [])) {
+        if (load.current !== mine || loading.current || busy.current.size > 0) return;
+        if (!appNetwork().connected() || !isShown()) return;
+        const wait = waits.current.get(rowIdOf(at));
+        if (!wait || wait.due > performance.now()) continue;
+        wait.tries += 1;
+        await askRow(at, mine);
+      }
+    } finally {
+      round.current = false;
+      setEnded((n) => n + 1);
+    }
+  }, [askRow]);
+
   const connected = useNetworkConnected();
-  const anyFailed = entries !== null && failedRows(entries).length > 0;
-  const [tries, setTries] = useState(0);
+  const shown = useSyncExternalStore(onShownChange, isShown);
   useEffect(() => {
-    if (!anyFailed) setTries(0);
-  }, [anyFailed]);
-  useEffect(() => {
-    if (!connected || !anyFailed) return undefined;
-    const timer = setTimeout(() => {
-      void retry(failedRows(held.current ?? [])).then(() => setTries((n) => n + 1));
-    }, retryDelayMs(tries));
+    const now = performance.now();
+    const rows = entries ? failedRows(entries).map(rowIdOf) : [];
+    waits.current.forEach((_, row) => {
+      if (rows.indexOf(row) < 0) waits.current.delete(row);
+    });
+    let next = Infinity;
+    for (const row of rows) {
+      const wait = waits.current.get(row) ?? { tries: 0, due: now + retryDelayMs(0) };
+      waits.current.set(row, wait);
+      // Without network a wait stands still, and starts anew with it. Hidden,
+      // a row is due as soon as the app shows again.
+      if (!connected) wait.due = Infinity;
+      else if (!shown) wait.due = 0;
+      else if (wait.due === Infinity) wait.due = now + retryDelayMs(wait.tries);
+      next = Math.min(next, wait.due);
+    }
+    if (!connected || !shown || next === Infinity) return undefined;
+    if (loading.current || round.current || busy.current.size > 0) return undefined;
+    const timer = setTimeout(() => void tryDue(), Math.max(0, Math.ceil(next - now)));
     return () => clearTimeout(timer);
-  }, [connected, anyFailed, tries, retry]);
+  }, [entries, connected, shown, ended, tryDue]);
 
   // The try again that had the focus is gone: its row's first card takes it,
   // or, where the row came with nothing, the list's name or back.
@@ -439,7 +503,7 @@ export default function WatchlistScreen(): JSX.Element {
           <MoreView
             entry={openEntry}
             streamToken={streamToken}
-            onRetry={(at) => void retry([at])}
+            onRetry={tryAgain}
             onBack={() => setOpenId(null)}
             onSelect={(item) => navigate(`/detail/${item.id}`)}
             onRename={() => {
@@ -456,7 +520,7 @@ export default function WatchlistScreen(): JSX.Element {
             error={error}
             listsFailed={listsFailed}
             onReload={() => void reload(false)}
-            onRetry={(at) => void retry([at])}
+            onRetry={tryAgain}
             onNewList={() => {
               setName('');
               setOverlay({ mode: 'create' });
