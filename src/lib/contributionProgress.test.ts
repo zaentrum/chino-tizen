@@ -483,7 +483,7 @@ test('19.C21: sizes and speeds are written without the unit style of Intl, which
   } as typeof Intl.NumberFormat;
   try {
     assert.equal(valueLine(p({ share: 62, done: 1_400_000_000, total: 2_200_000_000, speed: 12_000_000 }), EN), '62% · 1.4 of 2.2 GB · 12 MB/s');
-    assert.deepEqual([bytesText(512, EN), bytesText(512_000, EN), bytesText(3_000_000_000_000, EN), speedText(5, EN)], ['512 byte', '512 kB', '3 TB', '5 byte/s']);
+    assert.deepEqual([bytesText(512, EN), bytesText(512_000, EN), bytesText(3_000_000_000_000, EN), speedText(5, EN)], ['512 B', '512 kB', '3 TB', '5 B/s']);
   } finally {
     Intl.NumberFormat = Real;
   }
@@ -612,4 +612,28 @@ test('19.C21: rows known by the same are told apart by their titles; one of them
   assert.equal(new Set(same.keys).size, 2);
   assert.deepEqual(followRows(same, same.items).keys, same.keys);
   assert.ok(!same.keys.includes(followRows(same, [followed('A', PAGE)]).keys[0]));
+});
+
+// ─── small and round values ──────────────────────────────────────────────────
+
+test('19.C21: below a kilobyte, bytes are written with their symbol, as the units above them are', () => {
+  assert.equal(valueLine(p({ done: 0, total: 0 }), EN), '0 of 0 B');
+  assert.equal(valueLine(p({ done: 256, total: 512 }), EN), '256 of 512 B');
+  assert.equal(valueLine(p({ done: 1, speed: 1 }), EN), '1 B · 1 B/s');
+});
+
+test('19.C21: a number that rounds to a thousand is written in the next unit, and the part keeps its digit', () => {
+  assert.equal(valueLine(p({ done: 500_000_000, total: 999_999_999 }), EN), '0.5 of 1.0 GB');
+  assert.equal(valueLine(p({ done: 999_600_000 }), EN), '1 GB');
+  assert.equal(valueLine(p({ done: 999_400_000 }), EN), '999 MB');
+  assert.equal(valueLine(p({ done: 1, speed: 999_999 }), EN), '1 B · 1 MB/s');
+  assert.equal(valueLine(p({ done: 999.6 }), EN), '1 kB');
+  assert.equal(valueLine(p({ done: 1_400_000_000, total: 2_000_000_000 }), EN), '1.4 of 2.0 GB');
+  assert.equal(valueLine(p({ done: 1_000_000_000, total: 2_000_000_000 }), EN), '1 of 2 GB');
+});
+
+test('19.C21: episodes of none are none, so the size shows where the answer has one', () => {
+  assert.equal(progressOf({ episodes: { done: 0, of: 0 } }), null);
+  assert.deepEqual(progressOf({ done: 1, total: 2, episodes: { done: 0, of: 0 } }), p({ done: 1, total: 2 }));
+  assert.deepEqual(progressOf({ episodes: { done: 0, of: 1 } })!.episodes, { done: 0, of: 1 });
 });

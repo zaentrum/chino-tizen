@@ -577,12 +577,15 @@ export function DetailTemplate({
   picture: (path: string) => ReactNode;
 }) {
   const titleId = useId();
+  const bylineId = useId();
   const facts = factsLine(detail.facts, now);
   // The sections of a page for one thing count as one content (19.C20).
   const sectionPlaces = cardPlaces(detail.sections.map((row) => row.items));
   return (
     <div>
-      <div className="mb-2 font-mono text-base text-muted">{addonTitle}</div>
+      <div id={bylineId} className="mb-2 font-mono text-base text-muted">
+        {addonTitle}
+      </div>
       {notice}
       <div className="flex">
         <div className="mr-10 w-[240px] shrink-0">{picture(detail.picture)}</div>
@@ -606,7 +609,7 @@ export function DetailTemplate({
           {detail.progress ? (
             <div className="mt-5">
               <AddonProgress progress={detail.progress} now={now} />
-              <ProgressControl progress={detail.progress} labelledBy={detail.title ? titleId : undefined} now={now} />
+              <ProgressControl progress={detail.progress} labelledBy={detail.title ? titleId : bylineId} now={now} />
             </div>
           ) : null}
           {detail.actions.length > 0 ? (

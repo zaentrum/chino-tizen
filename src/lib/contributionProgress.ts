@@ -109,7 +109,8 @@ export function progressOf(v: unknown): Progress | null {
   let total = amount(v.total);
   if (done !== null && total !== null && done > total) done = total = null;
   const ep = isObj(v.episodes) ? { done: count(v.episodes.done), of: count(v.episodes.of) } : null;
-  const episodes = ep && ep.done !== null && ep.of !== null ? { done: ep.done, of: ep.of } : null;
+  // Episodes of none are none (19.C21).
+  const episodes = ep && ep.done !== null && ep.of !== null && ep.of >= 1 ? { done: ep.done, of: ep.of } : null;
   if (episodes) done = total = null;
   const speed = amount(v.speed);
   const left = amount(v.left, PROGRESS_LIMITS.left);
@@ -186,19 +187,20 @@ export function shareText(share: number, locale: string | undefined): string {
 
 /** The units of a size, a thousand apart, written as English has them: Intl
  *  writes a unit only from Chromium 77 on. */
-const UNITS = ['byte', 'kB', 'MB', 'GB', 'TB'] as const;
+const UNITS = ['B', 'kB', 'MB', 'GB', 'TB'] as const;
 
-/** The unit a number of bytes is written in, and the number in it. */
+/** The unit a number of bytes is written in, and the number in it: the next
+ *  one up once it would round to a thousand. */
 function inUnit(bytes: number): { unit: (typeof UNITS)[number]; n: number; step: number } {
   let i = 0;
-  while (i < UNITS.length - 1 && bytes >= 1000 ** (i + 1)) i++;
+  while (i < UNITS.length - 1 && Math.round(bytes / 1000 ** i) >= 1000) i++;
   return { unit: UNITS[i], n: bytes / 1000 ** i, step: 1000 ** i };
 }
 
 /** Digits after the point: one below 10, none from 10 on - "2.2", "12". */
 const digits = (n: number) => ({ maximumFractionDigits: n < 10 ? 1 : 0 });
 
-/** A number of bytes: "2.2 GB", "512 kB". */
+/** A number of bytes: "2.2 GB", "512 B". */
 export function bytesText(bytes: number, locale: string | undefined): string {
   const { unit, n } = inUnit(bytes);
   return `${numbers(locale, digits(n)).format(n)} ${unit}`;
@@ -206,11 +208,13 @@ export function bytesText(bytes: number, locale: string | undefined): string {
 
 /** The bytes done of the bytes in all, in the unit of the whole: "1.4 of 2.2 GB". */
 export function sizeText(done: number, total: number, locale: string | undefined): string {
-  const { step, n } = inUnit(total);
-  // The bytes done with as many digits after the point as the whole shows:
-  // "1.0 of 1.6 GB", "0.8 of 2.1 GB", "3 of 15 GB".
-  const places = n < 10 && Math.round(n * 10) % 10 !== 0 ? 1 : 0;
-  return `${numbers(locale, { minimumFractionDigits: places, maximumFractionDigits: places }).format(done / step)} of ${bytesText(total, locale)}`;
+  const { unit, step, n } = inUnit(total);
+  // Below 10, both with one digit after the point where either has one:
+  // "1.0 of 1.6 GB", "1.4 of 2.0 GB", "3 of 15 GB".
+  const fraction = (v: number) => Math.round(v * 10) % 10 !== 0;
+  const places = n < 10 && unit !== 'B' && (fraction(n) || fraction(done / step)) ? 1 : 0;
+  const both = { minimumFractionDigits: places, maximumFractionDigits: places };
+  return `${numbers(locale, both).format(done / step)} of ${numbers(locale, both).format(n)} ${unit}`;
 }
 
 /** Bytes a second: "12 MB/s". */

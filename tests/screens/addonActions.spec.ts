@@ -565,7 +565,7 @@ test("a row's action refused shows the banner at the head of the list, under the
   await expectFocused(page, ROW);
 });
 
-test("the row a question came from taken away meanwhile: the list's first has the focus once it goes", async ({ context, page, baseURL }) => {
+test("19.C21: the row a question came from taken away meanwhile: the question goes, the focus on the list's first", async ({ context, page, baseURL }) => {
   const sent: Sent[] = [];
   const answer = held<Answer>();
   await serve(
@@ -593,9 +593,10 @@ test("the row a question came from taken away meanwhile: the list's first has th
   await expect(inQuestion(page)).toHaveText('cancel');
   answer.resolve(done('Let go.'));
   await expect(page.locator('[data-row]')).toHaveCount(1);
-  await expect(inQuestion(page)).toHaveText('cancel');
-  await press(page, 'ok');
+  // The question goes with its row, and nothing is sent for it.
+  await expect(question(page)).toHaveCount(0);
   await expectFocused(page, ROW);
+  expect(sent).toHaveLength(1);
 });
 
 test('a focus the person moved while an action was sent stays where they moved it once the page is read again', async ({ context, page, baseURL }) => {

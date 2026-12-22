@@ -456,3 +456,50 @@ test("19.C21: a row's menu closes rather than leave the focus on an action that 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expectFocused(page, /^Sintel,/);
 });
+
+// ─── a question, once its action is gone ─────────────────────────────────────
+
+const ASKS = { key: 'remove', label: 'remove', with: { id: 3 }, danger: true, confirm: 'Remove it?' };
+
+test('19.C21: the question of a row closes once a read takes its action away, and nothing is sent', async ({ context, page, baseURL }) => {
+  const seenBy = await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [KEPT]: inTurn(offering('kept-progress', 'Sintel', [ASKS]), offering('kept-progress-moving', 'Sintel', [{ ...ASKS, with: { id: 4 } }])) }),
+  );
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await openActions(page, 'Sintel');
+  await press(page, 'ok');
+  await expect(page.getByRole('dialog', { name: 'remove' })).toBeVisible();
+  await page.clock.runFor(5_100);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectFocused(page, /^Sintel,/);
+  expect(seenBy.filter((s) => s.method === 'POST')).toHaveLength(0);
+});
+
+test("19.C21: a page's question closes once its action is gone, the focus not on what destroys without asking", async ({ context, page, baseURL }) => {
+  const unasked = { ...ASKS, with: { id: 4 }, confirm: '' };
+  const seenBy = await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [TITLE]: inTurn(detailWith('title-progress-sintel', [ASKS]), detailWith('title-progress-sintel-moving', [unasked])) }),
+  );
+  await open(page, SINTEL_PAGE);
+  await expectFocused(page, 'remove');
+  await press(page, 'ok');
+  await expect(page.getByRole('dialog', { name: 'remove' })).toBeVisible();
+  await page.clock.runFor(5_100);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectFocused(page, /^Big Buck Bunny/);
+  expect(seenBy.filter((s) => s.method === 'POST')).toHaveLength(0);
+});
+
+test("19.C21: a page without a title names its progress by the addon's name", async ({ context, page, baseURL }) => {
+  const a = answerOf('title-progress-sintel');
+  await serve(context, page, baseURL!, server({ [TITLE]: { ...a, body: { ...(a.body as object), title: '' } } }));
+  await open(page, SINTEL_PAGE);
+  await expect(page.getByRole('progressbar', { name: 'Sample addon', exact: true, includeHidden: true })).toHaveCount(1);
+});

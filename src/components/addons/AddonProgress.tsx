@@ -96,7 +96,7 @@ export function AddonProgress({ progress, now, className = '' }: { progress: Pro
 /** The platform's own progress control, for a screen reader alone, named by
  *  `labelledBy` - the row's or the page's title - with its value in words,
  *  "62%, 1.4 of 2.2 GB". Without a share it has no value. */
-export function ProgressControl({ progress, labelledBy, now }: { progress: Progress; labelledBy: string | undefined; now: number }) {
+export function ProgressControl({ progress, labelledBy, now }: { progress: Progress; labelledBy: string; now: number }) {
   const text = spokenValue(progress, personsLocale(), reportedAgo(now));
   return (
     <progress
