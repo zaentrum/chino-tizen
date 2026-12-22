@@ -141,7 +141,7 @@ async function playing(context: BrowserContext, page: Page, baseURL: string, s: 
   return net;
 }
 
-const stoppedScreen = (page: Page) => page.getByRole('heading', { name: 'this stream was stopped' });
+const stoppedScreen = (page: Page) => page.getByText('this stream was stopped', { exact: true });
 
 test('the session is opened before the stream is asked for, and every address of the play carries its pass', async ({ context, page, baseURL }) => {
   const s = server();
@@ -310,6 +310,7 @@ test('a stream an admin stopped, read on a failed play: the screen says so, and 
   s.dead.set('pass-1', endedBy('admin', 'Alex'));
   await fail(page);
   await expect(stoppedScreen(page)).toBeVisible();
+  await expect(page.locator('[data-empty="error"]')).toHaveCount(1);
   await expect(page.getByText('Alex, an admin of this server, stopped it.')).toBeVisible();
   await expectFocused(page, 'back');
   await page.clock.runFor(300_000);
@@ -404,7 +405,9 @@ test('a title that is not there for the account: the screen says so in place of 
   const s = server();
   s.refuse.push({ status: 404, body: { error: 'title_not_found' } });
   await onTv(context, page, baseURL!, s);
-  await expect(page.getByRole('heading', { name: "this title isn't in the library anymore" })).toBeVisible();
+  await expect(page.getByText("this title isn't in the library anymore", { exact: true })).toBeVisible();
+  // Under the empty drawing: nothing failed.
+  await expect(page.locator('[data-empty=""]')).toHaveCount(1);
   await expectFocused(page, 'back');
   expect((await avplayLog(page)).opened).toHaveLength(0);
 });

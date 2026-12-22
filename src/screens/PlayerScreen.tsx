@@ -418,7 +418,7 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
     );
   }
   if (state.kind === 'stopped') {
-    return <PlayEnded title={PLAY_SESSION_WORDS.stopped} line={stoppedSentence(state)} onBack={leave} />;
+    return <PlayEnded error title={PLAY_SESSION_WORDS.stopped} line={stoppedSentence(state)} onBack={leave} />;
   }
   if (state.kind === 'missing') {
     return props.extraId ? (

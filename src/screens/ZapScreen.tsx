@@ -580,7 +580,7 @@ export default function ZapScreen(): JSX.Element {
       ) : null}
       {state.kind === 'stopped' ? (
         <div className="absolute left-0 top-0 z-50 h-full w-full">
-          <PlayEnded title={PLAY_SESSION_WORDS.stopped} line={stoppedSentence(state)} onBack={back} />
+          <PlayEnded error title={PLAY_SESSION_WORDS.stopped} line={stoppedSentence(state)} onBack={back} />
         </div>
       ) : null}
     </div>

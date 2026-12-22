@@ -5,12 +5,13 @@
 // nothing is tried again.
 //
 // The dialog is the app's own (@/components/dialogFaces); the two screens are
-// the design system's empty state with its error drawing.
+// the design system's empty state (@/components/EmptyState).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useCoversTopBar } from '@/state/network';
 import { QUESTION_BUTTON, QUESTION_BUTTON_LOOK, QUESTION_CARD } from '@/components/dialogFaces';
+import { EmptyState } from '@/components/EmptyState';
 import {
   couldntStop,
   elsewhereSentence,
@@ -155,41 +156,33 @@ export function PlayingElsewhere({
 }
 
 /** The player's place where there is nothing to play: the design system's
- *  empty state with its error drawing, what happened, and **back**. */
+ *  empty state, what happened, and **back**. A stream that was stopped is under
+ *  the error drawing; a title that was removed under the empty one, as nothing
+ *  failed (section 17.9). */
 export function PlayEnded({
   title,
   line,
+  error = false,
   onBack,
 }: {
   title: string;
   line?: string;
+  error?: boolean;
   onBack: () => void;
 }): JSX.Element {
   useRemoteKey(TVKey.BACK, (e) => {
     e.preventDefault();
     onBack();
   });
-  const { ref, focused } = useFocusable({ onEnter: onBack, autoFocus: true, once: true });
   return (
-    <div className="flex h-screen w-full flex-col items-center justify-center bg-black px-16 text-center">
-      <svg width="308" height="232" viewBox="0 0 308 232" fill="none" aria-hidden focusable="false" className="mb-16">
-        <rect x="2" y="2" width="304" height="228" stroke="#6E7787" strokeWidth="4" />
-        <line x1="2" y1="36" x2="306" y2="36" stroke="#6E7787" strokeWidth="4" />
-        <path d="M16 19h12M36 19h12M56 19h12" stroke="#2A3142" strokeWidth="4" />
-        <path d="M144 88l10 14 10-14" stroke="#2A3142" strokeWidth="4" />
-        <path d="M30 132h80M198 132h80" stroke="#6E7787" strokeWidth="4" />
-        <path d="M112 117h30v30h-30zM166 117h30v30h-30z" stroke="#F85149" strokeWidth="4" />
-      </svg>
-      <h1 className="font-mono text-4xl font-semibold text-fg">{title}</h1>
-      {line ? <p className="mt-4 max-w-2xl text-xl text-muted">{line}</p> : null}
-      <div
-        ref={ref}
-        data-focused={focused}
-        role="button"
-        className={`tv-focus-lift mt-6 inline-flex h-[84px] cursor-default select-none items-center border px-14 font-mono text-2xl font-semibold ${QUESTION_BUTTON_LOOK.emphasized}`}
-      >
-        {PLAY_SESSION_WORDS.back}
-      </div>
+    <div className="flex h-screen w-full flex-col items-center justify-center bg-black px-16">
+      <EmptyState
+        words={title}
+        line={line}
+        error={error}
+        // Fresh presses only: an OK still held from the screen before does not leave.
+        action={{ label: PLAY_SESSION_WORDS.back, onEnter: onBack, autoFocus: true, once: true }}
+      />
     </div>
   );
 }
