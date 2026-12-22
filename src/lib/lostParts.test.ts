@@ -54,6 +54,8 @@ test('a lost part is asked again once when the network returns, and taken', asyn
   assert.equal(s.asked.length, 2);
   await s.asked[1].answer('row');
   assert.deepEqual(took, ['row']);
+  // Gone and back once more: what has come is not asked again.
+  parts.lost();
   parts.back();
   assert.equal(s.asked.length, 2);
 });
