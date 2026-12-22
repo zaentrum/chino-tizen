@@ -33,7 +33,7 @@ import { RAIL_SETTINGS_KEY } from '@/components/SideRail';
 import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { heldFocus } from '@/tv/heldFocus';
 import { TVKey } from '@/tv/keys';
-import { keepHere, leftHere } from '@/tv/returning';
+import { keepHere, leftHere, openFrom } from '@/tv/returning';
 import { back, navigate } from '@/router';
 import { useCoversTopBar } from '@/state/network';
 import { useSettings } from '@/state/settings';
@@ -73,6 +73,8 @@ const FIRST_SETTING_KEY = 'settings-first-setting';
 const HOME_FIRST_KEY = 'settings-home-first';
 /** Report a problem, by the key the focus is given back by. */
 const REPORT_KEY = 'settings-report';
+/** Delete Account, by the key the focus is given back by. */
+const DELETE_ACCOUNT_KEY = 'settings-delete-account';
 
 // Sentinel code maps to `undefined` in the store (no preference). 'off' for
 // subtitles, 'orig' for audio — the value never persists, it's just the
@@ -88,12 +90,16 @@ export default function SettingsScreen(): JSX.Element {
   // then (when none is open) routes back to the previous screen.
   const [overlay, setOverlay] = useState<'report' | 'accounts' | null>(null);
 
-  // Back from Add account with nobody added: the focus is on Switch account,
-  // which led there (@/tv/returning).
-  const [fromAddAccount] = useState(() => leftHere().focus === SWITCH_ACCOUNT_KEY);
+  // Back from where one of the account's buttons led — Add account, Delete
+  // Account — with nothing done there: the focus is on that button again
+  // (@/tv/returning).
+  const [ledFrom] = useState(() => {
+    const left = leftHere().focus;
+    return left === SWITCH_ACCOUNT_KEY || left === DELETE_ACCOUNT_KEY ? left : null;
+  });
   useEffect(() => {
-    if (fromAddAccount) keepHere({ focus: undefined });
-  }, [fromAddAccount]);
+    if (ledFrom) keepHere({ focus: undefined });
+  }, [ledFrom]);
 
   // The account's choice of home's rows (16.C28), kept by the server: read as
   // settings open; a switch is busy while it is read or a change is saved.
@@ -109,16 +115,17 @@ export default function SettingsScreen(): JSX.Element {
   // Opened from home's "manage home": the focus goes to the group (4.C26).
   const atHome = window.location.search.indexOf('group=home') >= 0;
 
-  // Settings open with the focus on their first setting. The group home shows
-  // once the server has said it offers the choice: the focus goes there then,
-  // unless it was moved meanwhile.
+  // Settings open with the focus on their first setting, or on the button
+  // that led away. Opened from "manage home", the group home shows once the
+  // server has said it offers the choice: the focus goes there then, unless
+  // it was moved meanwhile.
   const held = useRef(heldFocus());
   useEffect(() => {
-    if (!fromAddAccount) held.current.hold([FIRST_SETTING_KEY]);
-  }, [fromAddAccount]);
+    held.current.hold(ledFrom ? [ledFrom, FIRST_SETTING_KEY] : [FIRST_SETTING_KEY]);
+  }, [ledFrom]);
   useEffect(() => {
-    if (atHome && choice.offered === true) held.current.put(() => focusKey(HOME_FIRST_KEY));
-  }, [atHome, choice.offered]);
+    if (atHome && !ledFrom && choice.offered === true) held.current.put(() => focusKey(HOME_FIRST_KEY));
+  }, [atHome, ledFrom, choice.offered]);
 
   // An overlay that closes gives the focus back to the button that opened it.
   const openedBy = useRef('');
@@ -295,7 +302,6 @@ export default function SettingsScreen(): JSX.Element {
                   icon={<Users className="h-5 w-5" />}
                   onEnter={() => setOverlay('accounts')}
                   focusKey={SWITCH_ACCOUNT_KEY}
-                  autoFocus={fromAddAccount}
                   once
                 />
                 {/* The next account takes the place of the one signed out,
@@ -311,7 +317,8 @@ export default function SettingsScreen(): JSX.Element {
                   <ActionButton
                     label="Delete Account"
                     icon={<Trash2 className="h-5 w-5" />}
-                    onEnter={() => navigate('/settings/delete-account')}
+                    onEnter={() => openFrom('/settings/delete-account')}
+                    focusKey={DELETE_ACCOUNT_KEY}
                   />
                 ) : null}
               </div>
@@ -488,20 +495,18 @@ function ActionButton({
   label,
   icon,
   onEnter,
-  autoFocus,
   focusKey: key,
   once,
 }: {
   label: string;
   icon?: React.ReactNode;
   onEnter: () => void;
-  autoFocus?: boolean;
   /** The key the focus is given back by. */
   focusKey?: string;
   /** Acts on a fresh press of OK only (useFocusable). */
   once?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey: key, once });
+  const { ref, focused } = useFocusable({ onEnter, focusKey: key, once });
   return (
     <div
       ref={ref}

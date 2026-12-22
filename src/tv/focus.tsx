@@ -38,6 +38,10 @@
 // stands beside the screen (`data-focus-own-column`: the frame's rail) is its
 // own for DOWN: on its last item nothing moves.
 //
+// After a step back, what has the focus is on the screen, also where the
+// browser puts the old scroll place back after the screen is drawn: until the
+// next key, a scroll that leaves it outside brings it back into view.
+//
 // OK acts on its keydown, and a held OK on its repeats - except on an item
 // with something for a held OK (`onHold`: a list's row with actions), whose
 // OK waits for the key to repeat or be let go, and on one that acts once a
@@ -320,8 +324,10 @@ interface FocusDriver {
   handleKeyUp(e: KeyboardEvent): void;
   /** The keys went elsewhere: a press ends without its keyup. */
   lostKeys(): void;
-  /** Another screen shows. */
-  screenChanged(): void;
+  /** Another screen shows; `back` where the browser stepped back to it. */
+  screenChanged(back: boolean): void;
+  /** The page scrolled. */
+  scrolled(): void;
 }
 
 /** Build the engine and its keydown driver together so the global key handler
@@ -338,6 +344,8 @@ function createDriver(): FocusDriver {
   const ok = new OkPresses<HTMLElement>();
   // The screen shown: another after each navigation.
   let screen = 0;
+  // Stepped back to it, and no key since: the browser's to scroll.
+  let steppedBack = false;
   const rail = new RailKeys();
   // The page item a fresh Left opened the rail from, to come back to; null
   // where the rail was opened another way.
@@ -748,6 +756,7 @@ function createDriver(): FocusDriver {
 
   const handleKey = (e: KeyboardEvent) => {
     const code = e.keyCode || e.which;
+    steppedBack = false;
 
     // 0) The rail's keys, before the screen's: in the open rail every arrow,
     //    OK and BACK is the rail's, and the keys it holds back until they
@@ -827,8 +836,14 @@ function createDriver(): FocusDriver {
       ok.lost();
       rail.lost();
     },
-    screenChanged: () => {
+    screenChanged: (back) => {
       screen++;
+      steppedBack = back;
+    },
+    scrolled: () => {
+      if (!steppedBack || !currentEl) return;
+      const box = currentEl.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > window.innerHeight) bringIntoView(currentEl);
     },
   };
 }
@@ -867,7 +882,11 @@ export function FocusProvider({ children }: { children: ReactNode }): JSX.Elemen
     const onKey = (e: KeyboardEvent) => driver.handleKey(e);
     const onKeyUp = (e: KeyboardEvent) => driver.handleKeyUp(e);
     const onLost = () => driver.lostKeys();
-    const onScreen = () => driver.screenChanged();
+    // A step back is the browser's own event; the app's navigations make
+    // theirs (@/router).
+    const onScreen = (e: Event) => driver.screenChanged(e.isTrusted);
+    const onScroll = () => driver.scrolled();
+    window.addEventListener('scroll', onScroll);
     // capture:true so we see the key before any element's own listeners and can
     // claim arrow/enter before the browser's default focus walk runs.
     window.addEventListener('keydown', onKey, true);
@@ -875,6 +894,7 @@ export function FocusProvider({ children }: { children: ReactNode }): JSX.Elemen
     window.addEventListener('blur', onLost);
     window.addEventListener('popstate', onScreen, true);
     return () => {
+      window.removeEventListener('scroll', onScroll);
       window.removeEventListener('popstate', onScreen, true);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKeyUp, true);
