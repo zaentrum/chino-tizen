@@ -416,6 +416,48 @@ test('a session found ended by the subtitles is looked into at once, not at the 
   expect(await lastSeek(page)).toBe(200_000);
 });
 
+test('a session that opens late takes the play over where it stands, and no progress before that is written', async ({ context, page, baseURL }) => {
+  const s = server();
+  s.answers[TRICKPLAY] = { status: 404 };
+  const saved: number[] = [];
+  s.answers[`${ITEM}/progress`] = (route) => {
+    if (route.request().method() !== 'POST') return { body: { position_sec: 100 } };
+    saved.push((route.request().postDataJSON() as { position_sec: number }).position_sec);
+    return { status: 204 };
+  };
+  await playing(context, page, baseURL!, s, 300_000);
+  // The session is lost, and the opening that follows gets a server error.
+  s.beatAnswers.push(endedBy('timeout'));
+  s.refuse.push({ status: 500, body: {} });
+  await page.clock.runFor(30_000);
+  await opened(page, 2);
+  expect(passOf(await lastOpened(page))).toBe('stream-1');
+  // The next try opens before that start has shown a picture.
+  await page.clock.runFor(5_000);
+  await opened(page, 3);
+  expect(passOf(await lastOpened(page))).toBe('pass-2');
+  await stream(page, 315_000);
+  expect(await lastSeek(page)).toBe(300_000);
+  await page.clock.runFor(10_000);
+  await expect.poll(() => saved[saved.length - 1]).toBe(315);
+  expect(Math.min(...saved)).toBe(300);
+});
+
+test('the limit reached while a title plays: no dialog, the play goes on with the stream token', async ({ context, page, baseURL }) => {
+  const s = server();
+  s.answers[TRICKPLAY] = { status: 404 };
+  await playing(context, page, baseURL!, s, 300_000);
+  s.beatAnswers.push(endedBy('timeout'));
+  s.refuse.push({ status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } });
+  await page.clock.runFor(30_000);
+  await opened(page, 2);
+  expect(passOf(await lastOpened(page))).toBe('stream-1');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await stream(page, 301_000);
+  expect(await lastSeek(page)).toBe(300_000);
+  expect(await avplayState(page)).toBe('PLAYING');
+});
+
 test('a title that is not there for the account: the screen says so in place of the player', async ({ context, page, baseURL }) => {
   const s = server();
   s.refuse.push({ status: 404, body: { error: 'title_not_found' } });

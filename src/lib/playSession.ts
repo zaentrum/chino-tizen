@@ -134,6 +134,9 @@ export interface PlaySessionDeps {
   device: () => { id: string; name: string; kind: string };
   client: string;
   handover: Handover;
+  /** The API roots of the servers known to keep sessions, over the app's
+   *  players. */
+  keepers: Set<string>;
 }
 
 interface Session {
@@ -147,7 +150,7 @@ type Opened =
   | { kind: 'open'; session: Session; title: string }
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   | { kind: 'missing' }
-  | { kind: 'none' };
+  | { kind: 'none'; unanswered?: boolean };
 
 const titleKey = (t: PlayTitle) => `${t.itemId}/${t.extraId ?? ''}`;
 
@@ -340,11 +343,16 @@ export class PlaySession {
     return this.opening;
   }
 
-  private take(opened: Opened): CheckResult {
+  private take(answer: Opened): CheckResult {
     if (this.closed) {
-      if (opened.kind === 'open') this.end(opened.session.id);
+      if (answer.kind === 'open') this.end(answer.session.id);
       return 'unknown';
     }
+    // The limit is checked as a title is opened, never while it plays: a
+    // session wanted back that finds it reached is tried for again.
+    const opened: Opened = answer.kind === 'busy' && this.held ? { kind: 'none' } : answer;
+    // A server known to keep sessions that gave no answer: as for a lost one.
+    if (opened.kind === 'none' && opened.unanswered && this.d.keepers.has(this.d.base)) this.held = true;
     // The app was hidden while the opening was under way: nothing is held
     // for a player nobody sees.
     if (this.away && (opened.kind === 'open' || opened.kind === 'none')) {
@@ -370,8 +378,8 @@ export class PlaySession {
     }
     this.session = null;
     if (opened.kind === 'none') {
-      // Asked again only where there was a session before (held): a server
-      // that never had one is left alone.
+      // Asked again only where a session is wanted back (held): a server
+      // not known to keep them is left alone.
       this.set({ kind: 'none' });
       this.reopenLater();
       return 'renewed';
@@ -388,7 +396,7 @@ export class PlaySession {
       let late = false;
       const limit = setTimeout(() => {
         late = true;
-        resolve({ kind: 'none' });
+        resolve({ kind: 'none', unanswered: true });
       }, OPEN_LIMIT_MS);
       void sent.then((opened) => {
         clearTimeout(limit);
@@ -432,7 +440,9 @@ export class PlaySession {
         askAgain(() => this.d.fetch(this.url(), { method: 'POST', headers: this.headers(), body }), 2),
       );
       const j = await bodyOf(r);
+      const { keepers, base } = this.d;
       if (r.status === 201 && typeof j.id === 'string' && typeof j.stream === 'string') {
+        keepers.add(base);
         const seconds = typeof j.beatSeconds === 'number' && j.beatSeconds > 0 ? j.beatSeconds : BEAT_MS / 1000;
         return {
           kind: 'open',
@@ -441,15 +451,22 @@ export class PlaySession {
         };
       }
       if (r.status === 409 && j.error === 'too_many_streams') {
+        keepers.add(base);
         const sessions = Array.isArray(j.sessions) ? (j.sessions as PlayingSession[]) : [];
         const max = typeof j.maxStreams === 'number' ? j.maxStreams : Math.max(1, sessions.length);
         return { kind: 'busy', maxStreams: max, sessions };
       }
-      if (r.status === 404 && j.error === 'title_not_found') return { kind: 'missing' };
-      // A 404 without that code is of a server from before the sessions.
-      return { kind: 'none' };
+      if (r.status === 404) {
+        if (j.error === 'title_not_found') {
+          keepers.add(base);
+          return { kind: 'missing' };
+        }
+        // A 404 without that code is of a server from before the sessions.
+        keepers.delete(base);
+      }
+      return { kind: 'none', unanswered: r.status >= 500 };
     } catch {
-      return { kind: 'none' };
+      return { kind: 'none', unanswered: true };
     }
   }
 

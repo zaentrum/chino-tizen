@@ -18,6 +18,8 @@ const CLIENT = 'chino-tizen';
 
 /** The session on its way from one player to the next (the next episode). */
 const passedOn = handover();
+/** The servers that have kept a session since the app started. */
+const keepers = new Set<string>();
 
 function storage(): Storage | null {
   try {
@@ -87,6 +89,7 @@ export function usePlaySession(
       }),
       client: CLIENT,
       handover: passedOn,
+      keepers,
     });
     sessionRef.current = session;
     session.onRenew = (pass) => screenRef.current.renew(pass);

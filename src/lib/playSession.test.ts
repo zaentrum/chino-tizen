@@ -83,7 +83,7 @@ const DEVICE = { id: '0123456789abcdef0123456789abcdef', name: 'Living room', ki
 
 function player(
   srv: Server,
-  o: { kind?: PlayKind; account?: string; handover?: Handover; renews?: boolean } = {},
+  o: { kind?: PlayKind; account?: string; handover?: Handover; renews?: boolean; keepers?: Set<string> } = {},
 ) {
   const at = {
     bearer: 'bearer-1',
@@ -107,6 +107,7 @@ function player(
     device: () => DEVICE,
     client: 'chino-tizen',
     handover: o.handover ?? handover(),
+    keepers: o.keepers ?? new Set(),
   });
   p.report = () => at.report;
   p.onRenew = (next) => at.renewed.push(next);
@@ -438,22 +439,105 @@ test('a lost session is asked for again with growing pauses, up to a minute, and
   p.close();
 });
 
-test('a lost session asked for again finds the account busy: the dialog, as any refusal', async (t) => {
+const FULL: Answer = { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } };
+
+test('the limit is not applied to a title that plays: a background try that finds it reached changes nothing, and the tries go on', async (t) => {
   const pass = clock(t);
   const srv = server();
   let taken = false;
   srv.answer = (a) => {
     if (isBeat(a)) return taken ? ended('timeout') : undefined;
-    return taken ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } } : undefined;
+    return taken && a.method === 'POST' ? FULL : undefined;
   };
-  const { p } = player(srv);
+  const { p, at } = player(srv);
   await p.start({ itemId: 'title-1' });
   taken = true;
   await pass(30_000);
-  assert.equal(p.state.kind, 'busy');
-  await pass(600_000);
-  assert.equal(srv.openings().length, 2);
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.deepEqual(at.renewed, [null], 'plays on with the stream token');
+  for (const wait of [5_000, 10_000]) {
+    const before = srv.openings().length;
+    await pass(wait - 1);
+    assert.equal(srv.openings().length, before);
+    await pass(1);
+    assert.equal(srv.openings().length, before + 1);
+  }
+  assert.deepEqual(p.state, { kind: 'none' });
+  taken = false;
+  await pass(20_000);
+  assert.equal(p.state.kind, 'open');
+  assert.equal(at.states.some((s) => s.kind === 'busy'), false);
   p.close();
+});
+
+test('a paused player that plays on to find the limit reached keeps playing', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let taken = false;
+  srv.answer = (a) => {
+    if (isBeat(a)) return taken ? ended('timeout') : undefined;
+    return taken && a.method === 'POST' ? FULL : undefined;
+  };
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  at.report = { state: 'paused' };
+  taken = true;
+  await pass(30_000);
+  assert.deepEqual(p.state, { kind: 'parked' });
+  at.report = { state: 'playing' };
+  p.resume();
+  await settle();
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.deepEqual(at.renewed, [null]);
+  p.close();
+});
+
+for (const [name, silent] of [
+  ['no answer in time', 'silence'],
+  ['no server', 'down'],
+  ['a server error', { status: 502 }],
+] as const) {
+  test(`a server known to keep sessions, ${name} at a first opening: the title plays, and the opening is tried again`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    const keepers = new Set<string>();
+    const first = player(srv, { keepers });
+    await first.p.start({ itemId: 'title-1' });
+    first.p.close();
+    let failing = true;
+    srv.answer = (a) => (failing && a.method === 'POST' ? silent : undefined);
+    const next = player(srv, { keepers });
+    const started = next.p.start({ itemId: 'title-2' });
+    await pass(silent === 'silence' ? OPEN_LIMIT_MS : 1);
+    await started;
+    assert.deepEqual(next.p.state, { kind: 'none' });
+    assert.equal(next.p.holds(), true);
+    failing = false;
+    await pass(5_000);
+    assert.equal(next.p.state.kind, 'open');
+    assert.equal(next.at.renewed.length, 1);
+    next.p.close();
+  });
+}
+
+test('a server that no longer has the routes is not known to keep sessions: nothing more is asked', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const keepers = new Set<string>();
+  const first = player(srv, { keepers });
+  await first.p.start({ itemId: 'title-1' });
+  first.p.close();
+  srv.answer = (a) => (a.method === 'POST' ? { status: 404 } : undefined);
+  const older = player(srv, { keepers });
+  await older.p.start({ itemId: 'title-2' });
+  srv.answer = (a) => (a.method === 'POST' ? { status: 502 } : undefined);
+  const after = player(srv, { keepers });
+  await after.p.start({ itemId: 'title-3' });
+  const asked = srv.openings().length;
+  await pass(600_000);
+  assert.equal(srv.openings().length, asked);
+  older.p.close();
+  after.p.close();
 });
 
 test('a lost beat: sent again 5 s later, a 503 after its Retry-After; the session stays', async (t) => {
