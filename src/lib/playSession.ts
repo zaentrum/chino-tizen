@@ -139,6 +139,21 @@ export interface PlaySessionDeps {
   keepers: Set<string>;
 }
 
+/** Signing out, and switching who is watching, end `session`: it closes once
+ *  `account` is no longer the active one. `seen` runs at every change of the
+ *  store, before that. Returns the end of the watch. */
+export function closeWithAccount(
+  session: { close: () => void },
+  store: { subscribe: (listener: () => void) => () => void; getActiveAccount: () => { sub: string } | null },
+  account: string,
+  seen?: () => void,
+): () => void {
+  return store.subscribe(() => {
+    seen?.();
+    if (store.getActiveAccount()?.sub !== account) session.close();
+  });
+}
+
 interface Session {
   id: string;
   pass: string;

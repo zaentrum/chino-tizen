@@ -12,6 +12,7 @@ import {
   PlaySession,
   REBUILD_GAP_MS,
   askAgain,
+  closeWithAccount,
   handover,
   refusalCode,
   retryAfterMs,
@@ -747,6 +748,36 @@ test('the app hidden while the opening is under way: the late session is ended, 
   await settle();
   assert.deepEqual(p.state, { kind: 'open', pass: 'pass1' });
   p.close();
+});
+
+test('switching who is watching, and signing out, end the session with its own bearer', async (t) => {
+  clock(t);
+  for (const next of ['ben', null]) {
+    const srv = server();
+    const { p } = player(srv);
+    let active: string | null = 'anna';
+    let changed = () => {};
+    let seen = 0;
+    const store = {
+      subscribe: (listener: () => void) => {
+        changed = listener;
+        return () => {};
+      },
+      getActiveAccount: () => (active ? { sub: active } : null),
+    };
+    closeWithAccount(p, store, 'anna', () => (seen += 1));
+    await p.start({ itemId: 'title-1' });
+    // A renewed sign-in of the same account is no switch.
+    changed();
+    await settle();
+    assert.deepEqual(srv.paths(), ['POST /']);
+    active = next;
+    changed();
+    await settle();
+    assert.deepEqual(srv.paths(), ['POST /', 'DELETE /s1']);
+    assert.equal(srv.asked[1].authorization, 'Bearer bearer-1');
+    assert.equal(seen, 2);
+  }
 });
 
 test('a player built while the app is hidden opens nothing until the app is back', async (t) => {

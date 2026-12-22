@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { authStore } from '@/auth/session';
 import { installationId, tvName, type TvNames } from '@/lib/device';
-import { handover, PlaySession, type PlayKind, type PlaySessionState, type PlayTitle } from '@/lib/playSession';
+import { closeWithAccount, handover, PlaySession, type PlayKind, type PlaySessionState, type PlayTitle } from '@/lib/playSession';
 import { boundedFetch } from '@/lib/requests';
 
 /** What this app calls itself to the server. */
@@ -118,10 +118,8 @@ export function usePlaySession(
     };
     const online = () => session.tick();
     const leave = () => session.close();
-    // Signing out, and switching who is watching, end the session.
-    const signedIn = authStore.subscribe(() => {
+    const signedIn = closeWithAccount(session, authStore, account, () => {
       bearer = authStore.tokenOf(account) ?? bearer;
-      if (authStore.getActiveAccount()?.sub !== account) session.close();
     });
     document.addEventListener('visibilitychange', seen);
     window.addEventListener('online', online);
