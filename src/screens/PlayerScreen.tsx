@@ -17,6 +17,10 @@
 // sound, and its end goes back to the title; one that is not there says
 // "Trailer not available", with the title's trailer online where it has one.
 //
+// A play's links carry its pass (@/lib/playPass). A play that fails asks for
+// its master once more, as AVPlay says no status: on 401 the pass was refused,
+// and the play starts again with a new one, where it stood.
+//
 // The screen drives the engine through the @/player ChinoPlayer surface only —
 // the AVPlay (on-device hardware decode of the catalogue's 4K HEVC packages) ↔
 // hls.js (desktop dev / on-device fallback) choice is invisible above this
@@ -24,7 +28,7 @@
 // focusable so the D-pad walks the chrome; transport + BACK are owned via
 // useRemoteKey so they fire before the focus engine's arrow navigation.
 
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   ArrowLeft,
   AudioLines,
@@ -78,6 +82,16 @@ import {
   pickTrailer,
   trailerFailure,
 } from '@/lib/trailers';
+import {
+  finalStatus,
+  isFinalError,
+  mayRenewPass,
+  playPass,
+  SignInRefusedError,
+  type PassSource,
+} from '@/lib/playPass';
+import { PLAYER_WORDS } from '@/lib/playerWords';
+import { boundedFetch } from '@/lib/requests';
 import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, replace } from '@/router';
@@ -262,8 +276,8 @@ function networkFailure(): Failure {
 }
 
 /** A title that did not play: the engine's or the server's reason. */
-function titleFailure(message: string): Failure {
-  return { title: 'Playback failed', message };
+function titleFailure(message: string, retry = false): Failure {
+  return { title: 'Playback failed', message, retry };
 }
 
 /** An extra that is not there — no such title, an extra it does not list, a
@@ -273,6 +287,31 @@ function extraFailure(kind: 'not-found' | 'failed'): Failure {
     ? { title: 'Trailer not available', message: "The server doesn't have this trailer. It may have been removed." }
     : { title: "Couldn't play the trailer", message: 'Check the connection, or try again in a moment.', retry: true };
 }
+
+/** A sign-in the server does not take, not even renewed: the pass stays refused. */
+function signInFailure(): Failure {
+  return { title: PLAYER_WORDS.unplayable, message: PLAYER_WORDS.signInRefused, retry: true };
+}
+
+/** A stream the engine gave up on, by what its master answers (null: nothing). */
+function streamFailure(extra: boolean, status: number | null): Failure {
+  if (extra) return extraFailure(status != null && status >= 400 ? trailerFailure(status) : 'failed');
+  return titleFailure('Playback failed. This title could not be played.', !finalStatus(status));
+}
+
+/** The status the master answers now; null where nothing answers. */
+function masterStatus(url: string): Promise<number | null> {
+  return boundedFetch(url).then(
+    (r) => r.status,
+    () => null,
+  );
+}
+
+/** Where a play's pass comes from. */
+const PASS_SOURCE: PassSource = {
+  mint: () => api.streamToken(),
+  renewSignIn: async () => !!(await authStore.forceRefresh()),
+};
 
 /* ──────────────────────────────  screen  ───────────────────────────────── */
 
@@ -289,23 +328,27 @@ interface PlayerScreenProps {
  * title also reads the `?resume=<sec>` / `?startover=1` query flags off
  * window.location.search (the router strips the query before matching, so we
  * read it raw — same as the search screen). On mount it fetches the item, the
- * play info and a stream token in parallel, builds the HLS master URL and
- * loads it into a full-screen <ChinoPlayer> with the resolved resume point.
- * The rest is chrome. Try again (an extra that failed) plays afresh: a new
- * mount, with a new engine, refs and guards.
+ * play info and a pass in parallel, builds the HLS master URL and loads it
+ * into a full-screen <ChinoPlayer> with the resolved resume point. The rest is
+ * chrome. A play that goes on — after the network, a refused pass, or Try
+ * again — starts afresh where it stood: a new mount, with a new engine, refs
+ * and guards.
  */
 export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
   const [attempt, setAttempt] = useState(0);
-  // A play that the network stopped goes on: the second it reached (0 is a
-  // second too), and what the viewer chose for it.
+  // A play that goes on: the second it reached (0 is a second too), and what
+  // the viewer chose for it.
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [kept, setKept] = useState<KeptChoices | null>(null);
+  // When a refused pass was last got anew, across the starts (performance.now).
+  const renewedAtRef = useRef<number | null>(null);
   return (
     <Player
       key={attempt}
       {...props}
       resumeAt={resumeAt}
       kept={kept}
+      renewedAtRef={renewedAtRef}
       onRetry={(at, choices) => {
         setResumeAt(at ?? null);
         setKept(choices ?? null);
@@ -320,6 +363,10 @@ interface KeptChoices {
   audio: AudioWant | null;
   subtitle: SubtitleChoice;
   quality: string;
+  /** The new pass in place of a refused one: the start asks for none. */
+  pass?: string;
+  /** The viewer had paused the play: it stays paused. */
+  paused?: boolean;
 }
 
 function Player({
@@ -327,10 +374,12 @@ function Player({
   extraId,
   resumeAt,
   kept,
+  renewedAtRef,
   onRetry,
 }: PlayerScreenProps & {
   resumeAt: number | null;
   kept: KeptChoices | null;
+  renewedAtRef: MutableRefObject<number | null>;
   onRetry: (at?: number | null, choices?: KeptChoices | null) => void;
 }): JSX.Element {
   const { settings } = useSettings();
@@ -353,11 +402,17 @@ function Player({
   // The same, for the engine listeners, which register once.
   const playInfoRef = useRef<PlayInfo | null>(null);
 
-  // Stream token + caps captured once at mount; both feed every master URL
+  // The pass + caps captured once at mount; both feed every master URL
   // (re-used on a quality switch). Refs so the quality-switch closure reads
   // live values without re-binding.
   const streamTokenRef = useRef('');
   const capsRef = useRef('');
+  // The master of the source loaded, and whether its failure is being looked
+  // into: one look, whatever else the engine says meanwhile.
+  const masterRef = useRef('');
+  const failingRef = useRef(false);
+  // The play goes on paused: it is paused at its first frame.
+  const holdRef = useRef(kept?.paused ?? false);
 
   // Quality currently requested (drives the master URL's ?q=). Seeded from the
   // server's default once playInfo lands: "auto" for a packaged title (its
@@ -636,6 +691,10 @@ function Player({
       setBuffering(true);
     });
     const offFirstFrame = player.on('firstframe', () => {
+      if (holdRef.current) {
+        holdRef.current = false;
+        player.pause();
+      }
       firstFrameRef.current = true;
       setFirstFrame(true);
       setBuffering(false);
@@ -654,12 +713,53 @@ function Player({
       if (d > 0) setDuration(d);
     });
     const offEnded = player.on('ended', () => {
+      // A stream that failed has not reached its end.
+      if (failingRef.current) return;
       setPlaying(false);
       // Through the ref: this render's handleEnded has no item yet.
       void handleEndedRef.current();
     });
+    // Where the play stands, and whether the viewer had paused it.
+    const stand = () => ({
+      at: seeks.position(guardRef.current?.reached() ?? startedAtRef.current ?? 0),
+      paused: firstFrameRef.current && pausedRef.current,
+    });
+    // The server refused the pass (401): a new one, and the play goes on from
+    // where it stood — once; a new one refused as well is the sign-in.
+    const renewPass = async (stood: { at: number; paused: boolean }) => {
+      const now = performance.now();
+      if (!mayRenewPass(renewedAtRef.current, now)) {
+        fail(signInFailure());
+        return;
+      }
+      setLoading(true);
+      let pass: string;
+      try {
+        pass = await playPass(PASS_SOURCE);
+      } catch (e) {
+        fail(e instanceof SignInRefusedError ? signInFailure() : streamFailure(!!extraId, null));
+        return;
+      }
+      if (cancelled) return;
+      renewedAtRef.current = now;
+      goOn({ ...stood, pass });
+    };
+    // The engine gave up. It says no status (AVPlay says none), so the master
+    // is asked: a refused pass is got anew, all else is the failure it was.
     const offError = player.on('error', () => {
-      fail(extraId ? extraFailure('failed') : titleFailure('Playback failed. This title could not be played.'));
+      if (failingRef.current) return;
+      failingRef.current = true;
+      const stood = stand();
+      if (!appNetwork().connected()) {
+        fail(streamFailure(!!extraId, null));
+        return;
+      }
+      setLoading(true);
+      void masterStatus(masterRef.current).then((status) => {
+        if (cancelled || leftRef.current) return;
+        if (status === 401) void renewPass(stood);
+        else fail(streamFailure(!!extraId, status));
+      });
     });
 
     void (async () => {
@@ -669,7 +769,7 @@ function Player({
         const [loadedItem, info, token, savedSec, sidecars] = await Promise.all([
           api.getItem(itemId),
           plan.playInfo ? api.playInfo(itemId, caps).catch(() => null) : null,
-          api.streamToken(),
+          kept?.pass ?? playPass(PASS_SOURCE),
           plan.progress ? api.getProgress(itemId).catch(() => null) : null,
           plan.subtitles ? api.subtitles(itemId).catch(() => null) : null,
         ]);
@@ -770,15 +870,17 @@ function Player({
               quality: resolvedQuality || undefined,
               caps,
             });
+        masterRef.current = url;
         if (plan.checkMaster) {
           // AVPlay does not say why a master did not open: it is asked for
           // once first, so one that is not there says so. No answer at all
           // leaves it to the engine.
-          const status = await fetch(url).then(
-            (r) => r.status,
-            () => null,
-          );
+          const status = await masterStatus(url);
           if (cancelled) return;
+          if (status === 401) {
+            await renewPass({ at: startSec, paused: false });
+            return;
+          }
           if (status != null && status >= 400) {
             fail(extraFailure(trailerFailure(status)));
             return;
@@ -787,13 +889,18 @@ function Player({
         setLoading(false);
         await player.load(url, { startSec: startSec > 0 ? startSec : undefined });
         // From the head, with sound: AVPlay plays once it is prepared, the
-        // hls.js engine when told.
-        if (plan.playOnLoad && !cancelled) player.play();
+        // hls.js engine when told. So for a play that goes on with a new pass.
+        const goesOn = !!kept?.pass && !kept.paused;
+        if ((plan.playOnLoad || goesOn) && !cancelled) player.play();
       } catch (e) {
+        if (e instanceof SignInRefusedError) {
+          fail(signInFailure());
+          return;
+        }
         fail(
           extraId
             ? extraFailure(isNotFoundError(e) ? 'not-found' : 'failed')
-            : titleFailure(e instanceof Error ? e.message : 'Could not start playback.'),
+            : titleFailure(e instanceof Error ? e.message : 'Could not start playback.', !isFinalError(e)),
         );
       }
     })();
@@ -855,15 +962,23 @@ function Player({
   }, [connected, failure, halted, loading, buffering]);
   const networkStopped = !!failure?.network;
   useNetworkSaidHere(networkStopped);
-  /** The play goes on: from the second it reached (else where it started), as the viewer had set it. */
-  const goOn = (): void => {
+  /** The play goes on: from the second it reached (else where it started), as
+   *  the viewer had set it — after a refused pass, at `at`, with the new one. */
+  function goOn(renewed?: { at: number; pass: string; paused: boolean }): void {
     if (leftRef.current || wentOnRef.current) return;
     wentOnRef.current = true;
-    onRetry(guardRef.current?.reached() ?? startedAtRef.current, {
+    onRetry(renewed ? renewed.at : guardRef.current?.reached() ?? startedAtRef.current, {
       audio: audioWantRef.current,
       subtitle: subtitleRef.current,
       quality: qualityRef.current,
+      pass: renewed?.pass,
+      paused: renewed?.paused,
     });
+  }
+  /** Try again is the viewer's: a refused pass may be got anew once more. */
+  const tryAgain = (): void => {
+    renewedAtRef.current = null;
+    goOn();
   };
   useEffect(() => {
     if (networkStopped && connected) goOn();
@@ -1036,6 +1151,7 @@ function Player({
       quality: id || undefined,
       caps: capsRef.current,
     });
+    masterRef.current = url;
     setBuffering(true);
     // The reload restarts at the head and seeks back to `pos`; until it gets
     // there the last played position stands, and a seek starts from `pos`.
@@ -1196,9 +1312,7 @@ function Player({
         // An extra's: the title's trailer online, where it has one.
         online={extraId ? pickTrailer(item?.trailers) : null}
         onBack={leave}
-        onRetry={
-          failure.retry ? (failure.network ? goOn : () => onRetry()) : undefined
-        }
+        onRetry={failure.retry ? (failure.network ? () => goOn() : tryAgain) : undefined}
       />
     );
   }
@@ -1691,9 +1805,9 @@ function MenuRow({
   );
 }
 
-/** Terminal-error surface: what went wrong, and a focusable Back. For an
- *  extra also Try again, where it can help, and the title's trailer online
- *  where it has one — handed to the platform as the detail screen does. */
+/** Terminal-error surface: what went wrong, and a focusable Back. Also Try
+ *  again, where it can help, and for an extra the title's trailer online where
+ *  it has one — handed to the platform as the detail screen does. */
 function ErrorScreen({
   title,
   message,

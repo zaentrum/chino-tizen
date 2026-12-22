@@ -153,6 +153,14 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
     this.networkRetryCount = 0;
     this.networkRetryFirst = 0;
     hls.on(Hls.Events.ERROR, (_evt, data) => {
+      // A 401 is the play's pass refused. Every link of the source carries the
+      // same one, so no retry and no other rung mends it, and startLoad() asks
+      // for no master that did not load: the screen gets a new pass.
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.response?.code === 401) {
+        hls.destroy();
+        this.emit('error', { message: 'Stream refused.', tech: `hls.js ${data.details}: 401` });
+        return;
+      }
       if (!data.fatal) {
         // bufferAppendError is a permanent failure for this src — Chrome
         // rejects the MSE append and hls.js retries forever without firing

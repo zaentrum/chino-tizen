@@ -2,8 +2,8 @@
 // Tizen TV and has webapis.avplay, a stand-in that does what AVPlay does for
 // the app (open, prepare, play, pause, seek, tracks, the listener) and lets the
 // test say what the stream does: it is ready, it plays to a second, it
-// buffers. What the app asked of it is in the log: the streams opened, the
-// seeks, the tracks picked.
+// buffers, it fails. What the app asked of it is in the log: the streams
+// opened, the seeks, the tracks picked.
 import type { Page } from '@playwright/test';
 
 export interface AvplayLog {
@@ -24,6 +24,8 @@ declare global {
       time(ms: number): void;
       /** The stream waits for data. */
       buffering(): void;
+      /** The stream fails: AVPlay's onerror, which says no status. */
+      fail(): void;
     };
   }
 }
@@ -39,6 +41,7 @@ export async function installAvplay(page: Page): Promise<void> {
       onbufferingstart?: () => void;
       onbufferingcomplete?: () => void;
       oncurrentplaytime?: (ms: number) => void;
+      onerror?: (err: string) => void;
     };
     let listener: Listener | null = null;
     let state = 'NONE';
@@ -103,6 +106,7 @@ export async function installAvplay(page: Page): Promise<void> {
         listener?.oncurrentplaytime?.(ms);
       },
       buffering: () => listener?.onbufferingstart?.(),
+      fail: () => listener?.onerror?.('PLAYER_ERROR_CONNECTION_FAILED'),
     };
   });
 }
