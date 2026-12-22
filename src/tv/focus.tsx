@@ -77,6 +77,7 @@ import {
 import { nextPlaced, type Placed } from '@/lib/focusLines';
 import { OkPresses } from '@/lib/okPresses';
 import { RailKeys, type RailKey, type RailMove } from '@/lib/railKeys';
+import { scrollShowing } from '@/lib/scrollIntoView';
 import { TVKey } from './keys';
 
 /* ──────────────────────────────  Types  ────────────────────────────────── */
@@ -202,7 +203,7 @@ function inReach(el: HTMLElement, layer: Element | null = topLayer()): boolean {
 // the rows' sideways scroll and the screen's own alike.
 function scrollTo(el: Element, block: 'nearest' | 'end' = 'nearest'): void {
   try {
-    el.scrollIntoView({ block, inline: 'nearest' });
+    scrollShowing(el, block);
   } catch {
     /* jsdom / very old runtimes — non-fatal */
   }
