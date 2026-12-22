@@ -19,6 +19,7 @@ import { PgsRenderer } from 'libpgs';
 // worker out of the main bundle. Mirror of chino-web's import.
 import libpgsWorkerUrl from 'libpgs/dist/libpgs.worker.js?url';
 import { audioLabels } from '@/lib/audio';
+import { uncheckedWaits } from './uncheckedLoader';
 import type {
   ChinoPlayer,
   LoadOptions,
@@ -142,6 +143,9 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
       manifestLoadingMaxRetry: 4,
       fragLoadingRetryDelay: 1000,
       fragLoadingMaxRetry: 6,
+      // A session's 503 is waited out below hls.js, which would else step
+      // down a rung or give up.
+      loader: uncheckedWaits(Hls.DefaultConfig.loader),
     });
     hls.attachMedia(v);
     hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(url));
@@ -160,12 +164,14 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
     this.networkRetryCount = 0;
     this.networkRetryFirst = 0;
     hls.on(Hls.Events.ERROR, (_evt, data) => {
-      // A 401 is the play's pass refused. Every link of the source carries the
-      // same one, so no retry and no other rung mends it, and startLoad() asks
-      // for no master that did not load: the screen gets a new pass.
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.response?.code === 401) {
+      // A 401 is the play's pass refused, a 410 its play session ended. Every
+      // link of the source carries the same one, so no retry and no other rung
+      // mends it, and startLoad() asks for no master that did not load: the
+      // screen looks into it.
+      const code = data.response?.code;
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 401 || code === 410)) {
         hls.destroy();
-        this.emit('error', { message: 'Stream refused.', tech: `hls.js ${data.details}: 401` });
+        this.emit('error', { message: 'Stream refused.', tech: `hls.js ${data.details}: ${code}` });
         return;
       }
       if (!data.fatal) {
@@ -263,6 +269,10 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
   duration(): number {
     const d = this.video?.duration ?? 0;
     return isFinite(d) && d > 0 ? d : 0;
+  }
+
+  videoHeight(): number {
+    return this.video?.videoHeight ?? 0;
   }
 
   setQuality(id: string): void {
