@@ -264,8 +264,12 @@ function decodeJwt(token: string): Record<string, unknown> | null {
   try {
     const part = token.split('.')[1];
     if (!part) return null;
-    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
-    return JSON.parse(json) as Record<string, unknown>;
+    // atob gives a character to each byte, and the claims are UTF-8: read as
+    // that, or every letter beyond ASCII comes out as two or more.
+    const bytes = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+    const utf8 = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) utf8[i] = bytes.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(utf8)) as Record<string, unknown>;
   } catch {
     return null;
   }

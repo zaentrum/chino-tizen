@@ -231,6 +231,20 @@ for (const way of ['cancel', 'RETURN'] as const) {
   });
 }
 
+for (const [claim, claims, name] of [
+  ['name', { name: 'Zoë Prüfer', email: 'zp@example.com' }, 'Zoë Prüfer'],
+  ['email', { email: 'jürg@example.com' }, 'jürg'],
+] as const) {
+  test(`where userinfo fails, a new account is called by the ${claim} its token claims`, async ({ context, page, baseURL }) => {
+    const signIn = await settings(context, page, baseURL!, { '/api/issuer/userinfo': { status: 500, body: {} } });
+    await addAccount(page);
+    await expect(code(page)).toHaveCount(8);
+    signIn.enter('second', claims);
+    await expect(page).toHaveURL(/\/$/);
+    expect((await stored(page)).accounts[1]).toMatchObject({ sub: 'second', name });
+  });
+}
+
 test('cancel while the account is being read signs nobody in', async ({ context, page, baseURL }) => {
   let asked = false;
   let answer = (): void => undefined;

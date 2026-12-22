@@ -46,8 +46,8 @@ function deviceErrorMessage(e: unknown): string {
 /** Turns a completed device-flow token bundle + the server config into a
  *  persisted, active Account. Hits userinfo for the stable `sub`/name/email;
  *  if that round-trip fails, the `sub` is the one the token claims, so that an
- *  account signed in again stays one account. Mirrors AuthViewModel's account
- *  assembly. */
+ *  account signed in again stays one account, and a new one is called as the
+ *  token claims. Mirrors AuthViewModel's account assembly. */
 async function completeSignIn(cfg: ServerConfig, tokens: Tokens, stop: Stop): Promise<void> {
   const info = cfg.userinfoEndpoint
     ? await fetchUserInfo(cfg.userinfoEndpoint, tokens.access_token)
@@ -59,7 +59,7 @@ async function completeSignIn(cfg: ServerConfig, tokens: Tokens, stop: Stop): Pr
   const account: Account = {
     ...claimed,
     sub: info?.sub ?? claimed.sub,
-    name: info ? bestDisplayName(info) : (held?.name ?? 'Account'),
+    name: info ? bestDisplayName(info) : (held?.name ?? claimed.name),
     email: info ? info.email : held?.email,
   };
   authStore.addOrUpdate(account, true);
