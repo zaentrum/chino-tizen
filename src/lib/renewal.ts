@@ -121,6 +121,8 @@ function within<T>(run: Promise<T>, ms: number, late: () => T): Promise<T> {
  */
 export class Renewals<T> {
   private readonly underway = new Map<string, { sent: string; heard: Promise<Renewed> }>();
+  // The refresh token the service refused, by account: never sent again.
+  private readonly refused = new Map<string, string>();
   private readonly retries = new Retries((sub) => void this.renew(sub));
   private readonly parts: SignIns<T>;
 
@@ -130,7 +132,7 @@ export class Renewals<T> {
 
   renew(sub: string): Promise<Renewed> {
     const sent = this.parts.held(sub)?.refreshToken;
-    if (!sent) {
+    if (!sent || this.refused.get(sub) === sent) {
       this.retries.answered(sub); // nothing to renew with: nothing to try again
       return Promise.resolve({ token: null });
     }
@@ -151,6 +153,7 @@ export class Renewals<T> {
   }
 
   private took(sub: string, sent: string, answer: Answer<T>): Renewed {
+    if (answer === 'refused') this.refused.set(sub, sent);
     const held = this.parts.held(sub);
     // The account left, or signed in again meanwhile: the answer is about a
     // sign-in that is gone.
