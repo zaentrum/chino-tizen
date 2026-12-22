@@ -34,7 +34,9 @@
 // brings the screen's end into view, with what takes no focus under it. A
 // part that belongs together (`data-view-whole`: a row with its heading)
 // comes into view whole with an item in it, and so does what takes no focus
-// right before it (`data-view-with-next`: an addon's facts).
+// right before it (`data-view-with-next`: an addon's facts). A column that
+// stands beside the screen (`data-focus-own-column`: the frame's rail) is its
+// own for DOWN: on its last item nothing moves.
 //
 // OK acts on its keydown, and a held OK on its repeats - except on an item
 // with something for a held OK (`onHold`: a list's row with actions), whose
@@ -47,8 +49,9 @@
 //
 // What covers the screen - the on-screen keyboard - is a layer: while an
 // element with `data-focus-layer` is in the page, only what is in it takes the
-// focus, whoever asks for it. An arrow at its edge stays in it, and what
-// arrives behind it waits until it closes.
+// focus, whoever asks for it. An arrow at its edge stays in it, the page
+// behind staying where it is, and what arrives behind it waits until it
+// closes.
 //
 // The TV's rail (docs/chino, the frame, 2.5; change 2.C7) is a region of its
 // own, `data-focus-rail`: it is open exactly while one of its items has the
@@ -553,7 +556,9 @@ function createDriver(): FocusDriver {
       setCurrent(best, true);
       return true;
     }
-    return column !== null;
+    // Nothing that way. In a layer the key is used up too: left to the
+    // browser, it would scroll the page that lies behind.
+    return column !== null || topLayer() !== null;
   };
 
   /** The screen's first focus: what it marks as such (`data-focus-first`),
