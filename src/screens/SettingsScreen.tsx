@@ -71,6 +71,8 @@ const SWITCH_ACCOUNT_KEY = 'settings-switch-account';
 /** The first setting, where settings open, and home's first switch. */
 const FIRST_SETTING_KEY = 'settings-first-setting';
 const HOME_FIRST_KEY = 'settings-home-first';
+/** Report a problem, by the key the focus is given back by. */
+const REPORT_KEY = 'settings-report';
 
 // Sentinel code maps to `undefined` in the store (no preference). 'off' for
 // subtitles, 'orig' for audio — the value never persists, it's just the
@@ -117,6 +119,19 @@ export default function SettingsScreen(): JSX.Element {
   useEffect(() => {
     if (atHome && choice.offered === true) held.current.put(() => focusKey(HOME_FIRST_KEY));
   }, [atHome, choice.offered]);
+
+  // An overlay that closes gives the focus back to the button that opened it.
+  const openedBy = useRef('');
+  useEffect(() => {
+    if (overlay) {
+      openedBy.current = overlay === 'report' ? REPORT_KEY : SWITCH_ACCOUNT_KEY;
+      return;
+    }
+    if (openedBy.current) {
+      focusKey(openedBy.current);
+      openedBy.current = '';
+    }
+  }, [overlay]);
 
   useRemoteKey(TVKey.BACK, () => {
     if (overlay) {
@@ -281,6 +296,7 @@ export default function SettingsScreen(): JSX.Element {
                   onEnter={() => setOverlay('accounts')}
                   focusKey={SWITCH_ACCOUNT_KEY}
                   autoFocus={fromAddAccount}
+                  once
                 />
                 {/* The next account takes the place of the one signed out,
                     and the focus stays here: once a press, or a held OK signs
@@ -340,6 +356,8 @@ export default function SettingsScreen(): JSX.Element {
                   label="Report a problem"
                   icon={<MessageSquareWarning className="h-5 w-5" />}
                   onEnter={() => setOverlay('report')}
+                  focusKey={REPORT_KEY}
+                  once
                 />
               </RowShell>
             </Section>
@@ -679,7 +697,7 @@ function LangPill({
 function DialogCard({ children }: { children: React.ReactNode }): JSX.Element {
   useCoversTopBar();
   return (
-    <div className={`fixed inset-0 flex items-center justify-center ${DIALOG_SCRIM}`}>
+    <div data-focus-layer="" className={`fixed inset-0 flex items-center justify-center ${DIALOG_SCRIM}`}>
       <div className={`flex flex-col space-y-1 ${MENU_CARD}`}>
         {children}
       </div>
@@ -696,14 +714,18 @@ function DialogRow({
   onEnter,
   autoFocus,
   disabled,
+  once,
 }: {
   label: string;
   sublabel?: string;
   onEnter: () => void;
   autoFocus?: boolean;
+  /** Shown as resting. It keeps the focus: the overlay holds nothing else to
+   *  give it to. */
   disabled?: boolean;
+  once?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus, disabled });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, once });
   return (
     <div
       ref={ref}
@@ -780,6 +802,7 @@ function ReportProblemDialog({ onClose }: { onClose: () => void }): JSX.Element 
           autoFocus={i === 0}
           disabled={status.phase === 'sending'}
           onEnter={() => file(category)}
+          once
         />
       ))}
     </DialogCard>
