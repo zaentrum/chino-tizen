@@ -156,7 +156,11 @@ test("the group takes no move from settings' own controls: UP, DOWN, LEFT and RI
     // From there, beside it and back up the page to the rail.
     seen.push(...(await walk(page, 'left', 'right')));
     await toTheLast(page);
-    seen.push(...(await walk(page, 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up')));
+    // UP ends at the top bar's search field. From the first switch under it,
+    // LEFT goes to the rail, and UP there to Home.
+    for (let i = 0; i < 40 && !/^Search/.test(seen[seen.length - 1]); i++) seen.push(...(await walk(page, 'up')));
+    seen.push(...(await walk(page, 'down', 'left')));
+    for (let i = 0; i < 40 && seen[seen.length - 1] !== 'Home'; i++) seen.push(...(await walk(page, 'up')));
     moves.push(seen);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.unrouteAll({ behavior: 'ignoreErrors' });
