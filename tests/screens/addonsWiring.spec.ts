@@ -75,7 +75,7 @@ test("a bearer the server refuses is renewed once, and the list is asked with th
   expect(asksFor(seen, '/api/issuer/token')).toHaveLength(1);
 });
 
-test('a bearer refused and not renewed leaves the list that shows', async ({ context, page, baseURL }) => {
+test('a bearer refused again once renewed leaves the list that shows', async ({ context, page, baseURL }) => {
   await page.clock.install({ time: NOW });
   let refused = false;
   const seen = await serve(
@@ -84,9 +84,10 @@ test('a bearer refused and not renewed leaves the list that shows', async ({ con
     baseURL!,
     addonServer({
       [LIST_PATH]: () => (refused ? { status: 401, body: {} } : answerOf('list')),
-      // No answer about the sign-in: one that the service has ended closes the
-      // account, and its list goes with it (accountGone.spec.ts).
-      '/api/issuer/token': { status: 503, body: {} },
+      // Renewed, and still refused. A renewal the sign-in service refuses
+      // closes the account, and its list goes with it (accountGone.spec.ts);
+      // one it gives no answer to is the server's case (renewal.spec.ts).
+      '/api/issuer/token': { body: { access_token: 'token-new', refresh_token: 'refresh-new', expires_in: 3600 } },
       [DISCOVER]: answerOf('discover'),
     }),
   );
@@ -94,9 +95,10 @@ test('a bearer refused and not renewed leaves the list that shows', async ({ con
   await expect(page.locator('[data-card]')).toHaveCount(8);
   refused = true;
   await page.clock.runFor(FIVE_MINUTES);
-  await expect.poll(() => asksFor(seen, '/api/issuer/token').length).toBe(1);
+  await expect.poll(() => asksFor(seen, LIST_PATH).length).toBe(3);
   await page.waitForTimeout(200);
-  expect(asksFor(seen, LIST_PATH), 'not sent again').toHaveLength(2);
+  expect(asksFor(seen, '/api/issuer/token')).toHaveLength(1);
+  expect(asksFor(seen, LIST_PATH), 'sent once more, not again').toHaveLength(3);
   await expect(page.locator('[data-known="answered"]')).toHaveCount(1);
   await expect(page.locator('[data-card]')).toHaveCount(8);
 });
