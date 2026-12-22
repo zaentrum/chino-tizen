@@ -689,6 +689,8 @@ test('Try again works after the network came back while the app was hidden', asy
   await page.waitForTimeout(300);
   await visibility(page, 'visible');
   await page.waitForTimeout(300);
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+  await press(page, 'right');
   await expectFocused(page, 'Try again');
   await press(page, 'ok');
   await opened(page, 2);
@@ -699,7 +701,9 @@ test('the app hidden while the title loads: nothing plays unseen, and it starts 
   const s = server();
   const found = s.answers[ITEM] as Answer;
   let release: (a: Answer) => void = () => undefined;
-  s.answers[ITEM] = () => new Promise<Answer>((resolve) => (release = resolve));
+  let asked = 0;
+  // The first ask is held back; the ones of a later start are answered.
+  s.answers[ITEM] = () => (asked++ ? found : new Promise<Answer>((resolve) => (release = resolve)));
   await onTv(context, page, baseURL!, s);
   await expect.poll(() => s.openings.length).toBe(1);
   await page.waitForTimeout(300);
@@ -708,7 +712,6 @@ test('the app hidden while the title loads: nothing plays unseen, and it starts 
   release(found);
   await page.waitForTimeout(500);
   expect((await avplayLog(page)).opened).toHaveLength(0);
-  s.answers[ITEM] = found;
   await visibility(page, 'visible');
   await opened(page, 1);
   expect(passOf(await lastOpened(page))).toBe('pass-2');
@@ -790,10 +793,10 @@ test('a master the server keeps failing to check is waited for about a minute, t
     await page.waitForTimeout(200);
     await page.clock.runFor(seconds * 1000);
     await opened(page, i + 2);
-    await expect(page.getByText('Playback failed')).toHaveCount(0);
+    await expect(page.getByText('Playback failed', { exact: true })).toHaveCount(0);
   }
   await fail(page);
-  await expect(page.getByText('Playback failed')).toBeVisible();
+  await expect(page.getByText('Playback failed', { exact: true })).toBeVisible();
   // The viewer's own try has its minute again.
   await press(page, 'ok');
   await opened(page, 9);
