@@ -10,6 +10,7 @@ import {
   deleteAccount,
   isFinal,
 } from './account.ts';
+import { ServerUnreachableError } from './requests.ts';
 
 const URL_ME = 'https://media.example.org/api/v1/me';
 
@@ -148,6 +149,20 @@ test('a sign-in that cannot be renewed is a failure, sent once', async () => {
   // No token at all, and none to be had: nothing is sent.
   const none = fakeServer({ status: 200 });
   assert.equal((await deleteAccount({ url: URL_ME, token: null, renew: async () => null, fetch: none.fetch })).kind, 'failed');
+  assert.equal(none.sent.length, 0);
+});
+
+test('a renewal nobody answered is the server not reached, not a sign-in refused', async () => {
+  const unanswered = async (): Promise<string | null> => {
+    throw new ServerUnreachableError();
+  };
+  const unreached = { kind: 'failed', message: "The server couldn't be reached." };
+  const server = fakeServer({ status: 401, body: 'token expired\n' });
+  assert.deepEqual(await deleteAccount({ url: URL_ME, token: 'tok-old', renew: unanswered, fetch: server.fetch }), unreached);
+  assert.equal(server.sent.length, 1);
+  // No token on the TV yet, and no answer for one: nothing is sent.
+  const none = fakeServer({ status: 200 });
+  assert.deepEqual(await deleteAccount({ url: URL_ME, token: null, renew: unanswered, fetch: none.fetch }), unreached);
   assert.equal(none.sent.length, 0);
 });
 

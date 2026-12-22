@@ -91,7 +91,7 @@ import {
   type PassSource,
 } from '@/lib/playPass';
 import { PLAYER_WORDS } from '@/lib/playerWords';
-import { boundedFetch } from '@/lib/requests';
+import { boundedFetch, ServerUnreachableError } from '@/lib/requests';
 import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, replace } from '@/router';
@@ -758,7 +758,10 @@ function Player({
       try {
         pass = await playPass(PASS_SOURCE);
       } catch (e) {
-        fail(e instanceof SignInRefusedError ? signInFailure() : streamFailure(!!extraId, null));
+        if (e instanceof SignInRefusedError) fail(signInFailure());
+        // A title says a server that can't be reached; an extra's own words do.
+        else if (e instanceof ServerUnreachableError && !extraId) fail(titleFailure(e.message, true));
+        else fail(streamFailure(!!extraId, null));
         return;
       }
       if (cancelled) return;

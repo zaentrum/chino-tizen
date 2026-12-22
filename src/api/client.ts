@@ -18,8 +18,14 @@ import type {
 import { apiUrl, withStreamToken } from '@/lib/artwork';
 import { noticeListOf, type NoticeList } from '@/lib/notices';
 import { acceptLanguage } from '@/lib/people';
-import { boundedFetch } from '@/lib/requests';
+import { boundedFetch as fetchOnce } from '@/lib/requests';
 import { searchAsBefore, searchCatalog, type SearchRequest } from '@/lib/search';
+import { withRenewal } from '@/lib/renewal';
+import { authStore } from '@/auth/session';
+
+// Every request below that carries the bearer and is answered 401 renews the
+// sign-in and goes once more (@/lib/renewal).
+const boundedFetch = withRenewal(authStore, fetchOnce);
 
 /**
  * Typed client for chino-api's BFF. Endpoint paths/params mirror chino-web's
@@ -224,6 +230,7 @@ export class ChinoClient {
       apiBase: this.base(),
       request: r,
       headers: this.authHeaders(),
+      fetch: withRenewal(authStore, (i, n) => fetch(i, n)),
       asBefore: () =>
         searchAsBefore(r, {
           list: (p) => this.listItems(p).then((l) => l.items),

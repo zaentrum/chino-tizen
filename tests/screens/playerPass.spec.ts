@@ -271,6 +271,18 @@ test('a paused play whose token is refused stays paused at its place', async ({ 
   expect(await page.evaluate(() => (window as unknown as { webapis: { avplay: { getState(): string } } }).webapis.avplay.getState())).toBe('PAUSED');
 });
 
+test("a sign-in service that gives no answer is a server that can't be reached, not a sign-in refused", async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 600_000);
+  await page.route('**/api/issuer/token', (route) => route.fulfill({ status: 503 }));
+  s.bearerRunsOut(true);
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect(page.getByText("Can't reach the server.")).toBeVisible();
+  await expect(page.getByText('Try again')).toBeVisible();
+  await expect(page.getByText(REFUSED_SIGN_IN)).toHaveCount(0);
+});
+
 test('a bearer the server holds run out while the TV does not is renewed, and the play goes on', async ({ context, page, baseURL }) => {
   const s = server();
   const net = await playing(context, page, baseURL!, s, 600_000);

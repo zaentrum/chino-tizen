@@ -85,7 +85,8 @@ export async function deleteAccount(opts: {
   url: string;
   /** The access token of the account to delete. */
   token: string | null;
-  /** A fresh token for the same account after a 401, or null. */
+  /** A fresh token for the same account after a 401; null where the sign-in
+   *  service refused one, a rejection where it gave no answer. */
   renew?: () => Promise<string | null>;
   /** For tests; the browser's fetch otherwise. Either way within the time
    *  limits of ./requests.ts. */
@@ -94,13 +95,13 @@ export async function deleteAccount(opts: {
   const send = (token: string) =>
     boundedFetch(opts.url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }, opts.fetch);
 
-  let token = opts.token;
-  if (!token && opts.renew) token = await opts.renew().catch(() => null);
-  if (!token) return accountDeletionAnswer(401, null);
   try {
+    let token = opts.token;
+    if (!token && opts.renew) token = await opts.renew();
+    if (!token) return accountDeletionAnswer(401, null);
     let res = await send(token);
     if (res.status === 401 && opts.renew) {
-      const renewed = await opts.renew().catch(() => null);
+      const renewed = await opts.renew();
       if (renewed) res = await send(renewed);
     }
     if (res.status === 200) return { kind: 'deleted' };

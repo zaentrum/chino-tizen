@@ -147,8 +147,9 @@ under the screen tests, whose fake server answers it.
 - Everything outside `src/lib/` that the screen tests don't drive: the
   screens, the focus engine (`src/tv/`) beyond the paths `tests/screens`
   takes, the players (`src/player/`), the address probe and the device-code sign-in
-  (`src/auth/`; only its requests' time limits are tested, from
-  `src/lib/requests.test.ts`), the API client (`src/api/`), the stores
+  (`src/auth/`; only its requests' time limits and what a renewal's answer
+  says are tested, from `src/lib/requests.test.ts` and
+  `src/lib/renewal.test.ts`), the API client (`src/api/`), the stores
   (`src/state/`) and the bug reporter (`src/feedback/`).
 - Nothing runs on a TV or the emulator: AVPlay, the TV's decoders and its
   `webapis` are never asked.

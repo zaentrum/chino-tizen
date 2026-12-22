@@ -5,6 +5,8 @@
 // and when the network returns. Pure: renewal.test.ts runs it under
 // node --test.
 
+import type { Fetch } from './requests.ts';
+
 /** Whether the token endpoint's answer to a renewal says the refresh token no
  *  longer holds: a 401, or a 400 whose OAuth error is `invalid_grant`
  *  (RFC 6749, 5.2), as Android TV reads it. */
@@ -69,4 +71,37 @@ export class Retries {
       this.again(sub);
     }
   }
+}
+
+/** The part of the session a request answered 401 needs (@/auth/session). */
+export interface Renewing {
+  getActiveAccount(): { sub: string } | null;
+  tokenOf(sub: string): string | null;
+  /** The account's new token; null where the sign-in service refused it;
+   *  rejects where it gave no answer. */
+  renew(sub: string): Promise<string | null>;
+}
+
+/**
+ * `doFetch`, and a request with the bearer that is answered 401 renews the
+ * sign-in and goes once more. Refused, the 401 is the answer. Not answered,
+ * the request fails with the renewal's error: the server wasn't reached, and
+ * nobody is signed out. A request whose token another renewal has replaced
+ * meanwhile goes with that one, so no second renewal is made for it.
+ */
+export function withRenewal(session: Renewing, doFetch: Fetch): Fetch {
+  return async (input, init) => {
+    // Read before anything is awaited: the account this request goes out for.
+    const sub = session.getActiveAccount()?.sub;
+    const answer = await doFetch(input, init);
+    if (answer.status !== 401 || !sub || !init.headers) return answer;
+    const headers = new Headers(init.headers);
+    const sent = headers.get('Authorization');
+    const held = session.tokenOf(sub);
+    if (!sent || !held) return answer;
+    const token = sent === `Bearer ${held}` ? await session.renew(sub) : held;
+    if (!token) return answer;
+    headers.set('Authorization', `Bearer ${token}`);
+    return doFetch(input, { ...init, headers });
+  };
 }

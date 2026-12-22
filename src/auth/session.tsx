@@ -10,6 +10,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { refreshTokens } from './deviceFlow';
 import type { Account, ServerConfig, Tokens } from './types';
 import { Retries } from '@/lib/renewal';
+import { ServerUnreachableError } from '@/lib/requests';
 import { appNetwork } from '@/state/network';
 
 // localStorage keys. The server config is written by @/state's
@@ -188,12 +189,12 @@ class AuthStore {
     return this.refreshAccount(current.sub);
   }
 
-  /** Forces a refresh of the active account regardless of expiry — the API
-   *  client's 401 recovery path. Mirrors TokenManager.forceRefreshBlocking. */
+  /** Forces a refresh of the active account regardless of expiry — a 401's
+   *  recovery path, as [renew]. Mirrors TokenManager.forceRefreshBlocking. */
   async forceRefresh(): Promise<string | null> {
     const active = this.blob.activeSub;
     if (!active) return null;
-    return this.refreshAccount(active, true);
+    return this.renew(active);
   }
 
   /** The access token of the account `sub`, active or not; null where the
@@ -203,11 +204,14 @@ class AuthStore {
     return this.blob.accounts.find((a) => a.sub === sub)?.accessToken ?? null;
   }
 
-  /** Forces a refresh of the account `sub`, active or not: an addon's call
-   *  that a 401 answered (@/lib/contributionCalls). null where the account
-   *  left, or the sign-in service didn't renew it. */
-  renew(sub: string): Promise<string | null> {
-    return this.refreshAccount(sub, true);
+  /** Forces a refresh of the account `sub`, active or not: after a 401, to a
+   *  request of chino-api or an addon's call. null where the account left, or
+   *  the sign-in service refused it; where it gave no answer this rejects as
+   *  a server that can't be reached, so a 401 is never the answer then. */
+  async renew(sub: string): Promise<string | null> {
+    const token = await this.refreshAccount(sub, true);
+    if (!token && this.retries.waiting(sub)) throw new ServerUnreachableError();
+    return token;
   }
 
   /** The background timer's renewal, left to the tries of one that waits for

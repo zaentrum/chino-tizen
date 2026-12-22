@@ -9,9 +9,9 @@
 // A call follows no redirect: a 3xx is an answer like any other refusal (the
 // browser hands it over without its status, as 0), so the bearer never goes
 // to an address the TV didn't build. A 401 is renewed once and sent again;
-// refused again, or not renewed, the 401 is the answer and nobody is sent to
-// sign in - portal-api isn't chino-api, and it was reached: a list that shows
-// stays. An action is a POST of its values, sent once, and once more only
+// refused again, or its renewal refused, the 401 is the answer and nobody is
+// sent to sign in - portal-api isn't chino-api, and it was reached: a list
+// that shows stays. An action is a POST of its values, sent once, and once more only
 // after its 401 was renewed - never where its wait was stopped meanwhile
 // (a Stop): it isn't sent again once the TV said it wasn't answered. Whatever goes wrong on the way - the bearer's look-up, the renewal,
 // the answer's body - comes back as a rejected promise, never as an exception
@@ -79,7 +79,7 @@ export interface AccountBearers {
    *  TV. */
   bearer(account: string): string | null;
   /** Renews `account`'s sign-in: its new bearer, null where the sign-in
-   *  service didn't renew it. */
+   *  service refused it; rejects where it gave no answer. */
   renew(account: string): Promise<string | null>;
 }
 
