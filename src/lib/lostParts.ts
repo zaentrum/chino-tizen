@@ -2,19 +2,20 @@
 // what is like a title, a series' episodes - kept to be asked again when the
 // network returns. A part is lost where the server gave no answer, or failed,
 // and where the sign-in service didn't accept a renewal it did not refuse; an
-// answer that says no (4xx) is no lost part, and nothing is asked again.
+// answer that says no (a 4xx but 408 and 429) is no lost part, and nothing is
+// asked again.
 // Each return asks every part that has not come, once; the first answer is
 // taken and no later one, so a part asked twice comes once.
 // Pure: lostParts.test.ts runs it under node --test.
 
 /** Whether what an ask threw leaves the part to be asked again: anything but
- *  a status of 4xx ("chino-api 404"). A renewal of the sign-in that was not
- *  accepted is no word about the part: it is tried again, like one that got no
- *  answer (@/lib/renewal). */
+ *  a status of 4xx ("chino-api 404"). 408 and 429 say "not now" and count as
+ *  no answer, as for a renewal of the sign-in (@/lib/renewal). A renewal that
+ *  was not accepted is no word about the part either: it is tried again. */
 export function isLost(error: unknown): boolean {
   const found = error instanceof Error ? /^chino-api (\d{3})$/.exec(error.message) : null;
   const status = found ? Number(found[1]) : 0;
-  return status < 400 || status >= 500;
+  return status < 400 || status >= 500 || status === 408 || status === 429;
 }
 
 interface Part {

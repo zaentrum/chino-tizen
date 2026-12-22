@@ -39,10 +39,10 @@ async function lostAtLoad(error: unknown = none()) {
 }
 
 test('no answer and a server that failed lose a part; an answer that says no does not', () => {
-  for (const error of [none(), new ServerUnreachableError(), new SyntaxError('no JSON'), status(500), status(503)]) {
+  for (const error of [none(), new ServerUnreachableError(), new SyntaxError('no JSON'), status(408), status(429), status(500), status(503)]) {
     assert.equal(isLost(error), true, String(error));
   }
-  for (const error of [status(400), status(401), status(403), status(404), status(429)]) {
+  for (const error of [status(400), status(401), status(403), status(404), status(410)]) {
     assert.equal(isLost(error), false, String(error));
   }
 });
