@@ -159,4 +159,3 @@ test('the network back, what waits is tried at once and its pauses start anew', 
   t.mock.timers.tick(1);
   assert.deepEqual(tried, ['a', 'b', 'a', 'b']);
 });
-
