@@ -36,7 +36,7 @@
 // comes into view whole with an item in it, and so does what takes no focus
 // right before it (`data-view-with-next`: an addon's facts). A column that
 // stands beside the screen (`data-focus-own-column`: the frame's rail) is its
-// own for DOWN: on its last item nothing moves.
+// own for UP and DOWN: on its first and on its last item nothing moves.
 //
 // After a step back, what has the focus is on the screen, also where the
 // browser puts the old scroll place back after the screen is drawn: until the
@@ -553,10 +553,11 @@ function createDriver(): FocusDriver {
     // line of the screen's.
     if (lines && dir === 'down') return false;
 
-    // DOWN from a column of its own (`data-focus-own-column`: the frame's
-    // rail) stays in it: on its last item nothing moves, and the key is used
-    // up, so that the page doesn't scroll with it.
-    const column = dir === 'down' ? currentEl!.closest('[data-focus-own-column]') : null;
+    // UP and DOWN from a column of its own (`data-focus-own-column`: the
+    // frame's rail) stay in it: on its first and its last item nothing moves,
+    // and the key is used up, so that the page doesn't scroll with it.
+    const upOrDown = dir === 'up' || dir === 'down';
+    const column = upOrDown ? currentEl!.closest('[data-focus-own-column]') : null;
     const best = nearest(column ? list.filter((f) => column.contains(f.el)) : list, dir);
     if (dir === 'right' && atRowsEnd(best)) return true;
     if (best) {
