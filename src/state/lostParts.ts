@@ -21,14 +21,15 @@ export function useLostParts(whole: boolean): LostParts {
   return parts;
 }
 
-/** The first thing of the page's rows that is on the screen, in part at
- *  least; null where none is. */
+/** The first thing of the page's rows that starts on the screen; null where
+ *  none does. Not a row of which only the foot shows: what comes between it and
+ *  the next would push everything else down. */
 function firstInView(): HTMLElement | null {
   const items = document.querySelectorAll<HTMLElement>('[data-page-content] [data-focused]');
   return (
     Array.from(items).find((el) => {
-      const { top, bottom } = el.getBoundingClientRect();
-      return bottom > 0 && top < window.innerHeight;
+      const { top } = el.getBoundingClientRect();
+      return top >= 0 && top < window.innerHeight;
     }) ?? null
   );
 }
@@ -38,7 +39,8 @@ function firstInView(): HTMLElement | null {
 export function drawInPlace(draw: () => void): void {
   const focused = focusedElement();
   // What arrives moves neither the rail nor the top bar, only the rows: with
-  // the focus outside them, or nowhere, the first row in view is what stays.
+  // the focus outside them, or nowhere, the first row on the screen is what
+  // stays.
   const anchor = focused?.closest('[data-page-content]') ? focused : firstInView();
   if (!anchor) draw();
   else keepPlace(anchor, () => flushSync(draw));

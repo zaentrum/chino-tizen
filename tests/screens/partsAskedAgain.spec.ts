@@ -290,10 +290,23 @@ test('home: with the focus on the rail, or nowhere, the rows on the screen stay 
   await expect(next.locator('[data-focused="true"]')).toHaveCount(0);
   const stood = await headingTop(next, 'top rated');
   await second.drop();
-  for (const part of [second.parts.hero, second.parts.movies, second.parts.shows, second.parts.cw]) part.set('through');
+  const { hero, movies, shows, cw } = second.parts;
+  for (const part of [hero, movies, shows, cw]) part.set('held');
   await second.back();
-  await expect.poll(() => headings(next)).toEqual(ALL_ROWS);
-  await next.waitForTimeout(500);
+  // One at a time, the upper row first: what comes next goes between it, by
+  // then scrolled out but for its foot, and the rows on the screen.
+  for (const [part, name] of [
+    [cw, 'continue watching'],
+    [movies, 'recently added movies'],
+    [shows, 'recently added shows'],
+  ] as const) {
+    await expect.poll(() => part.held.length).toBe(1);
+    await part.held[0].release();
+    await expect(heading(next, name)).toBeAttached();
+    expect(Math.abs((await headingTop(next, 'top rated')) - stood)).toBeLessThanOrEqual(1);
+  }
+  await hero.held[0].release();
+  await expect(next.getByRole('button', { name: /More Info/ })).toBeAttached();
   expect(Math.abs((await headingTop(next, 'top rated')) - stood)).toBeLessThanOrEqual(1);
 });
 
