@@ -328,6 +328,7 @@ function streamFailure(extra: boolean, status: number | null): Failure {
 const PASS_SOURCE: PassSource = {
   mint: () => api.streamToken(false),
   renewSignIn: async () => !!(await authStore.forceRefresh()),
+  token: () => authStore.getToken(),
 };
 
 /* ──────────────────────────────  screen  ───────────────────────────────── */
@@ -434,6 +435,16 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
       <ErrorScreen {...extraFailure('not-found')} onBack={leave} />
     ) : (
       <PlayEnded title={PLAY_SESSION_WORDS.gone} onBack={leave} />
+    );
+  }
+  if (state.kind === 'refused') {
+    return (
+      <ErrorScreen
+        title={props.extraId ? extraFailure('failed').title : PLAYER_WORDS.unplayable}
+        message={state.message}
+        onBack={leave}
+        onRetry={() => void session!.reopen()}
+      />
     );
   }
   if (state.kind === 'opening' || (state.kind === 'parked' && !shownRef.current)) {

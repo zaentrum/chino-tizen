@@ -34,6 +34,7 @@ import { useReloadOnReturn } from '@/state/network';
 import { PlayEnded, PlayingElsewhere } from '@/components/PlayStates';
 import { masterAnswer } from '@/lib/masterAnswer';
 import { mayRenewPass } from '@/lib/playPass';
+import { PLAYER_WORDS } from '@/lib/playerWords';
 import { PLAY_SESSION_WORDS, stoppedSentence } from '@/lib/playSessionWords';
 import { usePlaySession } from '@/state/playSession';
 
@@ -206,7 +207,7 @@ export default function ZapScreen(): JSX.Element {
   sessionRef.current = session;
   const stopped = state.kind === 'stopped';
   // The dialog or the screen over the channel takes the remote.
-  const blocked = stopped || state.kind === 'busy';
+  const blocked = stopped || state.kind === 'busy' || state.kind === 'refused';
   const playable = state.kind === 'open' || state.kind === 'none';
   const pass = session?.pass() ?? null;
 
@@ -614,6 +615,11 @@ export default function ZapScreen(): JSX.Element {
       {state.kind === 'stopped' ? (
         <div className="absolute left-0 top-0 z-50 h-full w-full">
           <PlayEnded error title={PLAY_SESSION_WORDS.stopped} line={stoppedSentence(state)} onBack={back} />
+        </div>
+      ) : null}
+      {state.kind === 'refused' ? (
+        <div className="absolute left-0 top-0 z-50 h-full w-full">
+          <PlayEnded error title={PLAYER_WORDS.unplayable} line={state.message} onBack={back} />
         </div>
       ) : null}
     </div>

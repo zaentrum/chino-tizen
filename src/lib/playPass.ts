@@ -19,6 +19,9 @@ export interface PassSource {
   mint: () => Promise<string>;
   /** Renews the sign-in; false where no new one is given. */
   renewSignIn: () => Promise<boolean>;
+  /** The sign-in's token as it is now, where the source can tell: one that
+   *  another renewal has replaced meanwhile needs none. */
+  token?: () => string | null;
 }
 
 /** The server does not take the sign-in, and a renewal did not mend it. */
@@ -33,12 +36,14 @@ const refused = (e: unknown): boolean => e instanceof Error && e.message === 'ch
 
 /** A pass, with the sign-in renewed once where the server refuses it. */
 export async function playPass(source: PassSource): Promise<string> {
+  const sent = source.token?.();
   try {
     return await source.mint();
   } catch (e) {
     if (!refused(e)) throw e;
   }
-  if (!(await source.renewSignIn())) throw new SignInRefusedError();
+  const renewed = source.token !== undefined && source.token() !== sent;
+  if (!renewed && !(await source.renewSignIn())) throw new SignInRefusedError();
   try {
     return await source.mint();
   } catch (e) {

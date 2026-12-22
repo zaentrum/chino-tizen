@@ -22,6 +22,9 @@ import {
   type PlayReport,
   type PlaySessionState,
 } from './playSession.ts';
+import { listFailedSentence } from './addonPages.ts';
+import { playPass } from './playPass.ts';
+import { RequestNotAcceptedError } from './requests.ts';
 
 const BASE = 'https://media.example/api';
 const SESSIONS = `${BASE}/v1/play/sessions`;
@@ -84,7 +87,7 @@ const DEVICE = { id: '0123456789abcdef0123456789abcdef', name: 'Living room', ki
 
 function player(
   srv: Server,
-  o: { kind?: PlayKind; account?: string; handover?: Handover; renews?: boolean | 'unanswered'; keepers?: Set<string> } = {},
+  o: { kind?: PlayKind; account?: string; handover?: Handover; renews?: boolean | 'unanswered' | 'unaccepted'; keepers?: Set<string> } = {},
 ) {
   const at = {
     bearer: 'bearer-1',
@@ -104,6 +107,8 @@ function player(
       if (o.renews === false) return false;
       // The sign-in service gave no answer: the store's renewal rejects.
       if (o.renews === 'unanswered') throw new Error('no answer');
+      // It didn't accept the request: the store's renewal says so.
+      if (o.renews === 'unaccepted') throw new RequestNotAcceptedError();
       at.bearer = `bearer-${at.renewals + 1}`;
       return true;
     },
@@ -973,6 +978,104 @@ test('a first opening that was overtaken by a newer one: the title plays, and it
   // It showed nothing and ended nothing.
   assert.equal(at.states.some((s) => s.kind === 'stopped'), false);
   assert.equal(srv.asked.some((a) => a.method === 'DELETE'), false);
+  p.close();
+});
+
+for (const first of ["the player's", "the session's"]) {
+  test(`two refusals at the start of a play lead to one renewal of the sign-in: ${first} answered first`, async (t) => {
+    clock(t);
+    const srv = server();
+    let refuseOpening: (a: Answer) => void = () => {};
+    srv.answer = (a) =>
+      a.method === 'POST' && a.authorization === 'Bearer bearer-1' ? new Promise<Answer>((r) => (refuseOpening = r)) : undefined;
+    const { p, at } = player(srv);
+    let refusePass: () => void = () => {};
+    const passRefused = new Promise<void>((r) => (refusePass = r));
+    let ofPlayer = 0;
+    const started = p.start({ itemId: 'title-1' });
+    await settle();
+    // The player's own ask goes with the same bearer.
+    const pass = playPass({
+      token: () => at.bearer,
+      mint: async () => {
+        if (at.bearer !== 'bearer-1') return 'stream-2';
+        await passRefused;
+        throw new Error('chino-api 401');
+      },
+      renewSignIn: async () => {
+        ofPlayer += 1;
+        at.bearer = 'bearer-2';
+        return true;
+      },
+    });
+    await settle();
+    const session = () => refuseOpening({ status: 401 });
+    for (const answer of first === "the player's" ? [refusePass, session] : [session, refusePass]) {
+      answer();
+      await settle();
+    }
+    assert.equal(await pass, 'stream-2');
+    await started;
+    assert.equal(at.renewals + ofPlayer, 1);
+    assert.equal(p.state.kind, 'open');
+    assert.deepEqual(srv.openings().map((o) => o.authorization), ['Bearer bearer-1', 'Bearer bearer-2']);
+    p.close();
+  });
+}
+
+test('a beat refused after another renewal replaced the sign-in renews nothing', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  let refuse: (a: Answer) => void = () => {};
+  srv.answer = (a) => (isBeat(a) ? new Promise<Answer>((r) => (refuse = r)) : undefined);
+  await pass(30_000);
+  at.bearer = 'bearer-2';
+  refuse({ status: 401 });
+  await settle();
+  assert.equal(at.renewals, 0);
+  p.close();
+});
+
+test('an opening whose renewal the sign-in service does not accept says so, and is not taken for no answer', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  srv.answer = (a) => (a.method === 'POST' ? { status: 401 } : undefined);
+  const { p } = player(srv, { renews: 'unaccepted', keepers: new Set([BASE]) });
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'refused', message: "The server didn't accept the request. Check for an app update." });
+  await pass(600_000);
+  assert.equal(srv.openings().length, 1);
+  // The viewer tries again, and the sign-in holds by now.
+  srv.answer = null;
+  await p.reopen();
+  assert.equal(p.state.kind, 'open');
+  p.close();
+});
+
+test('a stop whose renewal the sign-in service does not accept says the same, not that there is no server', async (t) => {
+  clock(t);
+  const srv = server();
+  const full = { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [{ id: 'other' }] } };
+  srv.answer = (a) => (a.method === 'DELETE' ? { status: 401 } : full);
+  const { p } = player(srv, { renews: 'unaccepted' });
+  await p.start({ itemId: 'title-1' });
+  const stop = await p.stopStream('other');
+  assert.equal(stop.ok, false);
+  assert.equal(listFailedSentence(stop.ok ? null : stop.status), new RequestNotAcceptedError().message);
+  p.close();
+});
+
+test('a title that plays is not ended by an opening whose renewal is not accepted', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p } = player(srv, { renews: 'unaccepted' });
+  await p.start({ itemId: 'title-1' });
+  srv.answer = (a) => (isBeat(a) ? ended('timeout') : a.method === 'POST' ? { status: 401 } : undefined);
+  await pass(30_000);
+  await settle();
+  assert.deepEqual(p.state, { kind: 'none' });
   p.close();
 });
 

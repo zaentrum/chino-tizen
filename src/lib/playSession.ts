@@ -14,6 +14,8 @@
 // playSession.test.ts runs it under node --test, with a stand-in fetch;
 // state/playSession.ts ties it to a screen.
 
+import { RequestNotAcceptedError } from './requests.ts';
+
 /** How long the player waits for an opening before it plays without one. */
 export const OPEN_LIMIT_MS = 5_000;
 /** How long a beat may take. */
@@ -75,6 +77,9 @@ export type PlaySessionState =
   | { kind: 'none' }
   /** The title is not there, or the account may not see it. */
   | { kind: 'missing' }
+  /** The renewal the opening needed was not accepted by the sign-in service:
+   *  `message` says so, as on every screen (@/lib/requests). */
+  | { kind: 'refused'; message: string }
   /** The account plays on as many devices as it may. */
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   /** An admin or the person ended the stream: nothing starts it again. */
@@ -165,6 +170,7 @@ type Opened =
   | { kind: 'open'; session: Session; title: string }
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   | { kind: 'missing' }
+  | { kind: 'refused'; message: string }
   | { kind: 'none'; unanswered?: boolean };
 
 const titleKey = (t: PlayTitle) => `${t.itemId}/${t.extraId ?? ''}`;
@@ -379,15 +385,17 @@ export class PlaySession {
       return 'ended';
     }
     // The limit is checked as a title is opened, never while it plays, and a
-    // title that plays is not ended by a title_not_found either: a session
-    // wanted back that is told so is tried for again.
-    const opened: Opened = (answer.kind === 'busy' || answer.kind === 'missing') && this.held ? { kind: 'none' } : answer;
+    // title that plays is not ended by a title_not_found or a renewal that is
+    // not accepted either: a session wanted back that is told so is tried for
+    // again.
+    const ends = answer.kind === 'busy' || answer.kind === 'missing' || answer.kind === 'refused';
+    const opened: Opened = ends && this.held ? { kind: 'none' } : answer;
     // A server known to keep sessions that gave no answer: as for a lost one.
     if (!this.away && opened.kind === 'none' && opened.unanswered && this.d.keepers.has(this.d.base)) this.held = true;
     // The app was hidden while the opening was under way: nothing is held for
     // a player nobody sees, and a title it never got to play is asked for as
     // it is opened, the limit included.
-    if (this.away && (opened.kind === 'open' || opened.kind === 'none')) {
+    if (this.away && (opened.kind === 'open' || opened.kind === 'none' || opened.kind === 'refused')) {
       if (opened.kind === 'open') this.end(opened.session.id);
       this.session = null;
       this.set({ kind: 'parked' });
@@ -448,11 +456,14 @@ export class PlaySession {
   }
 
   /** A request of the sessions, once more with a renewed sign-in where the
-   *  server refuses this one. A renewal that gets no answer fails the request:
-   *  it has none either (@/lib/renewal). */
+   *  server refuses this one; with the bearer of now, and no renewal, where
+   *  another renewal has replaced the refused one meanwhile. A renewal that
+   *  gets no answer, or that is not accepted, fails the request (@/lib/renewal). */
   private async signed(ask: () => Promise<Response>): Promise<Response> {
+    const sent = this.d.bearer();
     const r = await ask();
-    if (r.status !== 401 || !(await this.d.renewSignIn())) return r;
+    if (r.status !== 401) return r;
+    if (this.d.bearer() === sent && !(await this.d.renewSignIn())) return r;
     return ask();
   }
 
@@ -501,7 +512,9 @@ export class PlaySession {
         return { kind: 'none', unanswered: true };
       }
       return { kind: 'none', unanswered: r.status >= 500 };
-    } catch {
+    } catch (e) {
+      // The server was reached and said no to the renewal: not "no answer".
+      if (e instanceof RequestNotAcceptedError) return { kind: 'refused', message: e.message };
       return { kind: 'none', unanswered: true };
     }
   }
@@ -639,6 +652,7 @@ export class PlaySession {
       ...report,
       ...(named === this.told ? {} : { itemId: title.itemId, extraId: title.extraId ?? null }),
     });
+    const sent = this.d.bearer();
     const ask = async (): Promise<{ r: Response; ended: Ended }> => {
       const r = await this.d.fetch(this.url(`/${s.id}/beat`), { method: 'POST', headers: this.headers(), body });
       return { r, ended: r.status === 410 ? await endedOf(r) : {} };
@@ -677,7 +691,8 @@ export class PlaySession {
       this.reopenLater();
       return 'renewed';
     }
-    if (r.status === 401) void this.d.renewSignIn().catch(() => false);
+    // The next beat goes with a renewed sign-in; one renewed meanwhile will do.
+    if (r.status === 401 && this.d.bearer() === sent) void this.d.renewSignIn().catch(() => false);
     this.beatFailures++;
     const soon = this.beatFailures <= BEAT_RETRIES ? BEAT_RETRY_MS : s.beatMs;
     this.schedule(retryAfterMs(r.headers.get('Retry-After')) ?? soon);
@@ -721,8 +736,9 @@ export class PlaySession {
       );
       // Gone meanwhile is stopped all the same.
       if (!r.ok && r.status !== 404) return { ok: false, status: r.status };
-    } catch {
-      return { ok: false, status: null };
+    } catch (e) {
+      // A renewal that was not accepted reads as a request that was not.
+      return { ok: false, status: e instanceof RequestNotAcceptedError ? 400 : null };
     }
     await this.reopen();
     return { ok: true };

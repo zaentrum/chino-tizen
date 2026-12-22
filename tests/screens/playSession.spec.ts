@@ -971,3 +971,54 @@ test('Home during the wait for a server that cannot check: no endless wait on re
   await stream(page, 300_000);
   expect(await avplayState(page)).toBe('PLAYING');
 });
+
+const TOKEN = '/api/issuer/token';
+const NEW_TOKENS: Answer = { body: { access_token: 'token-new', refresh_token: 'refresh-new', expires_in: 3600 } };
+const bearer = (route: Route): string => route.request().headers().authorization ?? '';
+
+test("two refusals at the start of a play, the title's and the pass's, lead to one renewal of the sign-in", async ({ context, page, baseURL }) => {
+  const s = server(false);
+  let renewals = 0;
+  let renewed: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => (renewed = resolve));
+  s.answers[TOKEN] = () => {
+    renewals += 1;
+    // The new tokens are kept by then.
+    setTimeout(renewed, 500);
+    return NEW_TOKENS;
+  };
+  const found = s.answers[ITEM] as Answer;
+  s.answers[ITEM] = (route) => (bearer(route) === 'Bearer token-new' ? found : { status: 401 });
+  const mint = s.answers[MINT] as (route: Route) => Answer;
+  s.answers[MINT] = async (route) => {
+    if (bearer(route) === 'Bearer token-new') return mint(route);
+    // Refused only once the title's refusal has been renewed for.
+    await done;
+    return { status: 401 };
+  };
+  await onTv(context, page, baseURL!, s);
+  await opened(page, 1);
+  expect(renewals).toBe(1);
+});
+
+for (const [name, path] of [
+  ['the player', '/player/demo-sintel'],
+  ['Zap', '/zap'],
+]) {
+  test(`${name}: an opening whose renewal the sign-in service does not accept says so, and nothing plays`, async ({ context, page, baseURL }) => {
+    const s = path === '/zap' ? zapChannels({ answer: null }) : server();
+    const open = s.answers[SESSIONS] as (route: Route) => Answer;
+    let accepted = false;
+    s.answers[SESSIONS] = (route) => (accepted ? open(route) : { status: 401 });
+    s.answers[TOKEN] = () => (accepted ? NEW_TOKENS : { status: 400, body: { error: 'invalid_client' } });
+    await onTv(context, page, baseURL!, s, path);
+    await expect(page.getByText("The server didn't accept the request. Check for an app update.")).toBeVisible();
+    expect((await avplayLog(page)).opened).toHaveLength(0);
+    if (path === '/zap') return;
+    accepted = true;
+    await press(page, 'right');
+    await expectFocused(page, 'Try again');
+    await press(page, 'ok');
+    await opened(page, 1);
+  });
+}
