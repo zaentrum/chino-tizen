@@ -32,7 +32,7 @@ import { TVKey } from '@/tv/keys';
 import { back, navigate } from '@/router';
 import { useReloadOnReturn } from '@/state/network';
 import { PlayEnded, PlayingElsewhere } from '@/components/PlayStates';
-import { masterAnswer, UNCHECKED_WAITS } from '@/lib/masterAnswer';
+import { masterAnswer } from '@/lib/masterAnswer';
 import { mayRenewPass } from '@/lib/playPass';
 import { PLAY_SESSION_WORDS, stoppedSentence } from '@/lib/playSessionWords';
 import { usePlaySession } from '@/state/playSession';
@@ -210,6 +210,8 @@ export default function ZapScreen(): JSX.Element {
   // ── Promote a history entry to the active channel: its cold-start artwork
   // now, its stream as soon as the session says with which pass. ──
   const showEntry = (entry: ZapEntry): void => {
+    // Each channel has its own wait.
+    troubleRef.current.unchecked = 0;
     setActive(entry);
     setFirstFrame(false);
     setPhase('active');
@@ -319,7 +321,8 @@ export default function ZapScreen(): JSX.Element {
           trouble.renewedAt = now;
           void held.reopen();
         } else skipDead();
-      } else if (answer.status === 503 && answer.wait != null && trouble.unchecked < UNCHECKED_WAITS) {
+      } else if (answer.status === 503 && answer.wait != null && trouble.unchecked === 0) {
+        // Waited for once: a surfer goes on to a channel that plays.
         trouble.unchecked += 1;
         window.setTimeout(() => {
           if (urlRef.current === url) startAgain();

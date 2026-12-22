@@ -7,8 +7,20 @@ import { boundedFetch, type Fetch } from './requests.ts';
 /** How long the check of a master waits for its answer. */
 export const MASTER_CHECK_MS = 5_000;
 
-/** How often a master the server could not check (503) is waited for. */
-export const UNCHECKED_WAITS = 3;
+/** How long the player waits in all, start after start, for a server that
+ *  can't check the session (503), before the play has failed. */
+export const UNCHECKED_TOTAL_MS = 60_000;
+/** The longest of these pauses. */
+const UNCHECKED_PAUSE_MS = 16_000;
+
+/** The pause before the next start, after `tries` of them that waited `waited`
+ *  ms in all: what the server asks, doubled each time. null once a minute has
+ *  gone. */
+export function uncheckedPause(asked: number, tries: number, waited: number): number | null {
+  const left = UNCHECKED_TOTAL_MS - waited;
+  if (left <= 0) return null;
+  return Math.min(left, UNCHECKED_PAUSE_MS, Math.max(asked, 1_000) * Math.pow(2, tries));
+}
 
 export interface MasterAnswer {
   /** null where nothing answers in time. */

@@ -108,7 +108,7 @@ import {
 } from '@/lib/playPass';
 import { PLAYER_WORDS } from '@/lib/playerWords';
 import { boundedFetch, RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
-import { masterAnswer, UNCHECKED_WAITS, type MasterAnswer } from '@/lib/masterAnswer';
+import { masterAnswer, uncheckedPause, type MasterAnswer } from '@/lib/masterAnswer';
 import { askAgain, endedOf, type PlaySession } from '@/lib/playSession';
 import { PLAY_SESSION_WORDS, stoppedSentence } from '@/lib/playSessionWords';
 import { usePlaySession } from '@/state/playSession';
@@ -360,7 +360,7 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
   // When a refused pass was last got anew, across the starts (performance.now).
   const renewedAtRef = useRef<number | null>(null);
   // The same for a start after a failure the master did not explain.
-  const troubleRef = useRef<Trouble>({ unchecked: 0, restartedAt: null });
+  const troubleRef = useRef<Trouble>({ unchecked: 0, waited: 0, restartedAt: null });
   // The player on the screen, and whether there has been one.
   const playerRef = useRef<PlayerHandle | null>(null);
   const shownRef = useRef(false);
@@ -481,7 +481,10 @@ interface PlayerHandle {
 
 /** Starts after failures, across the starts. */
 interface Trouble {
+  /** The starts that waited for a session the server could not check, and
+   *  what they waited in all, in ms. */
   unchecked: number;
+  waited: number;
   restartedAt: number | null;
 }
 
@@ -880,7 +883,7 @@ function Player({
         player.pause();
       }
       firstFrameRef.current = true;
-      troubleRef.current.unchecked = 0;
+      troubleRef.current.unchecked = troubleRef.current.waited = 0;
       setFirstFrame(true);
       setBuffering(false);
     });
@@ -987,11 +990,16 @@ function Player({
       }
       // The server could not check the session: nothing is over.
       const trouble = troubleRef.current;
-      if (inSession && answer.status === 503 && answer.wait != null && trouble.unchecked < UNCHECKED_WAITS) {
+      const pause =
+        inSession && answer.status === 503 && answer.wait != null
+          ? uncheckedPause(answer.wait, trouble.unchecked, trouble.waited)
+          : null;
+      if (pause != null) {
         trouble.unchecked++;
+        trouble.waited += pause;
         window.setTimeout(() => {
           if (!cancelled && !leftRef.current) startAgain();
-        }, answer.wait);
+        }, pause);
         return;
       }
       // With the master there, a refusal the engine met on a segment may be
@@ -1229,9 +1237,11 @@ function Player({
       dismissed: dismissedSegRef.current,
     });
   }
-  /** Try again is the viewer's: a refused pass may be got anew once more. */
+  /** Try again is the viewer's: a refused pass may be got anew once more, and
+   *  a server that could not check is waited for again. */
   const tryAgain = (): void => {
     renewedAtRef.current = null;
+    troubleRef.current.unchecked = troubleRef.current.waited = 0;
     goOn();
   };
   useEffect(() => {

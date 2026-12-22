@@ -778,6 +778,68 @@ test('a paused play stays paused through two starts for a master the server cann
   expect(await avplayState(page)).toBe('PAUSED');
 });
 
+const unchecked: Answer = { status: 503, body: { error: 'session_unchecked' }, headers: { 'Retry-After': '1' } };
+
+test('a master the server keeps failing to check is waited for about a minute, then the play fails', async ({ context, page, baseURL }) => {
+  const s = server();
+  s.answers[TRICKPLAY] = { status: 404 };
+  await playing(context, page, baseURL!, s, 300_000);
+  s.dead.set('pass-1', unchecked);
+  for (const [i, seconds] of [1, 2, 4, 8, 16, 16, 13].entries()) {
+    await fail(page);
+    await page.waitForTimeout(200);
+    await page.clock.runFor(seconds * 1000);
+    await opened(page, i + 2);
+    await expect(page.getByText('Playback failed')).toHaveCount(0);
+  }
+  await fail(page);
+  await expect(page.getByText('Playback failed')).toBeVisible();
+  // The viewer's own try has its minute again.
+  await press(page, 'ok');
+  await opened(page, 9);
+  await fail(page);
+  await page.waitForTimeout(200);
+  await page.clock.runFor(1_000);
+  await opened(page, 10);
+});
+
+test('Zap: a channel the server cannot check is waited for once, then skipped', async ({ context, page, baseURL }) => {
+  const master: { answer: Answer | null } = { answer: null };
+  const s = zapChannels(master);
+  await onTv(context, page, baseURL!, s, '/zap');
+  await opened(page, 1);
+  const first = await channel(page);
+  master.answer = unchecked;
+  await fail(page);
+  await page.waitForTimeout(200);
+  await page.clock.runFor(1_000);
+  await opened(page, 2);
+  expect(await channel(page)).toBe(first);
+  await fail(page);
+  await opened(page, 3);
+  const second = await channel(page);
+  expect(second).not.toBe(first);
+  // The next channel has its own wait.
+  await fail(page);
+  await page.waitForTimeout(200);
+  await page.clock.runFor(1_000);
+  await opened(page, 4);
+  expect(await channel(page)).toBe(second);
+  expect(s.openings).toHaveLength(1);
+});
+
+test('Zap: a master that says an admin stopped the stream says so, and no channel follows', async ({ context, page, baseURL }) => {
+  const master: { answer: Answer | null } = { answer: null };
+  const s = zapChannels(master);
+  await onTv(context, page, baseURL!, s, '/zap');
+  await opened(page, 1);
+  master.answer = endedBy('admin');
+  await fail(page);
+  await expect(stoppedScreen(page)).toBeVisible();
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+  expect(s.openings).toHaveLength(1);
+});
+
 test('in the browser, a request the server could not check is asked again after its wait, and nothing fails', async ({ context, page, baseURL }) => {
   const s = server();
   const masters: string[] = [];
