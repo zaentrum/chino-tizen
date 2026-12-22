@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { addonServer, answerOf, recorded } from '../fixtures/addons';
 import { serve, type Answer, type Answers, type Seen } from '../fixtures/fakeServer';
 import { asChromium56InPlace, drawn } from '../fixtures/oldEngine';
-import { back, expectFocused, hold, press, still, stopClock } from '../fixtures/remote';
+import { back, expectFocused, hold, inView, press, still, stopClock } from '../fixtures/remote';
 
 const OF = '/api/portal/contributions/chino/sample';
 const KEPT = `${OF}/kept`;
@@ -28,6 +28,7 @@ function inTurn(...answers: Answer[]) {
 
 interface Row {
   title: string;
+  open?: unknown;
   actions?: unknown[];
   progress?: Record<string, unknown>;
 }
@@ -50,9 +51,9 @@ const line = (page: Page, title: string) => row(page, title).locator('[data-prog
 const bar = (page: Page, title: string) => row(page, title).locator('[data-progress-bar] > div');
 /** DOWN to the row of `title`. */
 async function downTo(page: Page, title: string): Promise<void> {
-  const at = await page.locator('[data-row]').evaluateAll((els, t) => els.findIndex((el) => el.getAttribute('aria-label')!.indexOf(`${t},`) === 0), title);
+  const at = await page.locator('[data-row]').evaluateAll((els, t) => els.findIndex((el) => `${el.getAttribute('aria-label')},`.indexOf(`${t},`) === 0), title);
   for (let i = 0; i < at; i++) await press(page, 'down');
-  await expectFocused(page, new RegExp(`^${title},`));
+  await expectFocused(page, new RegExp(`^${title}(,|$)`));
 }
 
 /** The page is hidden, or seen again, as a TV's app is when another shows. */
@@ -332,4 +333,126 @@ test('19.C21: a held OK still opens the actions of a row with a progress', async
   await page.clock.resume();
   await hold(page, 'ok', 800);
   await expect(page.getByRole('dialog', { name: 'actions for Sintel' })).toBeVisible();
+});
+
+// ─── a row followed, and where the focus may go ──────────────────────────────
+
+const PAGE_OF_SERIES = { key: 'title', with: { id: '8', kind: 'series' } };
+const cancel = (id: string) => ({ key: 'cancel', label: 'cancel', with: { id }, danger: true });
+const ON_ITS_WAY = { state: 'active', share: 10 };
+const episode = (title: string, id: string) => ({ title, open: PAGE_OF_SERIES, actions: [cancel(id)], progress: ON_ITS_WAY });
+
+/** A list of `items` in the recorded list's place. */
+const listOfRows = (items: unknown[]) => listWith('kept-progress', () => items as Row[]);
+
+test("19.C21: of two rows opening one page, the first leaving takes its menu along: the second's action is never offered in its place", async ({ context, page, baseURL }) => {
+  const sent: string[] = [];
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({
+      [KEPT]: inTurn(listOfRows([episode('Episode 1', 'ep-1'), episode('Episode 2', 'ep-2')]), listOfRows([episode('Episode 2', 'ep-2')])),
+      [`${KEPT}/actions/cancel`]: (route) => {
+        sent.push(route.request().postData() ?? '');
+        return { body: { done: { toast: 'Cancelled.' } } };
+      },
+    }),
+  );
+  // Both on their way, so the page reads again.
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Episode 1/);
+  await openActions(page, 'Episode 1');
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-row]')).toHaveCount(1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectFocused(page, /^Episode 2/);
+  expect(sent).toEqual([]);
+});
+
+test('19.C21: a row that opens nothing stays the same row when its actions change and others move: its menu stays', async ({ context, page, baseURL }) => {
+  const plain = (title: string, id: string, label: string) => ({ title, actions: [{ key: label, label, with: { id } }], progress: ON_ITS_WAY });
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({
+      [KEPT]: inTurn(
+        listOfRows([plain('First', '1', 'cancel'), plain('Second', '2', 'cancel')]),
+        listOfRows([plain('Second', '9', 'retry'), plain('First', '1', 'cancel')]),
+      ),
+    }),
+  );
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^First/);
+  const menu = await openActions(page, 'Second');
+  await page.clock.runFor(5_100);
+  await expect(menu.getByRole('menuitem')).toHaveText(['retry']);
+  await back(page);
+  await expectFocused(page, /^Second/);
+});
+
+test('19.C21: back from what a row opened, the row having left meanwhile: the focus on the row that took its place', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, server({ [KEPT]: inTurn(answerOf('kept-progress'), listWith('kept-progress-moving', without('Tears of Steel'))) }));
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await downTo(page, 'Tears of Steel');
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/addon\/sample\/title/);
+  await back(page);
+  await expect(page.locator('[data-row]')).toHaveCount(7);
+  await expectFocused(page, /^Elephants Dream,/);
+});
+
+test('19.C21: the focused row stays in view when rows come in above it', async ({ context, page, baseURL }) => {
+  const more = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `New ${i + 1}` }));
+  await serve(context, page, baseURL!, server({ [KEPT]: inTurn(answerOf('kept-progress'), listWith('kept-progress-moving', (items) => [...more(6), ...items])) }));
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await downTo(page, 'Sintel');
+  // As in an engine that doesn't hold the scroll by itself as rows come in.
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-row]')).toHaveCount(14);
+  await expectFocused(page, /^Sintel,/);
+  await expect.poll(() => inView(row(page, 'Sintel'))).toBe(true);
+});
+
+/** The page for one thing with `actions` in place of its own. */
+function detailWith(name: string, actions: unknown[]): Answer {
+  const a = answerOf(name);
+  return { ...a, body: { ...(a.body as object), actions } };
+}
+
+test('19.C21: a button read away never leaves the focus on one that destroys without asking', async ({ context, page, baseURL }) => {
+  const keep = { key: 'keep', label: 'keep', with: { id: 3 } };
+  const remove = { key: 'remove', label: 'remove', with: { id: 3 }, danger: true };
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [TITLE]: inTurn(detailWith('title-progress-sintel', [keep]), detailWith('title-progress-sintel-moving', [remove])) }),
+  );
+  await open(page, SINTEL_PAGE);
+  await expectFocused(page, 'keep');
+  await page.clock.runFor(5_100);
+  await expect(page.locator('[data-look="danger"]')).toHaveText('remove');
+  await expectFocused(page, /^Big Buck Bunny/);
+});
+
+test("19.C21: a row's menu closes rather than leave the focus on an action that destroys without asking", async ({ context, page, baseURL }) => {
+  const keep = { key: 'keep', label: 'keep', with: { id: 3 } };
+  const remove = { key: 'remove', label: 'remove', with: { id: 3 }, danger: true };
+  await serve(
+    context,
+    page,
+    baseURL!,
+    server({ [KEPT]: inTurn(offering('kept-progress', 'Sintel', [keep]), offering('kept-progress-moving', 'Sintel', [remove])) }),
+  );
+  await open(page, LIST_PAGE);
+  await expectFocused(page, /^Spring,/);
+  await openActions(page, 'Sintel');
+  await page.clock.runFor(5_100);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectFocused(page, /^Sintel,/);
 });

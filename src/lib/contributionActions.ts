@@ -29,6 +29,12 @@ import { Stop } from './requests.ts';
 
 export { actionId };
 
+/** Whether a press of `action` destroys at once: marked so by the addon, and
+ *  asked nothing first. The focus never moves onto one by itself. */
+export function destroysUnasked(action: Pick<ContentAction, 'label' | 'confirm' | 'danger'>): boolean {
+  return action.danger && !questionOf(action);
+}
+
 // ─── the request ─────────────────────────────────────────────────────────────
 
 /** portal-api's route for action `action` of contribution `c`. */

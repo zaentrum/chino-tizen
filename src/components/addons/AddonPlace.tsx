@@ -23,6 +23,7 @@ import {
   contentPath,
   type Content,
   type ContentAction,
+  type FollowedRows,
   type Place,
   type Shown,
   type Told,
@@ -52,7 +53,8 @@ export function useContentPlace(
   c: Pick<Contribution, 'addon' | 'key' | 'template' | 'addonTitle'>,
   place: Place,
   values: Readonly<Record<string, string>>,
-): { shown: Shown; retry: () => void; readAgain: () => void; told: Told } {
+  followFrom?: FollowedRows,
+): { shown: Shown; rows: FollowedRows; retry: () => void; readAgain: () => void; told: Told } {
   const { account } = useAuth();
   const sub = account ? account.sub : null;
   const path = contentPath(c, values);
@@ -65,6 +67,7 @@ export function useContentPlace(
         account: placeAccount,
         read: readFor({ addon: c.addon, key: c.key, template: c.template }, values),
         locale: personsLocale(),
+        followFrom,
       }),
     // `path` stands for the addon, the key and the values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -86,11 +89,15 @@ export function useContentPlace(
     (listener) => p.subscribe(listener),
     () => p.shown(),
   );
+  const rows = useSyncExternalStore(
+    (listener) => p.subscribe(listener),
+    () => p.rows(),
+  );
   const told = useSyncExternalStore(
     (listener) => p.subscribe(listener),
     () => p.told(),
   );
-  return { shown, retry: () => p.retry(), readAgain: () => p.readAgain(), told };
+  return { shown, rows, retry: () => p.retry(), readAgain: () => p.readAgain(), told };
 }
 
 /** The picture of a template: the addon's, through AddonPicture. */
@@ -277,8 +284,11 @@ export function AddonContent({
   busy,
   focusFirst,
   notice,
+  rowKeys,
 }: {
   content: Content;
+  /** A list's rows' keys, followed from read to read (followRows). */
+  rowKeys?: readonly string[];
   addonTitle: string;
   keyPrefix: string;
   now: number;
@@ -305,6 +315,7 @@ export function AddonContent({
           onActions={onActions}
           focusFirst={focusFirst}
           picture={addonPicture}
+          keys={rowKeys}
         />
       );
     case 'detail':
@@ -349,6 +360,7 @@ export function PageShown({
   onActions?: OnActions;
   busy?: (action: ContentAction) => boolean;
   notice?: ReactNode;
+  rowKeys?: readonly string[];
 }) {
   const goBack = useRef(onGone);
   goBack.current = onGone;

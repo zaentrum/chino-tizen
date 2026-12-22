@@ -32,6 +32,7 @@ import { useAuth } from '@/auth/session';
 import {
   PageActions,
   actionsFor,
+  destroysUnasked,
   questionOf,
   sendAction,
   type ActionsShown,
@@ -184,8 +185,8 @@ export function AddonQuestion({ action, onCancel, onConfirm }: { action: Content
 
 /** An item of a row's actions: acts once a press - a held OK sends its
  *  action once and presses nothing after it. */
-function ActionItem({ action, onPick, first }: { action: ContentAction; onPick: (action: ContentAction) => void; first: boolean }) {
-  const { ref, focused } = useFocusable({ onEnter: () => onPick(action), once: true, focusKey: first ? ROW_ACTIONS_FIRST_KEY : undefined });
+function ActionItem({ action, onPick }: { action: ContentAction; onPick: (action: ContentAction) => void }) {
+  const { ref, focused } = useFocusable({ onEnter: () => onPick(action), once: true, focusKey: rowActionKey(action) });
   return (
     <div
       ref={ref}
@@ -200,7 +201,7 @@ function ActionItem({ action, onPick, first }: { action: ContentAction; onPick: 
   );
 }
 
-const ROW_ACTIONS_FIRST_KEY = 'addon/row-actions/first';
+const rowActionKey = (action: ContentAction): string => `addon/row-actions/${action.key}`;
 
 /**
  * A list row's actions, which a held OK opens (19.5.3, figure 19.13), over
@@ -211,12 +212,17 @@ const ROW_ACTIONS_FIRST_KEY = 'addon/row-actions/first';
 export function RowActions({ item, onPick, onClose }: { item: ListItem; onPick: (action: ContentAction) => void; onClose: () => void }) {
   useRemoteKey(TVKey.BACK, onClose);
   useLayoutEffect(() => {
-    focusKey(ROW_ACTIONS_FIRST_KEY);
+    focusKey(rowActionKey(item.actions[0]));
   }, []);
-  // Read again without the action that had the focus: the first takes it.
+  // Read again without the action that had the focus: the first that is safe
+  // to take it does, and where none is, the actions close - the focus never
+  // moves by itself onto one that destroys without asking.
   const offered = item.actions.map((a) => a.key).join(' ');
   useLayoutEffect(() => {
-    if (focusedElement() === null) focusKey(ROW_ACTIONS_FIRST_KEY);
+    if (focusedElement() !== null) return;
+    const safe = item.actions.find((a) => !destroysUnasked(a));
+    if (safe) focusKey(rowActionKey(safe));
+    else onClose();
   }, [offered]);
   return (
     <Layer role="dialog" aria-label={actionsFor(item.title)}>
@@ -225,8 +231,8 @@ export function RowActions({ item, onPick, onClose }: { item: ListItem; onPick: 
           {item.title}
         </p>
         <div role="menu" aria-label={actionsFor(item.title)}>
-          {item.actions.map((action, i) => (
-            <ActionItem key={action.key} action={action} onPick={onPick} first={i === 0} />
+          {item.actions.map((action) => (
+            <ActionItem key={action.key} action={action} onPick={onPick} />
           ))}
         </div>
       </div>

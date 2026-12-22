@@ -147,17 +147,94 @@ export function actionId(action: Pick<ContentAction, 'key' | 'with'>): string {
   return `${action.key} ${JSON.stringify(names.map((n) => [n, action.with[n]]))}`;
 }
 
-/** Each row of a list, as a key of its own that stays with it while rows
- *  before it come and go: where it leads, else its title and its actions'
- *  values; one the same as an earlier row's is told apart by its count. */
-export function rowKeys(items: readonly { title: string; open: unknown; actions: readonly Pick<ContentAction, 'key' | 'with'>[] }[]): string[] {
-  const seen = new Map<string, number>();
-  return items.map((item) => {
-    const base = item.open ? `open ${JSON.stringify(item.open)}` : `row ${JSON.stringify(item.title)} ${item.actions.map(actionId).join(' ')}`;
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    return n === 1 ? base : `${base} #${n}`;
+/** What a row is followed by from one read to the next. */
+export interface FollowedRow {
+  title: string;
+  open: unknown;
+  actions: readonly Pick<ContentAction, 'with'>[];
+}
+
+/** A list as one read showed it, its rows followed from the read before:
+ *  plain data, which a history entry can keep. */
+export interface FollowedRows {
+  items: readonly FollowedRow[];
+  /** Each row's own key, no two alike: the same as long as it is the same row. */
+  keys: readonly string[];
+  /** Each row's count of the reads its open menu had to close at. */
+  closes: readonly number[];
+  /** The number of the next new key. */
+  next: number;
+}
+
+/** A value as one text, whatever the order its names came in. */
+function canonical(value: unknown): string {
+  if (!value || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  const of = value as Record<string, unknown>;
+  return `{${Object.keys(of).sort().map((n) => `${JSON.stringify(n)}:${canonical(of[n])}`).join(',')}}`;
+}
+
+/** What a row is known by: where it leads and the values its actions carry,
+ *  not their names; its title where it has neither. */
+function knownBy(row: FollowedRow): string {
+  const values = Array.from(new Set(row.actions.map((a) => canonical(a.with)))).filter((v) => v !== '{}').sort();
+  if (!row.open && values.length === 0) return `title ${row.title}`;
+  return `row ${canonical(row.open ?? null)} ${values.join(' ')}`;
+}
+
+/** The places of each of `names`, by name. */
+function placesBy(names: readonly string[]): Map<string, number[]> {
+  const by = new Map<string, number[]>();
+  names.forEach((name, i) => by.set(name, (by.get(name) ?? []).concat(i)));
+  return by;
+}
+
+/**
+ * The rows of a list just read, followed from the read `before` (null for the
+ * first), as chino-web follows them (followRows). A row is the one known by
+ * the same (knownBy). Rows known by the same are told apart by their titles;
+ * where one of them left, no menu of theirs stays open. A row that can't be
+ * matched so is the one of its title, where that title stands once in both
+ * reads. Any other row is a new one.
+ */
+export function followRows(before: FollowedRows | null, items: readonly FollowedRow[]): FollowedRows {
+  const was = before ? before.items : [];
+  const ids = items.map(knownBy);
+  const oldIds = was.map(knownBy);
+  const now = placesBy(ids);
+  const from: (number | undefined)[] = items.map(() => undefined);
+  const taken = new Set<number>();
+  const match = (j: number, i: number) => {
+    from[j] = i;
+    taken.add(i);
+  };
+  // What rows were known by, where one of several so known left.
+  const parted = new Set<string>();
+  placesBy(oldIds).forEach((olds, id) => {
+    const news = now.get(id) ?? [];
+    if (olds.length === 1 && news.length === 1) {
+      match(news[0], olds[0]);
+      return;
+    }
+    const free = news.slice();
+    const pairs: [number, number][] = [];
+    for (const i of olds) {
+      const at = free.findIndex((j) => items[j].title === was[i].title);
+      if (at >= 0) pairs.push([free.splice(at, 1)[0], i]);
+    }
+    if (pairs.length === olds.length) pairs.forEach(([j, i]) => match(j, i));
+    else if (olds.length > 1) parted.add(id);
   });
+  const titles = placesBy(items.map((r) => r.title));
+  placesBy(was.map((r) => r.title)).forEach((olds, title) => {
+    const news = titles.get(title) ?? [];
+    if (olds.length === 1 && news.length === 1 && !taken.has(olds[0]) && from[news[0]] === undefined) match(news[0], olds[0]);
+  });
+  let next = before ? before.next : 1;
+  const keys = from.map((i) => (i === undefined ? `row-${next++}` : before!.keys[i]));
+  const closes = from.map((i) => (i === undefined ? 0 : before!.closes[i] + (parted.has(oldIds[i]) ? 1 : 0)));
+  // No more of a row than it is followed by.
+  const kept = items.map((r) => ({ title: r.title, open: r.open, actions: r.actions.map((a) => ({ with: a.with })) }));
+  return { items: kept, keys, closes, next };
 }
 
 export interface Detail {
@@ -773,6 +850,9 @@ export class ContentPlace {
   /** The rows, or the page, as last shown; null while no content shows. */
   private things: ReturnType<typeof thingsOf> | null = null;
   private said: Told = NOTHING_TOLD;
+  /** The list's rows as followed from read to read. */
+  private followed: FollowedRows;
+  private readonly seed: FollowedRows;
 
   constructor(opts: {
     place: Place;
@@ -782,7 +862,12 @@ export class ContentPlace {
     read: (account: string) => Promise<ContentRead | null>;
     /** The person's language, for a value a screen reader is told. */
     locale?: string;
+    /** The rows as the page was left, for the ones it shows again to keep
+     *  their keys. */
+    followFrom?: FollowedRows;
   }) {
+    this.seed = opts.followFrom ?? followRows(null, []);
+    this.followed = this.seed;
     this.locale = opts.locale;
     this.place = opts.place;
     this.addonTitle = opts.addonTitle;
@@ -817,6 +902,19 @@ export class ContentPlace {
     return this.said;
   }
 
+  /** The list's rows, each with its key; of the list last read. */
+  rows(): FollowedRows {
+    return this.followed;
+  }
+
+  /** Takes what a read came to: a list's rows are followed from the last. */
+  private take(read: ContentRead): void {
+    if (read !== this.contentRead && read.phase === 'answered' && read.content.template === 'list') {
+      this.followed = followRows(this.followed, read.content.items);
+    }
+    this.contentRead = read;
+  }
+
   /** The app is seen, or hidden: hidden, nothing is read again; seen again,
    *  a page with something on its way reads at once. */
   seen(seen: boolean): void {
@@ -829,7 +927,7 @@ export class ContentPlace {
     if (this.place !== 'page') return;
     const now =
       next.shows === 'content'
-        ? thingsOf(next.content, (items: readonly WithProgress[]) => rowKeys(items as unknown as ListItem[]))
+        ? thingsOf(next.content, () => this.followed.keys.slice())
         : null;
     if (this.things && now) {
       const said = toldOnRead(this.things, now, this.locale);
@@ -852,6 +950,7 @@ export class ContentPlace {
   open(): void {
     this.close();
     this.contentRead = LOADING;
+    this.followed = this.seed;
     this.waited = false;
     this.show();
     if (this.place === 'page') {
@@ -881,7 +980,7 @@ export class ContentPlace {
         // Answered: the blocks' timer has nothing left to do.
         if (this.stopBlocks) this.stopBlocks();
         this.stopBlocks = null;
-        this.contentRead = r;
+        this.take(r);
         this.show();
       },
     );
@@ -924,7 +1023,7 @@ export class ContentPlace {
         const done = this.pacing;
         this.pacing = null;
         if (this.accountNow() === askedFor) {
-          this.contentRead = afterReread(this.contentRead, r);
+          this.take(afterReread(this.contentRead, r));
           this.show();
         }
         done?.();
