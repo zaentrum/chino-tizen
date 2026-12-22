@@ -287,13 +287,13 @@ test("17.C2: an addon's action with no answer gives up after 30 seconds and fail
   assert.equal(sent.value, 'failed');
 });
 
-test('17.C2: a renewal the sign-in service gives no answer gives up after 30 seconds, with no new token', async (t) => {
+test("a renewal's request has a longer limit of its own: no answer by then, no new token", async (t) => {
   const timers = fakeTimers(t);
   const service = silentServer();
   t.mock.method(globalThis, 'fetch', service.fetch);
   const renewal = watch(refreshTokens({ tokenEndpoint: SERVER_CONFIG.tokenEndpoint, clientId: 'chino' }, 'refresh-1'));
   await settle();
-  timers.tick(HEADERS_LIMIT_MS - 1);
+  timers.tick(3 * 60_000 - 1);
   await settle();
   assert.equal(renewal.state, 'pending');
   timers.tick(1);
@@ -303,7 +303,7 @@ test('17.C2: a renewal the sign-in service gives no answer gives up after 30 sec
   assert.equal(service.signals[0].aborted, true);
 });
 
-test('17.C2: a renewal whose answer stops coming gives up after 20 seconds without a byte', async (t) => {
+test("a renewal whose answer stops coming is given up at its own limit, not after a request's 20 seconds", async (t) => {
   const timers = fakeTimers(t);
   const service = streamingServer();
   t.mock.method(globalThis, 'fetch', service.fetch);
@@ -311,7 +311,7 @@ test('17.C2: a renewal whose answer stops coming gives up after 20 seconds witho
   await settle(2);
   service.send('{"access_token":');
   await settle();
-  timers.tick(READ_LIMIT_MS - 1);
+  timers.tick(3 * 60_000 - 1);
   await settle(2);
   assert.equal(renewal.state, 'pending');
   timers.tick(1);

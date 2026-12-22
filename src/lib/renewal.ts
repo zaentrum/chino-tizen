@@ -21,6 +21,22 @@ export function signInRefused(status: number, body: unknown): boolean {
 export const FIRST_PAUSE_MS = 5_000;
 export const LONGEST_PAUSE_MS = 60_000;
 
+/**
+ * How long a renewal's own request has, from when it is sent to the end of its
+ * answer, on every engine. It is longer than another request's limit: a refresh
+ * token is taken once, so an answer given up on may carry the only token that
+ * still holds. 3 minutes is well past the minute or so a gateway usually keeps
+ * a request open, and short of the 5 an access token usually lasts.
+ *
+ * Past it the request is aborted where the engine has an AbortController, and
+ * otherwise runs on; either way a new renewal may go. The trade-off: it carries
+ * the same token, so where the given-up one did reach the service it is
+ * refused, and a service that revokes on reuse ends the sign-in. Waiting for
+ * ever renews nothing until the app is started anew, which sends that token
+ * again too.
+ */
+export const RENEWAL_LIMIT_MS = 3 * 60_000;
+
 interface Waiting {
   /** The last pause; 0 before the first. */
   pause: number;
@@ -117,9 +133,10 @@ function within<T>(run: Promise<T>, ms: number, late: () => T): Promise<T> {
  * The renewals of the accounts' sign-ins. One is under way at a time for a
  * refresh token: who asks meanwhile gets it too. It is waited for as long as a
  * request may take, then it counts as not answered - but it stays under way
- * until it ends, so its late answer is kept and no second one carries the
- * same token. An answer is taken only while the account still holds the token
- * it was made with.
+ * until it ends or RENEWAL_LIMIT_MS have passed, so its late answer is kept and
+ * no second one carries the same token. An answer is taken only while the
+ * account still holds the token it was made with, the late answer of one given
+ * up at the limit too.
  */
 export class Renewals<T> {
   private readonly underway = new Map<string, { sent: string; heard: Promise<Renewed> }>();
@@ -147,7 +164,14 @@ export class Renewals<T> {
     });
     const entry = { sent, heard };
     this.underway.set(sub, entry);
+    // At the limit it is given up: a try is set up, and `run` is still heard.
+    const limit = setTimeout(() => {
+      if (this.underway.get(sub) !== entry) return;
+      this.underway.delete(sub);
+      if (this.parts.held(sub)?.refreshToken === sent) this.retries.noAnswer(sub);
+    }, RENEWAL_LIMIT_MS);
     const over = (): void => {
+      clearTimeout(limit);
       if (this.underway.get(sub) === entry) this.underway.delete(sub);
     };
     void run.then(over, over);
@@ -165,7 +189,9 @@ export class Renewals<T> {
       this.retries.noAnswer(sub);
       return { token: null, failed: answer === null ? 'unanswered' : 'unaccepted' };
     }
-    const failedBefore = this.retries.waiting(sub);
+    // Refused here for a token that now arrives: the next renewal after one
+    // given up at the limit was refused, and then the given-up one answered.
+    const failedBefore = this.retries.waiting(sub) || this.refused.get(sub) === sent;
     this.retries.answered(sub);
     if (answer === 'refused') return { token: null };
     const token = this.parts.keep(sub, answer);

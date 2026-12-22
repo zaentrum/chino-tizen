@@ -1,9 +1,10 @@
 // node --test: a renewal of the sign-in that the sign-in service refused, and
 // one it gave no answer to. Only the first says the sign-in no longer holds.
 // Excluded from the app's tsc program.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { refreshTokens } from '../auth/deviceFlow.ts';
+import type { Tokens } from '../auth/types.ts';
 import {
   FIRST_PAUSE_MS,
   LONGEST_PAUSE_MS,
@@ -226,7 +227,7 @@ test('a renewal with no answer in time stays the one under way, and its late ans
   assert.deepEqual(first.is, { token: null, failed: 'unanswered' });
   assert.equal(s.renewals.waiting('a'), true);
   // The pauses pass, the network returns, something else asks: nothing more goes out.
-  t.mock.timers.tick(10 * LONGEST_PAUSE_MS);
+  t.mock.timers.tick(LONGEST_PAUSE_MS);
   s.renewals.networkBack();
   const second = s.renew();
   await settle();
@@ -318,4 +319,226 @@ test('a request the sign-in service does not accept is said as that, and tried a
   s.answers[1](NEW);
   await settle();
   assert.equal(s.seen.back, 1);
+});
+
+/** How long a renewal's own request has. */
+const LIMIT = 3 * 60_000;
+
+/** Runs the mocked clock on by `ms`, second by second, what is queued in
+ *  between. */
+async function pass(t: TestContext, ms: number) {
+  await settle();
+  for (let left = ms; left > 0; left -= 1_000) {
+    t.mock.timers.tick(Math.min(left, 1_000));
+    await settle();
+  }
+}
+
+/** The test runs on an engine with, or without, AbortController. */
+function engine(t: TestContext, abortController: boolean) {
+  if (abortController) return;
+  const kept = globalThis.AbortController;
+  delete (globalThis as { AbortController?: unknown }).AbortController;
+  t.after(() => {
+    globalThis.AbortController = kept;
+  });
+}
+
+/** A sign-in service that takes each refresh token once, behind the engine's
+ *  fetch: its status and headers after `headers` ms, the body `body` ms later. */
+function oneUseService(t: TestContext, headers: number, body = 0) {
+  const sent: string[] = [];
+  const signals: (AbortSignal | null | undefined)[] = [];
+  let n = 1;
+  t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    const token = new URLSearchParams(String(init.body)).get('refresh_token')!;
+    const used = sent.includes(token);
+    sent.push(token);
+    signals.push(init.signal);
+    const text = used
+      ? '{"error":"invalid_grant"}'
+      : JSON.stringify({ access_token: `access-${++n}`, refresh_token: `refresh-${n}`, expires_in: 300 });
+    return new Promise<Response>((resolve, reject) => {
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const content = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          stream = controller;
+        },
+      });
+      setTimeout(() => {
+        resolve(new Response(content, { status: used ? 400 : 200 }));
+        setTimeout(() => {
+          if (init.signal?.aborted) return;
+          stream.enqueue(new TextEncoder().encode(text));
+          stream.close();
+        }, body);
+      }, headers);
+      init.signal?.addEventListener('abort', () => {
+        const gone = new DOMException('The operation was aborted.', 'AbortError');
+        reject(gone);
+        stream.error(gone);
+      });
+    });
+  });
+  return { sent, signals };
+}
+
+/** An account on a TV, its renewals sent as the app sends them. */
+function onATv() {
+  const kept = { a: { accessToken: 'access-1', refreshToken: 'refresh-1' } };
+  const renewals = new Renewals<Tokens>({
+    held: () => kept.a,
+    send: (refreshToken) => refreshTokens(CFG, refreshToken),
+    keep: (_sub, tokens) => {
+      kept.a = { accessToken: tokens.access_token, refreshToken: tokens.refresh_token! };
+      return tokens.access_token;
+    },
+    back: () => undefined,
+  });
+  return { kept, renewals };
+}
+
+const late: [string, number, number][] = [
+  ['answered after 31 seconds', 31_000, 0],
+  ['answered after 2 minutes', 120_000, 0],
+  ['whose body comes 45 seconds after its headers', 1_000, 45_000],
+];
+
+for (const abortController of [true, false]) {
+  const on = abortController ? 'with AbortController' : 'without AbortController';
+  for (const [name, headers, body] of late) {
+    test(`a renewal ${name} is taken, and its token is sent once (${on})`, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      engine(t, abortController);
+      const service = oneUseService(t, headers, body);
+      const tv = onATv();
+      void tv.renewals.renew('a');
+      await pass(t, 2 * LIMIT);
+      assert.deepEqual(service.sent, ['refresh-1']);
+      assert.deepEqual(tv.kept.a, { accessToken: 'access-2', refreshToken: 'refresh-2' });
+      assert.equal(tv.renewals.waiting('a'), false);
+    });
+  }
+}
+
+test("a renewal's request is aborted at its limit and not before, then tried again", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const service = oneUseService(t, 2 * LIMIT);
+  const tv = onATv();
+  void tv.renewals.renew('a');
+  await pass(t, LIMIT - 1_000);
+  assert.equal(service.signals[0]?.aborted, false);
+  assert.deepEqual(service.sent, ['refresh-1']);
+  await pass(t, 1_000);
+  assert.equal(service.signals[0]?.aborted, true);
+  await pass(t, LONGEST_PAUSE_MS);
+  assert.deepEqual(service.sent, ['refresh-1', 'refresh-1']);
+});
+
+test('without AbortController, a renewal whose request never ends does not hold up the next one past the limit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  engine(t, false);
+  let asked = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    asked += 1;
+    if (asked === 1) return new Promise<Response>(() => undefined);
+    return Response.json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 });
+  });
+  const tv = onATv();
+  void tv.renewals.renew('a');
+  await pass(t, LIMIT - 1_000);
+  tv.renewals.networkBack();
+  void tv.renewals.renew('a');
+  await pass(t, 0);
+  assert.equal(asked, 1, 'one at a time up to the limit');
+  // Nothing asks: the next try is made by itself.
+  await pass(t, 1_000 + LONGEST_PAUSE_MS);
+  assert.equal(asked, 2);
+  assert.deepEqual(tv.kept.a, { accessToken: 'access-2', refreshToken: 'refresh-2' });
+  assert.equal(tv.renewals.waiting('a'), false);
+});
+
+/** A renewal given up at the limit, and the next one, both with refresh-1 and
+ *  both still to be answered. */
+async function givenUp(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  s.renew();
+  await pass(t, LIMIT);
+  const next = s.renew();
+  assert.deepEqual(s.sent, ['refresh-1', 'refresh-1'], 'asked after the limit, a new one goes at once');
+  return { ...s, next };
+}
+
+test('the given-up renewal is answered with a token after the next one was refused: it is taken', async (t) => {
+  const s = await givenUp(t);
+  s.answers[1]('refused');
+  await settle();
+  assert.deepEqual(s.next.is, { token: null });
+  s.answers[0](NEW);
+  await settle();
+  assert.deepEqual(s.kept.a, { accessToken: 'access-2', refreshToken: 'refresh-2' });
+  assert.equal(s.seen.back, 1, 'what failed meanwhile loads again');
+  s.renew();
+  assert.deepEqual(s.sent, ['refresh-1', 'refresh-1', 'refresh-2']);
+});
+
+test('the given-up renewal is answered with a token while the next one is under way: it is taken', async (t) => {
+  const s = await givenUp(t);
+  s.answers[0](NEW);
+  await settle();
+  assert.equal(s.kept.a?.refreshToken, 'refresh-2');
+  assert.equal(s.renewals.waiting('a'), false);
+  assert.equal(s.seen.back, 1);
+  s.answers[1]('refused');
+  await settle();
+  assert.deepEqual(s.next.is, { token: 'access-2' });
+  assert.equal(s.kept.a?.refreshToken, 'refresh-2');
+  await pass(t, 2 * LIMIT);
+  assert.deepEqual(s.sent, ['refresh-1', 'refresh-1']);
+});
+
+test('the given-up renewal answered after the next one brought a token changes nothing', async (t) => {
+  for (const answer of [{ access: 'access-9', refresh: 'refresh-9' }, 'refused', 'unaccepted', null] as const) {
+    const s = await givenUp(t);
+    s.answers[1](NEW);
+    await settle();
+    s.answers[0](answer);
+    await pass(t, 2 * LIMIT);
+    assert.deepEqual(s.kept.a, { accessToken: 'access-2', refreshToken: 'refresh-2' }, String(answer));
+    assert.equal(s.renewals.waiting('a'), false, String(answer));
+    assert.equal(s.sent.length, 2, String(answer));
+    t.mock.timers.reset();
+  }
+});
+
+test("the limit of an old sign-in's renewal leaves the new one's under way", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  s.renew();
+  await pass(t, 60_000);
+  s.kept.a = { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' };
+  s.renewals.signedIn('a');
+  s.renew();
+  // The old one's limit passes, not yet the new one's.
+  await pass(t, LIMIT - 30_000);
+  s.renew();
+  assert.deepEqual(s.sent, ['refresh-1', 'signed-in-refresh']);
+});
+
+test('the limit passing for a sign-in that is gone sends nothing more', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const now of [undefined, { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' }]) {
+    const s = signIns();
+    s.renew();
+    s.kept.a = now;
+    if (now) s.renewals.signedIn('a');
+    await pass(t, 2 * LIMIT);
+    assert.deepEqual(s.sent, ['refresh-1']);
+    assert.equal(s.renewals.waiting('a'), false);
+    // Its late token is not the account's.
+    s.answers[0](NEW);
+    await settle();
+    assert.deepEqual(s.kept.a, now);
+  }
 });

@@ -9,13 +9,14 @@
 //      PKCE code_verifier) every `interval` seconds until we get tokens, the
 //      user approves/denies, or the code expires.
 //
-// Every request to the sign-in service gives up as a request to the server
-// does, with "Can't reach the server." (../lib/requests.ts, change 17.C2):
-// the code, each poll, a renewal and the userinfo.
+// A request to the sign-in service gives up as a request to the server does,
+// with "Can't reach the server." (../lib/requests.ts, change 17.C2): the code,
+// each poll and the userinfo. A renewal's own request has longer
+// (../lib/renewal.ts), and who waits for it gives up at the same moment.
 
 import type { DeviceAuthorization, ServerConfig, Tokens } from './types';
 import { boundedFetch, type Stop } from '../lib/requests.ts';
-import { signInRefused, type Answer } from '../lib/renewal.ts';
+import { RENEWAL_LIMIT_MS, signInRefused, type Answer } from '../lib/renewal.ts';
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const DEFAULT_SCOPE = 'openid profile email offline_access';
@@ -188,20 +189,23 @@ export async function refreshTokens(
   cfg: Pick<ServerConfig, 'tokenEndpoint' | 'clientId'>,
   refreshToken: string,
 ): Promise<Answer<Tokens>> {
+  // Not boundedFetch: a renewal has one limit of its own, headers and body,
+  // longer than a request's (RENEWAL_LIMIT_MS, @/lib/renewal). Who asks for it
+  // waits no longer than usual. Where the engine can't stop a request (no
+  // AbortController) the renewals give it up, and still hear its late answer.
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const limit = ctrl ? setTimeout(() => ctrl.abort(), RENEWAL_LIMIT_MS) : undefined;
   try {
     const body = new URLSearchParams({
       client_id: cfg.clientId,
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     });
-    // Where the engine can't stop a request (no AbortController), a renewal has
-    // no time limit of its own: its late answer may carry the only token that
-    // still holds. Who asks for it waits no longer than usual (@/lib/renewal).
-    const send = typeof AbortController === 'function' ? boundedFetch : (i: string, n: RequestInit) => fetch(i, n);
-    const r = await send(cfg.tokenEndpoint, {
+    const r = await fetch(cfg.tokenEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
+      ...(ctrl ? { signal: ctrl.signal } : {}),
     });
     if (r.status < 200 || r.status >= 300) {
       const answer: unknown = await r.json().catch(() => null);
@@ -219,6 +223,8 @@ export async function refreshTokens(
     };
   } catch {
     return null;
+  } finally {
+    clearTimeout(limit);
   }
 }
 

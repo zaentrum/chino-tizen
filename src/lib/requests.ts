@@ -15,7 +15,8 @@
 // Past either, the request is aborted where the engine has an
 // AbortController, and the promise rejects with ServerUnreachableError,
 // whose message is the sentence. An older TV engine without AbortController
-// still gives up at the same moment; its request then runs on unheard.
+// still gives up at the same moment; its request then runs on unheard. A
+// renewal of the sign-in has a longer limit of its own (./renewal.ts).
 // Pure: requests.test.ts runs it under node --test against a fake fetch and
 // fake timers.
 
