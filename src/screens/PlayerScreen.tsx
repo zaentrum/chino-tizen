@@ -391,7 +391,13 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
       changing: (next) => {
         if (next.kind === 'busy') keepStand(false);
       },
-      hide: () => playerRef.current?.hide(),
+      hide: () => {
+        const player = playerRef.current;
+        player?.hide();
+        // Before its first picture it would load and play unseen: it is taken
+        // off with its session, and built anew once the app is back.
+        if (player && !player.started()) shownRef.current = false;
+      },
       resumeNow: () => !playerRef.current?.started(),
     },
   );
@@ -1284,6 +1290,8 @@ function Player({
         },
       }),
       hide: () => {
+        // Not yet at its first picture: it pauses there.
+        if (!firstFrameRef.current) holdRef.current = true;
         playerRef.current?.pause();
         postProgressNow();
       },

@@ -316,7 +316,9 @@ export class PlaySession {
     await Promise.resolve();
     if (this.closed) return;
     if (this.takeUp()) {
-      void this.beat();
+      // Handed to a player nobody sees: ended like any other.
+      if (this.away) this.drop();
+      else void this.beat();
       return;
     }
     await this.reopen();
@@ -336,6 +338,11 @@ export class PlaySession {
     if (this.closed || this.state.kind === 'stopped') return Promise.resolve('ended');
     if (this.opening) return this.opening;
     this.stopTimers();
+    // Nothing is opened for an app nobody sees: it is wanted once it is back.
+    if (this.away) {
+      this.set({ kind: 'parked' });
+      return Promise.resolve('unknown');
+    }
     this.opening = this.openWithin().then((opened) => {
       this.opening = null;
       return this.take(opened);
@@ -519,6 +526,11 @@ export class PlaySession {
     if (this.closed || this.away) return;
     this.away = true;
     this.stopTimers();
+    this.drop();
+  }
+
+  /** Ends the session held, if any: it is opened anew later. */
+  private drop(): void {
     const s = this.session;
     if (!s) return;
     this.session = null;

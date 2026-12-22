@@ -97,12 +97,15 @@ export function usePlaySession(
       screenRef.current.changing?.(state);
       setHold({ state, session });
     });
+    // Built while the app is hidden - the next episode after Home: nothing is
+    // opened until the app is back.
+    if (document.visibilityState === 'hidden') session.release();
     void session.start(titleRef.current);
     const seen = () => {
       if (document.visibilityState === 'hidden') {
-        // A player without a session is left as it is.
-        if (!session.holds()) return;
-        screenRef.current.hide();
+        // A player without a session is left as it is; nothing is opened for
+        // it either while the app is hidden.
+        if (session.holds()) screenRef.current.hide();
         session.release();
         return;
       }

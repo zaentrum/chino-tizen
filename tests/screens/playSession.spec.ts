@@ -616,6 +616,71 @@ test('Try again works after the network came back while the app was hidden', asy
   expect(passOf(await lastOpened(page))).toBe('pass-2');
 });
 
+test('the app hidden while the title loads: nothing plays unseen, and it starts once the app is back', async ({ context, page, baseURL }) => {
+  const s = server();
+  const found = s.answers[ITEM] as Answer;
+  let release: (a: Answer) => void = () => undefined;
+  s.answers[ITEM] = () => new Promise<Answer>((resolve) => (release = resolve));
+  await onTv(context, page, baseURL!, s);
+  await expect.poll(() => s.openings.length).toBe(1);
+  await page.waitForTimeout(300);
+  await visibility(page, 'hidden');
+  await expect.poll(() => s.ended).toEqual(['s1']);
+  release(found);
+  await page.waitForTimeout(500);
+  expect((await avplayLog(page)).opened).toHaveLength(0);
+  s.answers[ITEM] = found;
+  await visibility(page, 'visible');
+  await opened(page, 1);
+  expect(passOf(await lastOpened(page))).toBe('pass-2');
+  await stream(page, 100_000);
+  expect(await avplayState(page)).toBe('PLAYING');
+});
+
+test('the app hidden while the next episode is asked for: no session and no stream until it is back', async ({ context, page, baseURL }) => {
+  const s = server();
+  const found = film.answers[ITEM] as Answer;
+  s.answers[ITEM] = { body: { ...(found.body as object), type: 'episode', parent_id: 'series-1' } };
+  let release: (a: Answer) => void = () => undefined;
+  s.answers['/api/v1/series/series-1/next-episode'] = () => new Promise<Answer>((resolve) => (release = resolve));
+  s.answers['/api/v1/items/ep2'] = { body: { id: 'ep2', type: 'episode', title: 'Second', parent_id: 'series-1', duration_ms: 888000 } };
+  await playing(context, page, baseURL!, s, 880_000);
+  await page.evaluate(() => window.__avplay!.end());
+  await page.waitForTimeout(200);
+  await visibility(page, 'hidden');
+  await expect.poll(() => s.ended).toEqual(['s1']);
+  release({ body: { next: { id: 'ep2' } } });
+  await page.waitForTimeout(800);
+  await page.clock.runFor(60_000);
+  expect(s.openings).toHaveLength(1);
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+  await visibility(page, 'visible');
+  await opened(page, 2);
+  expect(s.openings.map((o) => o.itemId)).toEqual(['demo-sintel', 'ep2']);
+});
+
+test('the app hidden while a stop is under way in the dialog: nothing opens until it is back', async ({ context, page, baseURL }) => {
+  const s = server();
+  s.refuse.push(busy(1));
+  let release: (a: Answer) => void = () => undefined;
+  s.answers[`${SESSIONS}/a`] = () => new Promise<Answer>((resolve) => (release = resolve));
+  await onTv(context, page, baseURL!, s);
+  await expectFocused(page, 'cancel');
+  await press(page, 'up');
+  await press(page, 'ok');
+  await page.waitForTimeout(200);
+  await visibility(page, 'hidden');
+  release({ status: 204 });
+  await page.waitForTimeout(800);
+  await page.clock.runFor(60_000);
+  expect(s.openings).toHaveLength(1);
+  expect(s.beats).toHaveLength(0);
+  expect((await avplayLog(page)).opened).toHaveLength(0);
+  await visibility(page, 'visible');
+  await opened(page, 1);
+  expect(s.openings).toHaveLength(2);
+});
+
 test('in the browser, a request the server could not check is asked again after its wait, and nothing fails', async ({ context, page, baseURL }) => {
   const s = server();
   const masters: string[] = [];

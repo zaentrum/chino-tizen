@@ -728,6 +728,58 @@ test('the app hidden while the opening is under way: the late session is ended, 
   p.close();
 });
 
+test('a player built while the app is hidden opens nothing until the app is back', async (t) => {
+  clock(t);
+  const srv = server();
+  const { p } = player(srv);
+  p.release();
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(srv.paths(), []);
+  assert.deepEqual(p.state, { kind: 'parked' });
+  p.returned();
+  p.resume();
+  await settle();
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass1' });
+  p.close();
+});
+
+test('a stream stopped from the dialog as the app is hidden: no session is opened until the app is back', async (t) => {
+  clock(t);
+  const srv = server();
+  let full = true;
+  srv.answer = (a) => (a.method === 'POST' && full ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } } : undefined);
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  const stopping = p.stopStream('other');
+  p.release();
+  full = false;
+  await stopping;
+  assert.deepEqual(srv.paths(), ['POST /', 'DELETE /other']);
+  assert.deepEqual(p.state, { kind: 'parked' });
+  p.returned();
+  p.resume();
+  await settle();
+  assert.equal(p.state.kind, 'open');
+  p.close();
+});
+
+test('a session handed over to a player built while the app is hidden is ended at once', async (t) => {
+  clock(t);
+  const srv = server();
+  const tv = handover();
+  const first = player(srv, { handover: tv });
+  await first.p.start({ itemId: 'episode-1' });
+  first.p.handOver();
+  first.p.close();
+  const next = player(srv, { handover: tv });
+  next.p.release();
+  await next.p.start({ itemId: 'episode-2' });
+  await settle();
+  assert.deepEqual(srv.paths(), ['POST /', 'DELETE /s1']);
+  assert.deepEqual(next.p.state, { kind: 'parked' });
+  next.p.close();
+});
+
 test('a request of the pass answered 410: an admin stopped it, no beat is asked', async (t) => {
   clock(t);
   const srv = server();
