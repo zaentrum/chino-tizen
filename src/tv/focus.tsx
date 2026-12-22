@@ -499,6 +499,19 @@ function createDriver(): FocusDriver {
     return bestScore < Infinity ? best : null;
   };
 
+  /** Whether RIGHT, which would go to `to`, is at the end of a row: what has
+   *  the focus lies on a track that scrolls sideways (overflow-x hidden), and
+   *  `to` is nothing in its line. The focus then stays, instead of going to
+   *  something above or below that stands further right. */
+  const atRowsEnd = (to: HTMLElement | null): boolean => {
+    const track = currentEl!.parentElement;
+    if (!track || getComputedStyle(track).overflowX !== 'hidden') return false;
+    if (!to) return true;
+    const from = rectOf(currentEl!);
+    const there = rectOf(to);
+    return Math.min(from.bottom, there.bottom) <= Math.max(from.top, there.top);
+  };
+
   /** An arrow on the page: it moves among the page's items, never into the
    *  rail (which only a fresh Left opens: @/lib/railKeys). */
   const move = (dir: Direction): boolean => {
@@ -526,6 +539,7 @@ function createDriver(): FocusDriver {
     if (lines && dir === 'down') return false;
 
     const best = nearest(list, dir);
+    if (dir === 'right' && atRowsEnd(best)) return true;
     if (best) {
       moves++;
       setCurrent(best, true);

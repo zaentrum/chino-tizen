@@ -34,6 +34,9 @@ test('8.C3: a row of the watchlist ends with its see all card, in lowercase, and
   await expectFocused(page, /^Watchlist/);
   await press(page, 'down', 'right', 'right', 'right');
   await expect(focus).toHaveText('see all');
+  // RIGHT at the row's end stays there: not up to the chip at the top.
+  await press(page, 'right');
+  await expect(focus).toHaveText('see all');
   await press(page, 'ok');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watchlist');
   await expect(page.getByLabel('Back')).toHaveCount(1);
