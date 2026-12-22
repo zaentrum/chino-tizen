@@ -40,6 +40,7 @@ import { MediaRow } from '@/components/MediaRow';
 import { Spinner } from '@/components/Spinner';
 import { HOME_ROWS, hiddenInUse, rowShown } from '@/lib/homeRows';
 import { homeRows, useHomeRows } from '@/state/homeRows';
+import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 import { leaveApp } from '@/tv/tizen';
 
@@ -64,6 +65,9 @@ interface GenreRail {
 interface HomeData {
   /** One of the main asks failed: a shelf that stands empty may be that. */
   failed: boolean;
+  /** The hero stood there as home was first drawn: only that one takes the
+   *  focus by itself. */
+  heroAtFirst: boolean;
   streamToken: string;
   heroPool: Item[];
   /** Random start index so a refresh doesn't always foreground the same hero. */
@@ -119,7 +123,10 @@ export default function HomeScreen(): JSX.Element {
 
   // Asks for everything again, once, when the network comes back while home
   // has nothing to show: it is not there, or what it asked for did not come.
-  const reloads = useReloadOnReturn(!data || error !== null || (data.failed && !hasShelves(data)));
+  // With something on it, only the parts that did not come are asked again.
+  const whole = !data || error !== null || (data.failed && !hasShelves(data));
+  const reloads = useReloadOnReturn(whole);
+  const parts = useLostParts(whole);
 
   useEffect(() => {
     void homeRows.read();
@@ -133,6 +140,60 @@ export default function HomeScreen(): JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
+    parts.clear();
+
+    // A part that came later, put where it stands.
+    const draw = (patch: (d: HomeData) => Partial<HomeData>): void =>
+      drawInPlace(() => setData((d) => d && { ...d, ...patch(d) }));
+
+    // The genres of the rails, in the order the rails stand.
+    const chosenGenres: string[] = [];
+    const railOf = (genre: string) => (): Promise<GenreRail> =>
+      api.listItems({ genre, sort: 'rating', limit: GENRE_RAIL_SIZE }).then((r) => ({ genre, items: r.items }));
+    const takeRail = (rail: GenreRail): void => {
+      if (rail.items.length === 0) return;
+      draw((d) => ({
+        genreRails: [...d.genreRails, rail].sort(
+          (a, b) => chosenGenres.indexOf(a.genre) - chosenGenres.indexOf(b.genre),
+        ),
+      }));
+    };
+    const choose = (genres: Iterable<string>): string[] => {
+      const added: string[] = [];
+      for (const genre of Array.from(genres)) {
+        if (chosenGenres.length >= GENRE_RAIL_COUNT) break;
+        if (chosenGenres.indexOf(genre) >= 0) continue;
+        chosenGenres.push(genre);
+        added.push(genre);
+      }
+      return added;
+    };
+    const takeGenres = (genres: string[]): void => {
+      for (const genre of choose(genres)) parts.want(`genre:${genre}`, railOf(genre), takeRail);
+    };
+
+    // The slim list endpoint omits the description (and the genres), so the
+    // hero overview would render blank. Fan out parallel getItem(id) detail
+    // fetches and copy each item's description and genres back onto the hero
+    // entry (mirror androidtv); keep the original on failure.
+    const withDetails = (pool: Item[]): Promise<Item[]> =>
+      Promise.all(
+        pool.map((it) =>
+          api
+            .getItem(it.id)
+            .then((detail) => ({
+              ...it,
+              description: detail.description ?? it.description,
+              genres: detail.genres ?? it.genres,
+            }))
+            .catch(() => it),
+        ),
+      );
+    const takeHero = (pool: Item[]): void => {
+      void withDetails(pool).then((heroPool) => {
+        if (!cancelled) draw((d) => (d.heroPool.length > 0 ? {} : { heroPool }));
+      });
+    };
 
     async function load(): Promise<void> {
       setError(null);
@@ -140,11 +201,20 @@ export default function HomeScreen(): JSX.Element {
       setData((d) => (d?.failed ? null : d));
       // Whether any of the asks below failed (the shelf then stands empty).
       let failed = false;
-      const soft = <T,>(ask: Promise<T>, fallback: T): Promise<T> =>
-        ask.catch(() => {
-          failed = true;
-          return fallback;
-        });
+      // One of home's asks: `fallback` where it fails, and where it got no
+      // answer `take` has it once the network is back.
+      const soft = <T,>(key: string, ask: () => Promise<T>, fallback: T, take: (value: T) => void): Promise<T> =>
+        parts.first(
+          key,
+          () =>
+            ask().catch((e: unknown) => {
+              failed = true;
+              throw e;
+            }),
+          fallback,
+          take,
+        );
+      const list = (p: Parameters<typeof api.listItems>[0]) => () => api.listItems(p).then((r) => r.items);
       try {
         // Fan out every Home query in parallel so the slowest single call gates
         // first paint, not the sum. Each rail is best-effort: a failed shelf
@@ -159,47 +229,40 @@ export default function HomeScreen(): JSX.Element {
           heroPoolRaw,
           catalogueGenres,
         ] = await Promise.all([
-          soft(api.streamToken(), ''),
+          soft('token', () => api.streamToken(), '', (token) => draw(() => ({ streamToken: token }))),
           soft(
-            api
-              .listItems({ type: 'movie', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE })
-              .then((r) => r.items),
+            'movies',
+            list({ type: 'movie', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
+            (items) => draw(() => ({ recentMovies: items })),
           ),
           soft(
-            api
-              .listItems({ type: 'series', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE })
-              .then((r) => r.items),
+            'shows',
+            list({ type: 'series', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
+            (items) => draw(() => ({ recentSeries: items })),
           ),
           soft(
-            api
-              .listItems({
-                type: 'movie',
-                sort: 'rating',
-                rating_min: 8,
-                unwatched: true,
-                limit: HOME_RAIL_SIZE,
-              })
-              .then((r) => r.items),
+            'top',
+            list({ type: 'movie', sort: 'rating', rating_min: 8, unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
+            (items) => draw(() => ({ topRated: items })),
           ),
-          soft(api.continueWatching(), [] as ContinueWatchingItem[]),
+          soft(
+            'continue',
+            () => api.continueWatching(),
+            [] as ContinueWatchingItem[],
+            (items) => draw(() => ({ continueWatching: items })),
+          ),
           // Hero pool: top-rated movies (rating>=7) so the carousel always
           // foregrounds something good. Fall back below to recent items.
           soft(
-            api
-              .listItems({
-                type: 'movie',
-                sort: 'rating',
-                rating_min: 7,
-                unwatched: true,
-                limit: HERO_POOL_SIZE,
-              })
-              .then((r) => r.items),
+            'hero',
+            list({ type: 'movie', sort: 'rating', rating_min: 7, unwatched: true, limit: HERO_POOL_SIZE }),
             [] as Item[],
+            takeHero,
           ),
-          soft(api.genres(), [] as string[]),
+          soft('genres', () => api.genres(), [] as string[], takeGenres),
         ]);
         if (cancelled) return;
 
@@ -209,23 +272,10 @@ export default function HomeScreen(): JSX.Element {
           heroPoolRaw.length > 0
             ? heroPoolRaw
             : [...recentMovies, ...recentSeries].slice(0, 1);
+        // With a hero to show, a lost pool is not asked for again.
+        if (rawPool.length > 0) parts.drop('hero');
 
-        // The slim list endpoint omits the description (and the genres), so
-        // the hero overview would render blank. Fan out parallel getItem(id)
-        // detail fetches and copy each item's description and genres back
-        // onto the hero entry (mirror androidtv); keep the original on failure.
-        const heroPool = await Promise.all(
-          rawPool.map((it) =>
-            api
-              .getItem(it.id)
-              .then((detail) => ({
-                ...it,
-                description: detail.description ?? it.description,
-                genres: detail.genres ?? it.genres,
-              }))
-              .catch(() => it),
-          ),
-        );
+        const heroPool = await withDetails(rawPool);
         if (cancelled) return;
 
         // A few genre rails — some breadth without an endless scroll. List
@@ -237,14 +287,10 @@ export default function HomeScreen(): JSX.Element {
           for (const g of it.genres ?? []) genrePool.add(g);
         }
         for (const g of catalogueGenres) genrePool.add(g);
-        const chosenGenres = Array.from(genrePool).slice(0, GENRE_RAIL_COUNT);
         const genreRails = (
           await Promise.all(
-            chosenGenres.map((genre) =>
-              api
-                .listItems({ genre, sort: 'rating', limit: GENRE_RAIL_SIZE })
-                .then((r): GenreRail => ({ genre, items: r.items }))
-                .catch((): GenreRail => ({ genre, items: [] })),
+            choose(genrePool).map((genre) =>
+              parts.first(`genre:${genre}`, railOf(genre), { genre, items: [] as Item[] }, takeRail),
             ),
           )
         ).filter((rail) => rail.items.length > 0);
@@ -255,6 +301,7 @@ export default function HomeScreen(): JSX.Element {
 
         setData({
           failed,
+          heroAtFirst: heroPool.length > 0,
           streamToken,
           heroPool,
           heroStart,
@@ -273,6 +320,7 @@ export default function HomeScreen(): JSX.Element {
     void load();
     return () => {
       cancelled = true;
+      parts.clear();
     };
   }, [reloads]);
 
@@ -373,6 +421,7 @@ export default function HomeScreen(): JSX.Element {
         {hero ? (
           <Hero
             item={hero}
+            autoFocus={data.heroAtFirst}
             streamToken={data.streamToken}
             index={heroIndex}
             count={data.heroPool.length}
@@ -462,6 +511,8 @@ export default function HomeScreen(): JSX.Element {
 
 interface HeroProps {
   item: Item;
+  /** Play takes the focus as the banner appears. */
+  autoFocus: boolean;
   streamToken: string;
   index: number;
   count: number;
@@ -480,6 +531,7 @@ interface HeroProps {
  */
 function Hero({
   item,
+  autoFocus,
   streamToken,
   index,
   count,
@@ -490,7 +542,7 @@ function Hero({
   // Each button reports focus; the banner is "focused-within" if either is.
   const play = useFocusable({
     onEnter: onPlay,
-    autoFocus: true,
+    autoFocus,
     onFocus: () => onFocusWithin(true),
   });
   const moreInfo = useFocusable({
