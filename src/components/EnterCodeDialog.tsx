@@ -109,10 +109,13 @@ export function EnterCodeDialog({
     } else setUnreachable(true);
   };
 
-  useRemoteKey(TVKey.BACK, onClose);
+  // A held key is one press: one digit, one RETURN.
+  useRemoteKey(TVKey.BACK, (e) => {
+    if (!e.repeat) onClose();
+  });
   useRemoteKey(DIGIT_KEYS, (e) => {
     e.preventDefault();
-    type(String((e.keyCode || e.which) - TVKey.DIGIT_ZERO));
+    if (!e.repeat) type(String((e.keyCode || e.which) - TVKey.DIGIT_ZERO));
   });
 
   const digit = (d: string): JSX.Element => (
