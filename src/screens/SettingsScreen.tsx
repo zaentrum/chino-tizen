@@ -75,6 +75,10 @@ const HOME_FIRST_KEY = 'settings-home-first';
 const REPORT_KEY = 'settings-report';
 /** Delete Account, by the key the focus is given back by. */
 const DELETE_ACCOUNT_KEY = 'settings-delete-account';
+/** From when a category of a report takes an OK, counted from the overlay's
+ *  opening: a double OK on Report a problem would otherwise file a report
+ *  nobody read. */
+const CATEGORY_AFTER_MS = 400;
 
 // Sentinel code maps to `undefined` in the store (no preference). 'off' for
 // subtitles, 'orig' for audio — the value never persists, it's just the
@@ -759,6 +763,15 @@ type ReportStatus =
 
 function ReportProblemDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const [status, setStatus] = useState<ReportStatus>({ phase: 'idle' });
+  // The categories take no OK yet as the overlay opens (CATEGORY_AFTER_MS).
+  // Each acts once a press, so a press begun before is spent.
+  const armed = useRef(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      armed.current = true;
+    }, CATEGORY_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const file = (category: string): void => {
     if (status.phase === 'sending') return; // swallow repeats while in flight
@@ -806,7 +819,9 @@ function ReportProblemDialog({ onClose }: { onClose: () => void }): JSX.Element 
           label={category}
           autoFocus={i === 0}
           disabled={status.phase === 'sending'}
-          onEnter={() => file(category)}
+          onEnter={() => {
+            if (armed.current) file(category);
+          }}
           once
         />
       ))}
