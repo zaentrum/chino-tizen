@@ -186,7 +186,7 @@ async function openActions(page: Page, title: string) {
   return menu;
 }
 
-test("19.C21: a row's actions open stay open while the page reads again, and offer and send what the row holds now", async ({ context, page, baseURL }) => {
+test("19.C21: a row's actions open stay open while the page reads again, and keep and send what they held when opened", async ({ context, page, baseURL }) => {
   const sent: string[] = [];
   const changed = [{ key: 'start-over', label: 'start over', with: { id: 99 } }];
   await serve(
@@ -206,11 +206,13 @@ test("19.C21: a row's actions open stay open while the page reads again, and off
   const menu = await openActions(page, 'Tears of Steel');
   await expectFocused(page, 'let go');
   await page.clock.runFor(5_100);
-  await expect(menu.getByRole('menuitem')).toHaveText(['start over']);
-  await expectFocused(page, 'start over');
+  await expect(menu.getByRole('menuitem')).toHaveText(['let go']);
+  await expectFocused(page, 'let go');
   await press(page, 'ok');
-  await expect.poll(() => sent).toEqual(['{"id":99}']);
+  // It asks first, and the row offers it no more: nothing is sent.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expectFocused(page, /^Tears of Steel,/);
+  expect(sent).toEqual([]);
 });
 
 test("19.C21: a row's actions close once a read takes them all away, the focus on their row", async ({ context, page, baseURL }) => {
@@ -387,7 +389,8 @@ test('19.C21: a row that opens nothing stays the same row when its actions chang
   await expectFocused(page, /^First/);
   const menu = await openActions(page, 'Second');
   await page.clock.runFor(5_100);
-  await expect(menu.getByRole('menuitem')).toHaveText(['retry']);
+  await expect(page.locator('[data-row]').first()).toHaveAttribute('aria-label', /^Second/);
+  await expect(menu.getByRole('menuitem')).toHaveText(['cancel']);
   await back(page);
   await expectFocused(page, /^Second/);
 });
@@ -440,22 +443,38 @@ test('19.C21: a button read away never leaves the focus on one that destroys wit
   await expectFocused(page, /^Big Buck Bunny/);
 });
 
-test("19.C21: a row's menu closes rather than leave the focus on an action that destroys without asking", async ({ context, page, baseURL }) => {
-  const keep = { key: 'keep', label: 'keep', with: { id: 3 } };
-  const remove = { key: 'remove', label: 'remove', with: { id: 3 }, danger: true };
-  await serve(
-    context,
-    page,
-    baseURL!,
-    server({ [KEPT]: inTurn(offering('kept-progress', 'Sintel', [keep]), offering('kept-progress-moving', 'Sintel', [remove])) }),
-  );
-  await open(page, LIST_PAGE);
-  await expectFocused(page, /^Spring,/);
-  await openActions(page, 'Sintel');
-  await page.clock.runFor(5_100);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expectFocused(page, /^Sintel,/);
-});
+for (const asks of [false, true]) {
+  test(`19.C21: an open menu never sends what replaced its row's action${asks ? ', and one that asks first sends nothing' : ''}`, async ({ context, page, baseURL }) => {
+    const sent: string[] = [];
+    const of = (id: string) => ({
+      title: 'Episode',
+      actions: [{ ...cancel(id), confirm: asks ? 'Cancel it?' : '', danger: false }],
+      progress: ON_ITS_WAY,
+    });
+    const other = { title: 'Other', progress: ON_ITS_WAY };
+    await serve(
+      context,
+      page,
+      baseURL!,
+      server({
+        [KEPT]: inTurn(listOfRows([of('ep-1')]), listOfRows([of('ep-2'), other])),
+        [`${KEPT}/actions/cancel`]: (route) => {
+          sent.push(route.request().postData() ?? '');
+          return { body: { done: { toast: 'Cancelled.' } } };
+        },
+      }),
+    );
+    await open(page, LIST_PAGE);
+    await expectFocused(page, /^Episode/);
+    await openActions(page, 'Episode');
+    await page.clock.runFor(5_100);
+    await expect(page.locator('[data-row]')).toHaveCount(2);
+    await press(page, 'ok');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expectFocused(page, /^Episode/);
+    await expect.poll(() => sent).toEqual(asks ? [] : ['{"id":"ep-1"}']);
+  });
+}
 
 // ─── a question, once its action is gone ─────────────────────────────────────
 
