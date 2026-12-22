@@ -9,6 +9,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { refreshTokens } from './deviceFlow';
 import type { Account, ServerConfig, Tokens } from './types';
+import { Retries } from '@/lib/renewal';
+import { appNetwork } from '@/state/network';
 
 // localStorage keys. The server config is written by @/state's
 // serverConfigStore; the session reads it (token endpoint + client id) to
@@ -73,6 +75,8 @@ class AuthStore {
   // In-flight refresh promises keyed by account sub — single-flight so a burst
   // of API calls all await one refresh instead of stampeding the token endpoint.
   private refreshing = new Map<string, Promise<string | null>>();
+  // Renewals nobody answered, and their next tries (@/lib/renewal).
+  private retries = new Retries((sub) => void this.refreshAccount(sub, true));
 
   // --- subscription -------------------------------------------------------
   subscribe(fn: Listener): () => void {
@@ -206,23 +210,35 @@ class AuthStore {
     return this.refreshAccount(sub, true);
   }
 
+  /** The background timer's renewal, left to the tries of one that waits for
+   *  an answer. */
+  async renewAhead(): Promise<void> {
+    const sub = this.blob.activeSub;
+    if (sub && !this.retries.waiting(sub)) await this.ensureFreshToken();
+  }
+
+  /** The network is back: what waits for an answer is asked again at once. */
+  networkBack(): void {
+    this.retries.networkBack();
+  }
+
   private refreshAccount(sub: string, force = false): Promise<string | null> {
     const existing = this.refreshing.get(sub);
     if (existing) return existing;
 
     const run = (async (): Promise<string | null> => {
       const account = this.blob.accounts.find((a) => a.sub === sub);
-      if (!account) return null;
-      if (!force && Date.now() < account.expiresAt - REFRESH_SLACK_MS) {
+      if (account && !force && Date.now() < account.expiresAt - REFRESH_SLACK_MS) {
         return account.accessToken;
       }
-      const rt = account.refreshToken;
+      const rt = account?.refreshToken;
       const cfg = readServerConfig();
-      if (!rt || !cfg) return null;
-      const refreshed = await refreshTokens(
-        { tokenEndpoint: cfg.tokenEndpoint, clientId: cfg.clientId },
-        rt,
-      );
+      const refreshed =
+        rt && cfg
+          ? await refreshTokens({ tokenEndpoint: cfg.tokenEndpoint, clientId: cfg.clientId }, rt)
+          : 'refused'; // nothing to renew with: nothing to try again
+      if (refreshed) this.retries.answered(sub);
+      else this.retries.noAnswer(sub);
       if (!refreshed || refreshed === 'refused') return null;
       const updated = this.updateTokensFor(sub, refreshed);
       return updated?.accessToken ?? null;
@@ -313,13 +329,21 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   // close to expiry. Cheap no-op when nothing's near expiry.
   useEffect(() => {
     const id = window.setInterval(() => {
-      void authStore.ensureFreshToken();
+      void authStore.renewAhead();
     }, 30_000);
     // Eager first pass so a token that expired while the app was closed is
     // refreshed before the first screen's data load.
     void authStore.ensureFreshToken();
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(
+    () =>
+      appNetwork().subscribe((connected) => {
+        if (connected) authStore.networkBack();
+      }),
+    [],
+  );
 
   const accounts = authStore.getAccounts();
   const account = authStore.getActiveAccount();
