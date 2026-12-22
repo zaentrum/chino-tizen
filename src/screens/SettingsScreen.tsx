@@ -266,10 +266,14 @@ export default function SettingsScreen(): JSX.Element {
                   focusKey={SWITCH_ACCOUNT_KEY}
                   autoFocus={fromAddAccount}
                 />
+                {/* The next account takes the place of the one signed out,
+                    and the focus stays here: once a press, or a held OK signs
+                    out one account after another. */}
                 <ActionButton
                   label="Sign out"
                   icon={<LogOut className="h-5 w-5" />}
                   onEnter={signOut}
+                  once
                 />
                 {account ? (
                   <ActionButton
@@ -452,6 +456,7 @@ function ActionButton({
   onEnter,
   autoFocus,
   focusKey: key,
+  once,
 }: {
   label: string;
   icon?: React.ReactNode;
@@ -459,8 +464,10 @@ function ActionButton({
   autoFocus?: boolean;
   /** The key the focus is given back by. */
   focusKey?: string;
+  /** Acts on a fresh press of OK only (useFocusable). */
+  once?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey: key });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, focusKey: key, once });
   return (
     <div
       ref={ref}
