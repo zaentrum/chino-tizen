@@ -4,18 +4,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { refreshTokens } from '../auth/deviceFlow.ts';
-import { FIRST_PAUSE_MS, LONGEST_PAUSE_MS, Retries, withRenewal, type Renewing } from './renewal.ts';
-import { ServerUnreachableError } from './requests.ts';
+import {
+  FIRST_PAUSE_MS,
+  LONGEST_PAUSE_MS,
+  Renewals,
+  Retries,
+  withRenewal,
+  type Answer,
+  type Renewed,
+  type Renewing,
+} from './renewal.ts';
+import { HEADERS_LIMIT_MS, ServerUnreachableError } from './requests.ts';
 
 const CFG = { tokenEndpoint: 'https://sign-in.example.org/token', clientId: 'chino' };
 
 test('a renewal is refused only where the sign-in service says the refresh token does not hold', async (t) => {
   const service = t.mock.method(globalThis, 'fetch');
-  const answers: [number, string, 'refused' | null][] = [
+  const answers: [number, string, 'refused' | 'unaccepted' | null][] = [
     [400, '{"error":"invalid_grant"}', 'refused'],
     [401, '', 'refused'],
-    [400, '{"error":"invalid_client"}', null],
-    [400, '<html>', null],
+    // A 400 that says anything else: the request is not accepted.
+    [400, '{"error":"invalid_client"}', 'unaccepted'],
+    [400, '<html>', 'unaccepted'],
     [403, '<html>', null],
     [404, '', null],
     [408, '', null],
@@ -158,4 +168,145 @@ test('the network back, what waits is tried at once and its pauses start anew', 
   assert.deepEqual(tried, ['a', 'b']);
   t.mock.timers.tick(1);
   assert.deepEqual(tried, ['a', 'b', 'a', 'b']);
+});
+
+/** What is queued runs; only setTimeout is mocked. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+type New = { access: string; refresh: string };
+const NEW: New = { access: 'access-2', refresh: 'refresh-2' };
+
+/** One account, and a sign-in service that answers when the test says. */
+function signIns() {
+  const kept = { a: { accessToken: 'access-1', refreshToken: 'refresh-1' } as { accessToken: string; refreshToken?: string } | undefined };
+  const sent: string[] = [];
+  const answers: ((a: Answer<New>) => void)[] = [];
+  const seen = { back: 0 };
+  const renewals: Renewals<New> = new Renewals<New>({
+    held: () => kept.a,
+    send: (refreshToken) => {
+      sent.push(refreshToken);
+      return new Promise((resolve) => answers.push(resolve));
+    },
+    keep: (_sub, tokens) => {
+      kept.a = { accessToken: tokens.access, refreshToken: tokens.refresh };
+      return tokens.access;
+    },
+    back: () => {
+      seen.back += 1;
+    },
+  });
+  /** A renewal, and what it came to so far. */
+  const renew = () => {
+    const got: { is?: Renewed } = {};
+    void renewals.renew('a').then((r) => (got.is = r));
+    return got;
+  };
+  return { renewals, renew, kept, sent, answers, seen };
+}
+
+test('a renewal with no answer in time stays the one under way, and its late answer is kept', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  const first = s.renew();
+  t.mock.timers.tick(HEADERS_LIMIT_MS - 1);
+  await settle();
+  assert.equal(first.is, undefined);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(first.is, { token: null, failed: 'unanswered' });
+  assert.equal(s.renewals.waiting('a'), true);
+  // The pauses pass, the network returns, something else asks: nothing more goes out.
+  t.mock.timers.tick(10 * LONGEST_PAUSE_MS);
+  s.renewals.networkBack();
+  const second = s.renew();
+  await settle();
+  assert.deepEqual(second.is, { token: null, failed: 'unanswered' });
+  assert.deepEqual(s.sent, ['refresh-1']);
+  assert.equal(s.seen.back, 0);
+  s.answers[0](NEW);
+  await settle();
+  assert.equal(s.kept.a?.refreshToken, 'refresh-2');
+  assert.equal(s.renewals.waiting('a'), false);
+  assert.equal(s.seen.back, 1);
+  t.mock.timers.tick(10 * LONGEST_PAUSE_MS);
+  assert.deepEqual(s.sent, ['refresh-1']);
+});
+
+test('renewals asked at the same time are one, and one answered at once says nothing came back', async () => {
+  const s = signIns();
+  const first = s.renew();
+  const second = s.renew();
+  s.answers[0](NEW);
+  await settle();
+  assert.deepEqual(first.is, { token: 'access-2' });
+  assert.deepEqual(second.is, { token: 'access-2' });
+  assert.deepEqual(s.sent, ['refresh-1']);
+  assert.equal(s.seen.back, 0);
+});
+
+test('an answer about a sign-in replaced meanwhile changes nothing, and the new one renews by itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const answer of [NEW, 'refused', 'unaccepted', null] as const) {
+    const s = signIns();
+    const old = s.renew();
+    s.kept.a = { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' };
+    s.renewals.signedIn('a');
+    const fresh = s.renew();
+    assert.deepEqual(s.sent, ['refresh-1', 'signed-in-refresh'], 'the new sign-in does not wait for the old renewal');
+    s.answers[0](answer);
+    await settle();
+    assert.deepEqual(s.kept.a, { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' }, String(answer));
+    assert.deepEqual(old.is, { token: 'signed-in' }, String(answer));
+    assert.equal(s.renewals.waiting('a'), false, String(answer));
+    // The old one's end leaves the new one under way.
+    s.renew();
+    assert.equal(s.sent.length, 2, String(answer));
+    s.answers[1](NEW);
+    await settle();
+    assert.deepEqual(fresh.is, { token: 'access-2' });
+  }
+});
+
+test('an account that left while its renewal was under way is given nothing', async () => {
+  const s = signIns();
+  const first = s.renew();
+  s.kept.a = undefined;
+  s.answers[0](NEW);
+  await settle();
+  assert.deepEqual(first.is, { token: null });
+  assert.equal(s.kept.a, undefined);
+});
+
+test('a refused refresh token is not sent again; a new sign-in is', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  const first = s.renew();
+  s.answers[0]('refused');
+  await settle();
+  assert.deepEqual(first.is, { token: null });
+  assert.equal(s.renewals.waiting('a'), false);
+  const again = s.renew();
+  t.mock.timers.tick(10 * LONGEST_PAUSE_MS);
+  await settle();
+  assert.deepEqual(again.is, { token: null });
+  assert.deepEqual(s.sent, ['refresh-1']);
+  s.kept.a = { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' };
+  s.renew();
+  assert.deepEqual(s.sent, ['refresh-1', 'signed-in-refresh']);
+});
+
+test('a request the sign-in service does not accept is said as that, and tried again after a pause', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  const first = s.renew();
+  s.answers[0]('unaccepted');
+  await settle();
+  assert.deepEqual(first.is, { token: null, failed: 'unaccepted' });
+  assert.equal(s.renewals.waiting('a'), true);
+  t.mock.timers.tick(FIRST_PAUSE_MS);
+  assert.deepEqual(s.sent, ['refresh-1', 'refresh-1']);
+  s.answers[1](NEW);
+  await settle();
+  assert.equal(s.seen.back, 1);
 });

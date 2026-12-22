@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { causeOf, nothingYet, retryDelayMs, whereFrom } from './watchlistStates.ts';
-import { ServerUnreachableError } from './requests.ts';
+import { RequestNotAcceptedError, ServerUnreachableError } from './requests.ts';
 
 test('the cause by the status, with the status under details (17.7)', () => {
   const by = (status: number) => causeOf(new Error(`chino-api ${status}`));
@@ -22,6 +22,13 @@ test('no answer has no details; an answer that is no JSON says so', () => {
   assert.deepEqual(causeOf(new SyntaxError('Unexpected token <')), {
     sentence: 'The server ran into a problem.',
     details: "an answer that couldn't be read",
+  });
+});
+
+test("a renewal the sign-in service doesn't accept reads as a request not accepted", () => {
+  assert.deepEqual(causeOf(new RequestNotAcceptedError()), {
+    sentence: "The server didn't accept the request. Check for an app update.",
+    details: 'HTTP 400 Bad Request',
   });
 });
 

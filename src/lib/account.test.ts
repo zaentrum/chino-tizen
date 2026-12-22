@@ -10,7 +10,7 @@ import {
   deleteAccount,
   isFinal,
 } from './account.ts';
-import { ServerUnreachableError } from './requests.ts';
+import { RequestNotAcceptedError, ServerUnreachableError } from './requests.ts';
 
 const URL_ME = 'https://media.example.org/api/v1/me';
 
@@ -164,6 +164,18 @@ test('a renewal nobody answered is the server not reached, not a sign-in refused
   const none = fakeServer({ status: 200 });
   assert.deepEqual(await deleteAccount({ url: URL_ME, token: null, renew: unanswered, fetch: none.fetch }), unreached);
   assert.equal(none.sent.length, 0);
+});
+
+test("a renewal the sign-in service doesn't accept is said as a request not accepted", async () => {
+  const renew = async (): Promise<string | null> => {
+    throw new RequestNotAcceptedError();
+  };
+  const server = fakeServer({ status: 401, body: 'token expired\n' });
+  assert.deepEqual(await deleteAccount({ url: URL_ME, token: 'tok-old', renew, fetch: server.fetch }), {
+    kind: 'failed',
+    message: "The server didn't accept the request. Check for an app update.",
+  });
+  assert.equal(server.sent.length, 1);
 });
 
 test('only a 200 signs out: another 2xx is no proof the account is gone', () => {
