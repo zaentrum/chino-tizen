@@ -11,6 +11,12 @@ import { open, SCREENS, settled } from '../fixtures/screens';
 for (const screen of SCREENS) {
   test(`#10: ${screen.name} looks the same without what Chromium 56 doesn't know`, async ({ context, page, baseURL }) => {
     await open(context, page, baseURL!, screen);
+    // No channel of Zap's plays here (no master), so it goes on from one to the
+    // next until it gives up: the one it stays on is the one to compare.
+    if (screen.name === 'zap') {
+      await expect(page.getByRole('heading', { name: 'Film 4' })).toBeVisible();
+      await settled(page);
+    }
     const before = await drawn(page);
     expect(await asChromium56InPlace(page), 'the stylesheets were read').toBeGreaterThan(0);
     await settled(page);
