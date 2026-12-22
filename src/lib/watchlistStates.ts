@@ -8,19 +8,20 @@ import { CANT_REACH_SERVER } from './requests.ts';
 
 export const COULDNT_LOAD_LISTS = "couldn't load your watchlists";
 
-/** Where titles come from, under an empty watchlist (figure 8.12). */
-export const EMPTY_WATCHLIST_LINE = "Titles you add with the bookmark on a title's page show up here.";
+/** Where the Watchlist's titles come from, under it when empty. A title's page
+ *  here has + alone, which adds to the Watchlist: the chapter's bookmark and
+ *  its list picker aren't on this TV. */
+export const EMPTY_WATCHLIST_LINE = "add: + on a title's page";
 
 /** An empty list's title; the Watchlist's where `isDefault`. A list's name is as its owner wrote it. */
 export function nothingYet(name: string, isDefault: boolean | undefined): string {
   return isDefault ? 'nothing in your Watchlist yet' : `nothing in ${name} yet`;
 }
 
-/** Where an empty list's titles come from. */
-export function whereFrom(isDefault: boolean | undefined): string {
-  return isDefault
-    ? "Add titles with the bookmark on a title's page."
-    : "Add titles with the arrow beside the bookmark on a title's page.";
+/** Where an empty list's titles come from; null for a list of one's own,
+ *  which this TV can't add to. */
+export function whereFrom(isDefault: boolean | undefined): string | null {
+  return isDefault ? EMPTY_WATCHLIST_LINE : null;
 }
 
 /** Why something couldn't load: the sentence, and what stands under details;

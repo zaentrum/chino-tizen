@@ -28,8 +28,10 @@ test('no answer has no details; an answer that is no JSON says so', () => {
 test('the words of an empty list, the Watchlist by its own (8.10)', () => {
   assert.equal(nothingYet('Watchlist', true), 'nothing in your Watchlist yet');
   assert.equal(nothingYet('Sunday nights', false), 'nothing in Sunday nights yet');
-  assert.equal(whereFrom(true), "Add titles with the bookmark on a title's page.");
-  assert.equal(whereFrom(undefined), "Add titles with the arrow beside the bookmark on a title's page.");
+  // Where titles come from: the TV adds to the Watchlist alone.
+  assert.equal(whereFrom(true), "add: + on a title's page");
+  assert.equal(whereFrom(false), null);
+  assert.equal(whereFrom(undefined), null);
 });
 
 test('a row is tried again later each time, a minute at most', () => {
