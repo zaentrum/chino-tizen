@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { held } from '../fixtures/addons';
 import { serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { films, title } from '../fixtures/library';
-import { back, expectFocused, focused, hold, openInApp, press, still, type RemoteKey } from '../fixtures/remote';
+import { back, expectFocused, focused, hold, inView, openInApp, press, still, type RemoteKey } from '../fixtures/remote';
 
 const FIRST_SETTING = 'Auto-skip intros & recaps';
 const ARROWS: RemoteKey[] = ['up', 'up', 'left', 'left', 'right', 'right', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'right', 'left', 'up'];
@@ -158,7 +158,7 @@ const LONG = [
 ];
 
 for (const { path, answers } of LONG) {
-  test(`the rail is a column of its own on ${path}: DOWN walks it, and on settings, its last item, moves nothing`, async ({ context, page, baseURL }) => {
+  test(`the rail is a column of its own on ${path}: UP on its first item and DOWN on its last move nothing`, async ({ context, page, baseURL }) => {
     await serve(context, page, baseURL!, answers);
     await page.goto(path);
     if (path === '/settings') await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
@@ -169,6 +169,10 @@ for (const { path, answers } of LONG) {
     await expect(onRail).toHaveCount(1);
     for (let i = 0; i < 10 && (await focused(page)) !== 'Home'; i++) await press(page, 'up');
     await expectFocused(page, 'Home');
+    await press(page, 'up', 'up');
+    await still(page);
+    expect(await focused(page), 'UP on the first item').toBe('Home');
+    await expect(onRail).toHaveCount(1);
     const met: string[] = [];
     for (let i = 0; i < 5; i++) {
       await press(page, 'down');
@@ -184,6 +188,83 @@ for (const { path, answers } of LONG) {
     expect(await scrolled(), 'the page does not move').toBe(at);
   });
 }
+
+/* ─────────────────────────  a step back to settings  ──────────────────────── */
+
+const switches = (page: Page) => page.getByRole('switch').evaluateAll((all) => all.map((s) => s.getAttribute('aria-checked')));
+
+const deleteScreen = (page: Page) => page.getByRole('heading', { name: 'Delete Account' });
+
+async function toDeleteAccount(page: Page): Promise<void> {
+  await downTo(page, 'Switch account');
+  await press(page, 'right', 'right');
+  await expectFocused(page, 'Delete Account');
+}
+
+for (const way of ['BACK', 'Cancel'] as const) {
+  test(`${way} on Delete Account gives the focus back to Delete Account, on the screen, and OK changes no setting`, async ({ context, page, baseURL }) => {
+    await serve(context, page, baseURL!, {});
+    await openSettings(page);
+    await toDeleteAccount(page);
+    const was = await switches(page);
+    await press(page, 'ok');
+    await expect(deleteScreen(page)).toBeVisible();
+    await expectFocused(page, 'Cancel');
+    if (way === 'BACK') await back(page);
+    else await press(page, 'ok');
+    await expect(deleteScreen(page)).toHaveCount(0);
+    await still(page);
+    await expectFocused(page, 'Delete Account');
+    expect(await inView(onSomething(page))).toBe(true);
+    await press(page, 'ok');
+    await expect(deleteScreen(page)).toBeVisible();
+    await back(page);
+    await expectFocused(page, 'Delete Account');
+    expect(await switches(page)).toEqual(was);
+  });
+}
+
+test('on settings opened by "manage home", a step back gives the focus to Delete Account, not to home\'s switch', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, {
+    '/api/config': { body: { features: { home_rows: true } } },
+    '/api/v1/me/settings': { body: { home_rows_hidden: [] } },
+  });
+  await page.goto('/settings?group=home');
+  await expectFocused(page, 'continue watching');
+  await toDeleteAccount(page);
+  await press(page, 'ok');
+  await expect(deleteScreen(page)).toBeVisible();
+  await back(page);
+  await expect(deleteScreen(page)).toHaveCount(0);
+  await still(page);
+  await expectFocused(page, 'Delete Account');
+});
+
+test('a step back to settings from a screen the rail opened: what has the focus is on the screen, also where the old place comes back late', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, {});
+  await openSettings(page);
+  await downTo(page, 'Report a problem');
+  const onRail = page.locator('nav [data-focused="true"]');
+  for (let i = 0; i < 6 && (await onRail.count()) === 0; i++) await press(page, 'left');
+  await expect(onRail).toHaveCount(1);
+  for (let i = 0; i < 8 && (await focused(page)) !== 'Movies'; i++) await press(page, 'up');
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/browse\/movie$/);
+  await back(page);
+  await expect(page).toHaveURL(/\/settings$/);
+  await expectFocused(page, FIRST_SETTING);
+  await still(page);
+  expect(await inView(onSomething(page)), 'after the step back').toBe(true);
+  // A browser may put the old place back after the screen is drawn.
+  const toTheEnd = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await toTheEnd();
+  await expect.poll(() => inView(onSomething(page)), { message: 'after a late restore' }).toBe(true);
+  // From the first key on the page is left where it is put.
+  await press(page, 'ok');
+  await toTheEnd();
+  await still(page);
+  expect(await inView(onSomething(page)), 'after a key').toBe(false);
+});
 
 /* ──────────────────────────────  the overlays  ────────────────────────────── */
 
@@ -262,6 +343,8 @@ test('"report a problem" holds the focus, while the report is sent and after it 
   await press(page, 'ok');
   await expect.poll(() => inOverlay(page)).toBe(true);
   const category = await focused(page);
+  // A category takes an OK from 400 ms on.
+  await page.waitForTimeout(500);
   await press(page, 'ok');
   await expect(page.getByText('Sending the report…')).toBeVisible();
   await expect(onSomething(page)).toHaveCount(1);
@@ -292,10 +375,69 @@ test('"report a problem" holds the focus, while the report is sent and after it 
   expect(sent()).toBe(2);
 });
 
-test("a person's biography holds the focus, and BACK gives it back to Read more", async ({ context, page, baseURL }) => {
-  await serve(context, page, baseURL!, {
-    '/api/v1/people/actor-1': { body: { id: 'actor-1', name: 'Actor 1', biography: 'A made-up life. '.repeat(300), items: films(12) } },
+test('a category takes an OK only when that press began 400 ms after the overlay opened: a double OK files nothing', async ({ context, page, baseURL }) => {
+  const seen = await serve(context, page, baseURL!, { '/api/v1/feedback': { body: { id: 7, duplicate: false } } });
+  const sent = () => seen.filter((s) => s.method === 'POST' && s.path === '/api/v1/feedback').length;
+  // The page's clock is the test's, so that "150 ms later" is that.
+  await page.clock.install();
+  await openSettings(page);
+  await downTo(page, 'Report a problem');
+  await page.clock.pauseAt(Date.now() + 60_000);
+  const asked = page.getByText("What's going wrong?");
+  await press(page, 'ok');
+  await expect(asked).toBeVisible();
+  await page.clock.runFor(150);
+  await press(page, 'ok');
+  // Begun too early and held past the 400 ms: nothing either.
+  await page.keyboard.down('Enter');
+  await page.clock.runFor(300);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(asked).toBeVisible();
+  expect(sent()).toBe(0);
+  await press(page, 'ok');
+  await expect.poll(sent).toBe(1);
+});
+
+const BIOGRAPHY = { id: 'actor-1', name: 'Actor 1', biography: 'A made-up life. '.repeat(300), items: films(12) };
+
+/** Counts, from now on, how often the whole biography is opened. */
+async function watchBiography(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: number };
+    w.__opened = 0;
+    let open = false;
+    new MutationObserver(() => {
+      const now = (document.body.textContent ?? '').indexOf('Up / Down to scroll') >= 0;
+      if (now && !open) w.__opened++;
+      open = now;
+    }).observe(document.body, { childList: true, subtree: true });
   });
+  return () => page.evaluate(() => (window as unknown as { __opened: number }).__opened);
+}
+
+test('a held OK on "Read more" opens the biography once, and on Close closes it once', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, { '/api/v1/people/actor-1': { body: BIOGRAPHY } });
+  await page.goto('/person/actor-1');
+  await expectFocused(page, /Film 1/);
+  await press(page, 'up');
+  await expectFocused(page, 'Read more');
+  const opened = await watchBiography(page);
+  const whole = page.getByText('Up / Down to scroll');
+  await hold(page, 'ok', 1200);
+  await still(page);
+  expect(await opened()).toBe(1);
+  await expect(whole).toBeVisible();
+  await expectFocused(page, 'Close');
+  await hold(page, 'ok', 1200);
+  await still(page);
+  await expect(whole).toHaveCount(0);
+  expect(await opened()).toBe(1);
+  await expectFocused(page, 'Read more');
+});
+
+test("a person's biography holds the focus, and BACK gives it back to Read more", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, { '/api/v1/people/actor-1': { body: BIOGRAPHY } });
   await page.goto('/person/actor-1');
   await expectFocused(page, /Film 1/);
   await press(page, 'up');
