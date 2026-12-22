@@ -74,13 +74,14 @@ export class Retries {
 }
 
 /** What the sign-in service answered to a renewal: the new tokens, that the
- *  refresh token doesn't hold, or null where it didn't answer. */
-export type Answer<T> = T | 'refused' | null;
+ *  refresh token doesn't hold, that it didn't accept the request (a 400 for
+ *  another reason), or null where it didn't answer. */
+export type Answer<T> = T | 'refused' | 'unaccepted' | null;
 
 /** A renewal's outcome: the account's access token, or why there is none. */
 export interface Renewed {
   token: string | null;
-  failed?: 'unanswered';
+  failed?: 'unanswered' | 'unaccepted';
 }
 
 /** What the renewals need of the session (@/auth/session). */
@@ -158,9 +159,10 @@ export class Renewals<T> {
     // The account left, or signed in again meanwhile: the answer is about a
     // sign-in that is gone.
     if (!held || held.refreshToken !== sent) return { token: held?.accessToken ?? null };
-    if (answer === null) {
+    // Not accepted keeps the sign-in too, and is tried again in the same way.
+    if (answer === null || answer === 'unaccepted') {
       this.retries.noAnswer(sub);
-      return { token: null, failed: 'unanswered' };
+      return { token: null, failed: answer ?? 'unanswered' };
     }
     const failedBefore = this.retries.waiting(sub);
     this.retries.answered(sub);

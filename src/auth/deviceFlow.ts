@@ -15,7 +15,7 @@
 
 import type { DeviceAuthorization, ServerConfig, Tokens } from './types';
 import { boundedFetch, type Stop } from '../lib/requests.ts';
-import { signInRefused } from '../lib/renewal.ts';
+import { signInRefused, type Answer } from '../lib/renewal.ts';
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const DEFAULT_SCOPE = 'openid profile email offline_access';
@@ -179,14 +179,15 @@ export async function startDeviceFlow(
  * Trades a refresh_token for a fresh access_token (+ rotated refresh_token).
  * Access-token TTLs are short (Keycloak defaults to 5 min) so without this
  * every API call past that boundary 401s. 'refused' where the service says the
- * refresh token no longer holds (@/lib/renewal); null where it gave no such
- * answer, so the sign-in stands and may be renewed later. Mirrors
+ * refresh token no longer holds, 'unaccepted' where it didn't accept the
+ * request for another reason (@/lib/renewal); null where it gave no such
+ * answer. In both the sign-in stands and may be renewed later. Mirrors
  * OidcDeviceClient.refresh — used by the session token-refresh path.
  */
 export async function refreshTokens(
   cfg: Pick<ServerConfig, 'tokenEndpoint' | 'clientId'>,
   refreshToken: string,
-): Promise<Tokens | 'refused' | null> {
+): Promise<Answer<Tokens>> {
   try {
     const body = new URLSearchParams({
       client_id: cfg.clientId,
@@ -204,7 +205,8 @@ export async function refreshTokens(
     });
     if (r.status < 200 || r.status >= 300) {
       const answer: unknown = await r.json().catch(() => null);
-      return signInRefused(r.status, answer) ? 'refused' : null;
+      if (signInRefused(r.status, answer)) return 'refused';
+      return r.status === 400 ? 'unaccepted' : null;
     }
     const tok = (await r.json()) as TokenResponse;
     // A success without a token is not the service's answer: a page in its place.

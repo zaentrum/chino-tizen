@@ -4,7 +4,7 @@
 // draws them is in screens/WatchlistScreen.tsx.
 //
 // Pure, no browser: watchlistStates.test.ts runs it under node --test.
-import { CANT_REACH_SERVER } from './requests.ts';
+import { CANT_REACH_SERVER, RequestNotAcceptedError } from './requests.ts';
 
 export const COULDNT_LOAD_LISTS = "couldn't load your watchlists";
 
@@ -61,6 +61,8 @@ function sentenceFor(status: number): string | null {
 /** The cause of what the API client threw: "chino-api 503" for a status, a
  *  SyntaxError for an answer that is no JSON; anything else got no answer. */
 export function causeOf(error: unknown): Cause {
+  // The sign-in service's 400 to a renewal: its sentence, not "no answer".
+  if (error instanceof RequestNotAcceptedError) return { sentence: error.message, details: 'HTTP 400 Bad Request' };
   const e = error instanceof Error ? error : null;
   const status = e ? /^chino-api (\d{3})$/.exec(e.message) : null;
   if (status) {

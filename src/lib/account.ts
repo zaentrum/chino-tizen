@@ -14,7 +14,7 @@
 // Every answer but 200 leaves the account signed in. Pure: account.test.ts
 // runs it under node --test against a fake fetch.
 
-import { boundedFetch, type Fetch } from './requests.ts';
+import { boundedFetch, RequestNotAcceptedError, type Fetch } from './requests.ts';
 
 export type AccountDeletion =
   | { kind: 'deleted' }
@@ -106,7 +106,8 @@ export async function deleteAccount(opts: {
     }
     if (res.status === 200) return { kind: 'deleted' };
     return accountDeletionAnswer(res.status, await personMessage(res));
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestNotAcceptedError) return { kind: 'failed', message: error.message };
     return { kind: 'failed', message: "The server couldn't be reached." };
   }
 }

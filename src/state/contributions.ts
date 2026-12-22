@@ -23,7 +23,7 @@ import {
 import { contributionCalls } from '@/lib/contributionCalls';
 import { readContent, type ContentRead } from '@/lib/contributionContent';
 import { acceptLanguage } from '@/lib/people';
-import { boundedFetch } from '@/lib/requests';
+import { boundedFetch, RequestNotAcceptedError } from '@/lib/requests';
 import { ServerFeatures } from '@/lib/serverFeatures';
 
 /** The TV's languages, most wanted first, as an Accept-Language. */
@@ -48,7 +48,13 @@ export const calls = contributionCalls({
   apiBase: () => authStore.getApiBase(),
   bearers: {
     bearer: (account) => authStore.tokenOf(account),
-    renew: (account) => authStore.renew(account),
+    // A renewal the sign-in service doesn't accept leaves the 401 as the
+    // answer, a request not accepted, and not an addon out of reach.
+    renew: (account) =>
+      authStore.renew(account).catch((error: unknown) => {
+        if (error instanceof RequestNotAcceptedError) return null;
+        throw error;
+      }),
   },
   languages,
 });

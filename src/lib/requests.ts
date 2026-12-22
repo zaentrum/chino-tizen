@@ -37,6 +37,15 @@ export class ServerUnreachableError extends Error {
   }
 }
 
+/** A renewal of the sign-in that the sign-in service didn't accept, in chapter
+ *  17's words for a refused request. */
+export class RequestNotAcceptedError extends Error {
+  constructor() {
+    super("The server didn't accept the request. Check for an app update.");
+    this.name = 'RequestNotAcceptedError';
+  }
+}
+
 /**
  * The line a screen shows today for what failed, followed by the error's
  * text, with one full stop at its end: "Could not load this title: Can't

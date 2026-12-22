@@ -10,7 +10,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { refreshTokens } from './deviceFlow';
 import type { Account, ServerConfig, Tokens } from './types';
 import { Renewals } from '@/lib/renewal';
-import { ServerUnreachableError } from '@/lib/requests';
+import { RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
 import { appNetwork } from '@/state/network';
 
 // localStorage keys. The server config is written by @/state's
@@ -214,10 +214,12 @@ class AuthStore {
   /** Forces a refresh of the account `sub`, active or not: after a 401, to a
    *  request of chino-api or an addon's call. null where the account left, or
    *  the sign-in service refused it; where it gave no answer this rejects as
-   *  a server that can't be reached, so a 401 is never the answer then. */
+   *  a server that can't be reached, and where it didn't accept the request
+   *  as that, so a 401 is never the answer then. */
   async renew(sub: string): Promise<string | null> {
     const { token, failed } = await this.renewals.renew(sub);
     if (failed === 'unanswered') throw new ServerUnreachableError();
+    if (failed === 'unaccepted') throw new RequestNotAcceptedError();
     return token;
   }
 
