@@ -23,7 +23,7 @@ const group = (page: Page) => page.locator('[data-addons-group]');
 
 /** DOWN until the focus is on Report a problem, the page's last control. */
 async function toTheLast(page: Page): Promise<void> {
-  // Settings put the focus nowhere at first: the first arrow takes it.
+  // Settings open with the focus on their first setting.
   await expect(page.getByRole('heading', { name: 'Feedback' })).toBeVisible();
   // Each DOWN waits for the focus to move, so that none goes past the last
   // control into the group under it.
