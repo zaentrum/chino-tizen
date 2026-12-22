@@ -489,7 +489,9 @@ function HubView({
     if (nothing && !document.querySelector('[data-focused="true"]')) focusKey(CREATE_KEY);
   }, [nothing]);
   return (
-    <div>
+    // Read line by line, New list's too: UP from the first row reaches it, and
+    // DOWN from any card reaches a row's try again.
+    <div data-focus-lines="">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="font-mono text-3xl font-bold text-text">watchlist</h1>
         {/* Create list comes back with the lists (figure 8.13). */}
@@ -510,8 +512,7 @@ function HubView({
       ) : nothing ? (
         <EmptyState size="usual" words={nothingYet('Watchlist', true)} line={EMPTY_WATCHLIST_LINE} />
       ) : (
-        // Read line by line: DOWN from any card reaches a row's try again.
-        <div data-focus-lines="">
+        <div>
           {entries.map((entry, i) => (
             <ListShelf
               key={entry.list.id}
