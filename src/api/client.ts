@@ -18,6 +18,7 @@ import type {
 import { apiUrl, withStreamToken } from '@/lib/artwork';
 import { noticeListOf, type NoticeList } from '@/lib/notices';
 import { acceptLanguage } from '@/lib/people';
+import { askAgain } from '@/lib/playSession';
 import { boundedFetch as fetchOnce } from '@/lib/requests';
 import { searchAsBefore, searchCatalog, type SearchRequest } from '@/lib/search';
 import { withRenewal } from '@/lib/renewal';
@@ -79,8 +80,11 @@ export class ChinoClient {
   }
 
   /** GET <base>/v1<path> with the bearer header, parsing JSON. */
-  private async getJSON<T>(path: string, extraHeaders?: HeadersInit): Promise<T> {
-    const r = await boundedFetch(`${this.base()}/v1${path}`, { headers: this.authHeaders(extraHeaders) });
+  private async getJSON<T>(path: string, extraHeaders?: HeadersInit, unchecked = false): Promise<T> {
+    const ask = () => boundedFetch(`${this.base()}/v1${path}`, { headers: this.authHeaders(extraHeaders) });
+    // A request with a session's pass is asked again after the Retry-After of
+    // a 503 (session_unchecked).
+    const r = await (unchecked ? askAgain(ask) : ask());
     if (!r.ok) throw new Error(`chino-api ${r.status}`);
     return (await r.json()) as T;
   }
@@ -496,8 +500,11 @@ export class ChinoClient {
    * entries are { name, label } (a packaged rung adds id, width, height,
    * codec, bitrate); we keep { id: name, label }, what the menu and ?q= use.
    */
-  async playInfo(id: string, caps: string): Promise<PlayInfo> {
-    const qs = caps ? `?caps=${encodeURIComponent(caps)}` : '';
+  async playInfo(id: string, caps: string, pass?: string): Promise<PlayInfo> {
+    // A play session's pass: an account with limits is told nothing without.
+    const params = [caps ? `caps=${encodeURIComponent(caps)}` : '', pass ? `stream=${encodeURIComponent(pass)}` : ''];
+    const query = params.filter(Boolean).join('&');
+    const qs = query ? `?${query}` : '';
     const j = await this.getJSON<{
       duration_ms?: number;
       mode?: string;
@@ -505,7 +512,7 @@ export class ChinoClient {
       qualities?: { name?: string; label?: string }[] | null;
       audio_tracks?: PlayInfoTrack[] | null;
       subtitle_tracks?: PlayInfoTrack[] | null;
-    }>(`/items/${encodeURIComponent(id)}/play/info${qs}`);
+    }>(`/items/${encodeURIComponent(id)}/play/info${qs}`, undefined, !!pass);
     return {
       duration_ms: j.duration_ms ?? 0,
       mode: j.mode,

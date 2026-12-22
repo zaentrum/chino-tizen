@@ -5,7 +5,8 @@
 // (@/lib/subtitles), and the cues under the playhead are shown. The cue box
 // sits above the control bar while that is up.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { askAgain } from '@/lib/playSession';
 import { cueTextAt, parseSubtitleCues, type Cue } from '@/lib/subtitles';
 
 interface SubtitleOverlayProps {
@@ -16,18 +17,26 @@ interface SubtitleOverlayProps {
   time: number;
   /** Raise the cues above the control bar (it is on screen). */
   lifted: boolean;
+  /** The cue file was answered 410: the play session of its pass ended. */
+  onEnded?: (r: Response) => void;
 }
 
-export function SubtitleOverlay({ url, time, lifted }: SubtitleOverlayProps): JSX.Element | null {
+export function SubtitleOverlay({ url, time, lifted, onEnded }: SubtitleOverlayProps): JSX.Element | null {
   const [cues, setCues] = useState<Cue[]>([]);
+  const endedRef = useRef(onEnded);
+  endedRef.current = onEnded;
 
   useEffect(() => {
     setCues([]);
     if (!url) return undefined;
     // A flag rather than an AbortController: older TV engines lack it.
     let cancelled = false;
-    fetch(url)
-      .then((r) => (r.ok ? r.text() : ''))
+    // Asked again after a 503 session_unchecked.
+    askAgain(() => fetch(url))
+      .then((r) => {
+        if (r.status === 410 && !cancelled) endedRef.current?.(r);
+        return r.ok ? r.text() : '';
+      })
       .then((text) => {
         if (!cancelled) setCues(text ? parseSubtitleCues(text) : []);
       })
