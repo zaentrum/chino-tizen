@@ -39,6 +39,8 @@ export interface PlaySessionScreen {
   changing?: (next: PlaySessionState) => void;
   /** The app is hidden: the play stops for now. */
   hide: () => void;
+  /** The app is back: for a screen that plays by itself. */
+  show?: () => void;
   /** Whether a session is opened anew as soon as the app is back, not only as
    *  the player plays again. */
   resumeNow: () => boolean;
@@ -110,6 +112,7 @@ export function usePlaySession(
         return;
       }
       session.returned();
+      screenRef.current.show?.();
       if (screenRef.current.resumeNow()) session.resume();
       session.tick();
     };

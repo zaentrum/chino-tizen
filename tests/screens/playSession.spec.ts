@@ -597,6 +597,25 @@ test('Zap at the limit: nothing of Zap lies over the dialog', async ({ context, 
   expect(covered).toEqual([]);
 });
 
+test('Zap outside a session, the app hidden and shown again: the channel plays on', async ({ context, page, baseURL }) => {
+  const s = zapChannels({ answer: null });
+  await onTv(context, page, baseURL!, s, '/zap');
+  await opened(page, 1);
+  await stream(page, 200_000);
+  // The session is lost, and no opening is answered: Zap plays with its stream token.
+  s.beatAnswers.push(endedBy('timeout'));
+  for (let i = 0; i < 10; i++) s.refuse.push({ status: 500, body: {} });
+  await page.clock.runFor(30_000);
+  await opened(page, 2);
+  await stream(page, 201_000);
+  expect(await avplayState(page)).toBe('PLAYING');
+  await visibility(page, 'hidden');
+  await page.waitForTimeout(300);
+  expect(await avplayState(page)).toBe('PAUSED');
+  await visibility(page, 'visible');
+  await expect.poll(() => avplayState(page)).toBe('PLAYING');
+});
+
 test('a visit to Zap is one session: its channels carry the pass, and each is named at once', async ({ context, page, baseURL }) => {
   const s = zapServer();
   await onTv(context, page, baseURL!, s, '/zap');

@@ -183,9 +183,19 @@ export default function ZapScreen(): JSX.Element {
     goOnRef.current = entry && sec > 0 ? { entry, sec } : null;
     setAgain((n) => n + 1);
   };
+  const hiddenRef = useRef(false);
   const { state, session } = usePlaySession('zap', active ? { itemId: active.item.id } : null, {
     renew: startAgain,
-    hide: () => playerRef.current?.pause(),
+    hide: () => {
+      hiddenRef.current = true;
+      playerRef.current?.pause();
+    },
+    // In a session the channel starts again with the new pass; outside one
+    // nothing else would play it on.
+    show: () => {
+      if (hiddenRef.current && sessionRef.current?.state.kind === 'none') playerRef.current?.play();
+      hiddenRef.current = false;
+    },
     // Zap plays by itself: its session opens again as the app is back.
     resumeNow: () => true,
   });
