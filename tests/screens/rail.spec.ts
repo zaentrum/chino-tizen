@@ -2,9 +2,10 @@
 // changes 2.C7, 2.C9 and 15.C7), in the harness's frame
 // (tests/harness/railFrame.tsx) beside a made-up page. No screen of the app
 // draws it yet. Lengths are CSS px on the 1920-wide page, 2 × the figures'
-// dp. A golden may differ in 20 pixels, more than the current item's bar,
-// the badge, a colour or a name covers, so each of those is checked by
-// itself, on the pixels drawn (tests/fixtures/pixels.ts).
+// dp. A golden may differ in 20 pixels, and in a shade under its colour
+// threshold (playwright.config.ts), which is not what says a colour is right:
+// the current item's bar, the badge, each colour and each name are checked by
+// themselves, on the pixels drawn (tests/fixtures/pixels.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { serve } from '../fixtures/fakeServer';
 import { brightest, darkest, hex, near, picture } from '../fixtures/pixels';

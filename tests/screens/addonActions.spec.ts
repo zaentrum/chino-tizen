@@ -417,8 +417,8 @@ test("a held OK on a row opens its actions, named for the row; the key still hel
   await expect(page).toHaveURL(/\/addon\/sample\/kept$/);
   await still(page);
   await expect(page).toHaveScreenshot('row-actions-focused.png', { clip: UNDER_THE_BAR });
-  // The focused item has the fill of settings' pickers, which a golden's
-  // colour threshold doesn't tell from the card's.
+  // The focused item has the fill of settings' pickers: its colour by name,
+  // beside what the golden shows of it.
   await expect(actionsOf(page).getByRole('menuitem', { name: 'let go' })).toHaveCSS('background-color', 'rgba(88, 166, 255, 0.2)');
   await press(page, 'up', 'left');
   await expectFocused(page, 'let go');

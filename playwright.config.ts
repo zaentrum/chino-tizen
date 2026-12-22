@@ -5,12 +5,17 @@ import { defineConfig, devices } from '@playwright/test';
 // of tests/fixtures. Goldens are made on CI's Linux only (fonts differ
 // elsewhere): a run on another system writes its own and compares nothing it
 // didn't make. One may differ from what is drawn by GOLDEN_PIXELS, less than
-// the shortest text on a screen takes: a label that goes missing fails. On CI
+// the shortest text on a screen takes: a label that goes missing fails. A
+// pixel differs where its colour is further off than GOLDEN_COLOUR (0 to 1,
+// Playwright's own measure): under every step between two of the theme's
+// surfaces and borders (tools/golden-colours.test.js), so that a row without
+// its tile fails, and over what rounding a colour by one shade makes. On CI
 // a golden that isn't there fails too ('default' writes it and fails the test;
 // 'none' would fail it without drawing anything): what was drawn is in the
 // run's artifact, to be looked at and committed.
 const PORT = 4173;
 const GOLDEN_PIXELS = 20;
+const GOLDEN_COLOUR = 0.005;
 
 export default defineConfig({
   testDir: 'tests/screens',
@@ -24,7 +29,7 @@ export default defineConfig({
   updateSnapshots: process.env.CI ? 'default' : 'missing',
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{platform}{ext}',
   expect: {
-    toHaveScreenshot: { maxDiffPixels: GOLDEN_PIXELS, animations: 'disabled', caret: 'hide' },
+    toHaveScreenshot: { threshold: GOLDEN_COLOUR, maxDiffPixels: GOLDEN_PIXELS, animations: 'disabled', caret: 'hide' },
   },
   use: {
     ...devices['Desktop Chrome'],

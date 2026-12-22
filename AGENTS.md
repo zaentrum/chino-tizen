@@ -85,11 +85,14 @@ what the engines of older TVs don't know, or takes it out of the page's own;
 `tests/fixtures/screens.ts` opens each screen with something on it. The workflow's `screens` job
 type-checks them (`npm run typecheck:tests`) and runs them on Linux, where the
 goldens are made: one may differ from what is drawn by 20 pixels, fewer than
-the shortest label takes, and a missing one fails. What was drawn is in the
-run's artifact, to be looked at and committed: one that differs in
+the shortest label takes, and a missing one fails. A pixel differs from a
+colour threshold of 0.005 on, under every step between two of the theme's
+surfaces and borders, so that one drawn for another fails. What was drawn is in
+the run's artifact, to be looked at and committed: one that differs in
 `test-results/` (`...-actual.png`), a missing one under its own name in
-`tests/screens/__screenshots__/`. The goldens committed are those CI's Linux made; a run on another
-system makes and compares only its own, which are not committed.
+`tests/screens/__screenshots__/`. The goldens committed are those CI's Linux
+made; a run on another system makes and compares only its own, which are not
+committed.
 Node runs the TypeScript itself, which takes Node 22.18 or later. The tests
 cover the modules in `src/lib/` and need no TV and no server: those that ask
 chino-api or portal-api are handed a fake `fetch`, and `caps.test.ts` fakes
