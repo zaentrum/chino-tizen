@@ -252,6 +252,46 @@ test('home: the hero that got no answer comes with the network and does not take
   expect(Math.abs((await top(page)) - was)).toBeLessThanOrEqual(1);
 });
 
+/** Where a row's heading stands on the screen. */
+const headingTop = (page: Page, name: string) => heading(page, name).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+
+test('home: with the focus on the rail, or nowhere, the rows on the screen stay where they are', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HOME, { movies: [NEW_MOVIES, 'lost'], cw: [CONTINUE, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await downTo(page, /^Top 1/);
+  await press(page, 'left');
+  await page.waitForTimeout(600);
+  const rail = await focused(page);
+  expect(rail).not.toMatch(/^Top 1/);
+  const was = await headingTop(page, 'top rated');
+  await net.drop();
+  net.parts.movies.set('through');
+  net.parts.cw.set('through');
+  await net.back();
+  await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
+  await page.waitForTimeout(500);
+  expect(await focused(page)).toBe(rail);
+  expect(Math.abs((await headingTop(page, 'top rated')) - was)).toBeLessThanOrEqual(1);
+
+  // No banner and nothing opened yet: nothing has the focus.
+  const next = await context.newPage();
+  const second = await open(context, next, baseURL!, '/', HOME, {
+    hero: [HERO, 'lost'],
+    movies: [NEW_MOVIES, 'lost'],
+    cw: [CONTINUE, 'lost'],
+  });
+  await expect(heading(next, 'Drama')).toBeVisible();
+  await next.waitForTimeout(400);
+  await expect(next.locator('[data-focused="true"]')).toHaveCount(0);
+  const stood = await headingTop(next, 'recently added shows');
+  await second.drop();
+  for (const part of [second.parts.hero, second.parts.movies, second.parts.cw]) part.set('through');
+  await second.back();
+  await expect.poll(() => headings(next)).toEqual(ALL_ROWS);
+  await next.waitForTimeout(500);
+  expect(Math.abs((await headingTop(next, 'recently added shows')) - stood)).toBeLessThanOrEqual(1);
+});
+
 test('home: the stream token that got no answer comes with the network, and the pictures carry it', async ({ context, page, baseURL }) => {
   const net = await open(context, page, baseURL!, '/', HOME, { token: [TOKEN, 'lost'] });
   await expect(heading(page, 'Drama')).toBeVisible();

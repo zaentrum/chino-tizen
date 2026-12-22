@@ -453,7 +453,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       </div>
 
       {/* Content overlaps the lower part of the backdrop. */}
-      <div className="relative z-10 px-12 pb-16 pt-[34vh]" data-focus-lines="">
+      <div className="relative z-10 px-12 pb-16 pt-[34vh]" data-focus-lines="" data-page-content="">
         <div className="flex space-x-10">
           {/* Poster. */}
           <div className="h-[21rem] w-56 shrink-0 overflow-hidden rounded-lg bg-surface shadow-2xl">
