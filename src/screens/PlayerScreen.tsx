@@ -760,8 +760,9 @@ function Player({
       } catch (e) {
         if (e instanceof SignInRefusedError) fail(signInFailure());
         // A title says a server that can't be reached; an extra's own words do.
-        else if (e instanceof ServerUnreachableError && !extraId) fail(titleFailure(e.message, true));
-        else fail(streamFailure(!!extraId, null));
+        else if (e instanceof ServerUnreachableError && !extraId) {
+          fail({ title: PLAYER_WORDS.unplayable, message: e.message, retry: true });
+        } else fail(streamFailure(!!extraId, null));
         return;
       }
       if (cancelled) return;
