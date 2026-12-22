@@ -236,6 +236,22 @@ function PageOf({
     if (at >= 0) giveBackAt.current = at;
   }, [rows, over]);
 
+  // A question holds only while what it was asked on - the row, or the page
+  // for one thing - still offers its action, by key and values: else it closes
+  // and nothing is sent (19.7). Before anyone can confirm what was drawn.
+  useLayoutEffect(() => {
+    const asked = acts.asking;
+    if (!asked) return;
+    const content = reachable.shows === 'content' ? reachable.content : null;
+    const offered =
+      content?.template === 'detail'
+        ? content.detail.actions
+        : content?.template === 'list'
+          ? content.items[placeOfRow(giveBack.current ?? '')]?.actions
+          : undefined;
+    if (!offered?.some((a) => actionId(a) === actionId(asked))) actions.cancel();
+  }, [reachable, rows, acts.asking, actions]);
+
   // The question or the row's actions gone: the focus back on what opened
   // them; where the content read again took that away, the row in its place
   // (19.8), or the page's first, else the rail.
@@ -244,7 +260,13 @@ function PageOf({
     const to = giveBack.current;
     giveBack.current = null;
     if (to === null) return;
-    if (focusKey(to) || giveRow(to, giveBackAt.current) || giveFirst()) return;
+    // A button that destroys without asking since it was pressed takes no
+    // focus by itself.
+    const unasked =
+      shown.shows === 'content' &&
+      shown.content.template === 'detail' &&
+      shown.content.detail.actions.some((a) => `action/${a.key}` === to && destroysUnasked(a));
+    if ((!unasked && focusKey(to)) || giveRow(to, giveBackAt.current) || giveFirst()) return;
     held.hold(RAIL);
   }, [over, held]);
 
