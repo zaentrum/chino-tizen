@@ -443,19 +443,20 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
       session={session}
       pass={session?.pass() ?? null}
       onWake={() => {
-        wakingRef.current = true;
-        session?.resume();
+        if (session?.resume()) wakingRef.current = true;
       }}
       onRetry={(at, choices) => {
         setResumeAt(at ?? null);
         setKept(choices ?? null);
-        // A session that ended meanwhile is opened first: the start follows it.
+        // A session that ended meanwhile is opened first: the start follows it,
+        // if it comes to one - a hidden app opens nothing. Until it does, the
+        // play may be asked to go on again.
         if (session?.parked()) {
-          wakingRef.current = true;
-          session.resume();
-          return;
+          if (session.resume()) wakingRef.current = true;
+          return false;
         }
         setAttempt((n) => n + 1);
+        return true;
       }}
     />
   );
@@ -537,7 +538,8 @@ function Player({
   pass: string | null;
   /** The viewer plays on, after the session ended. */
   onWake: () => void;
-  onRetry: (at?: number | null, choices?: KeptChoices | null) => void;
+  /** The play goes on. Whether it starts anew now. */
+  onRetry: (at?: number | null, choices?: KeptChoices | null) => boolean;
 }): JSX.Element {
   const { settings } = useSettings();
   // A new pass is a new start, so this one is the player's for its whole life.
@@ -1208,8 +1210,9 @@ function Player({
    *  the viewer had set it — after a refused pass, at `at`, with the new one. */
   function goOn(renewed?: { at: number; pass?: string; paused: boolean }): void {
     if (leftRef.current || goneRef.current || wentOnRef.current) return;
-    wentOnRef.current = true;
-    onRetry(renewed ? renewed.at : guardRef.current?.reached() ?? startedAtRef.current, {
+    // Held only by a start that happens: one that waits for the app to be
+    // back leaves Try again working.
+    wentOnRef.current = onRetry(renewed ? renewed.at : guardRef.current?.reached() ?? startedAtRef.current, {
       audio: audioWantRef.current,
       subtitle: subtitleRef.current,
       quality: qualityRef.current,

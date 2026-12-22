@@ -505,9 +505,12 @@ export class PlaySession {
     if (s && !this.closed && !this.away && Date.now() - this.sentAt >= s.beatMs) void this.beat();
   }
 
-  /** The player plays: a parked session opens anew. */
-  resume(): void {
-    if (this.state.kind === 'parked' && !this.closed && !this.away) void this.reopen();
+  /** The player plays: a parked session opens anew. Whether one is on its way
+   *  now - none is while the app is hidden. */
+  resume(): boolean {
+    if (this.state.kind !== 'parked' || this.closed || this.away) return false;
+    void this.reopen();
+    return true;
   }
 
   /** The app is hidden: the session ends now, nothing beats, and nothing is

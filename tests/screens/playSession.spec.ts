@@ -597,6 +597,25 @@ test('a bug report about a stream carries no pass', async ({ context, page, base
   expect(reports[0]).not.toContain('pass-1');
 });
 
+test('Try again works after the network came back while the app was hidden', async ({ context, page, baseURL }) => {
+  const s = server();
+  const net = await playing(context, page, baseURL!, s, 300_000);
+  await net.set(true);
+  await fail(page);
+  await expect(page.getByText('Try again')).toBeVisible();
+  // Hidden, the session is let go; the network returns while nothing may open.
+  await visibility(page, 'hidden');
+  await page.waitForTimeout(300);
+  await net.set(false);
+  await page.waitForTimeout(300);
+  await visibility(page, 'visible');
+  await page.waitForTimeout(300);
+  await expectFocused(page, 'Try again');
+  await press(page, 'ok');
+  await opened(page, 2);
+  expect(passOf(await lastOpened(page))).toBe('pass-2');
+});
+
 test('in the browser, a request the server could not check is asked again after its wait, and nothing fails', async ({ context, page, baseURL }) => {
   const s = server();
   const masters: string[] = [];
