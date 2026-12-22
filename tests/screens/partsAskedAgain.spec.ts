@@ -282,18 +282,19 @@ test('home: with the focus on the rail, or nowhere, the rows on the screen stay 
   const second = await open(context, next, baseURL!, '/', HOME, {
     hero: [HERO, 'lost'],
     movies: [NEW_MOVIES, 'lost'],
+    shows: [NEW_SHOWS, 'lost'],
     cw: [CONTINUE, 'lost'],
   });
   await expect(heading(next, 'Drama')).toBeVisible();
   await next.waitForTimeout(400);
   await expect(next.locator('[data-focused="true"]')).toHaveCount(0);
-  const stood = await headingTop(next, 'recently added shows');
+  const stood = await headingTop(next, 'top rated');
   await second.drop();
-  for (const part of [second.parts.hero, second.parts.movies, second.parts.cw]) part.set('through');
+  for (const part of [second.parts.hero, second.parts.movies, second.parts.shows, second.parts.cw]) part.set('through');
   await second.back();
   await expect.poll(() => headings(next)).toEqual(ALL_ROWS);
   await next.waitForTimeout(500);
-  expect(Math.abs((await headingTop(next, 'recently added shows')) - stood)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await headingTop(next, 'top rated')) - stood)).toBeLessThanOrEqual(1);
 });
 
 test('home: with the hero query answered empty, a recent title stands in once its row comes, and takes no focus', async ({ context, page, baseURL }) => {
