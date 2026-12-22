@@ -13,7 +13,7 @@ import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
 import { focusKey, useRemoteKey } from '@/tv/focus';
 import { Stop } from '@/lib/requests';
 import { TVKey } from '@/tv/keys';
-import { navigate, replace } from '@/router';
+import { navigate } from '@/router';
 import { leaveApp } from '@/tv/tizen';
 import { serverConfigStore } from '@/state/serverConfig';
 import { qrModules } from '@/lib/qr';
@@ -119,9 +119,6 @@ export default function DeviceCodeScreen(): JSX.Element {
   const changeServer = (): void => {
     running.current?.stop();
     serverConfigStore.clear();
-    // This screen is at '/', and the gate draws again only when the path
-    // changes: the way to connect to a server is the same screen at /connect.
-    replace('/connect');
   };
 
   return (

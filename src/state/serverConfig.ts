@@ -37,6 +37,20 @@ function get(): ServerConfig | null {
   }
 }
 
+const listeners = new Set<() => void>();
+
+/** Tells `fn` each time a server is saved or forgotten. */
+function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+function changed(): void {
+  listeners.forEach((fn) => fn());
+}
+
 /** Persist a freshly-bootstrapped ServerConfig. */
 function set(cfg: ServerConfig): void {
   try {
@@ -44,6 +58,7 @@ function set(cfg: ServerConfig): void {
   } catch {
     /* storage disabled / quota — boot still works, just won't be remembered */
   }
+  changed();
 }
 
 /** Forget the configured server (Settings → Change server wipes this, then the
@@ -54,6 +69,7 @@ function clear(): void {
   } catch {
     /* ignore */
   }
+  changed();
 }
 
-export const serverConfigStore = { get, set, clear };
+export const serverConfigStore = { get, set, clear, subscribe };

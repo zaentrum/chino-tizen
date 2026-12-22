@@ -1,7 +1,8 @@
 // App root + boot gate. The onboarding screens (AddServer, DeviceCode) each
 // navigate('/') after their step and rely on THIS gate to decide what comes
 // next, so the gate reads serverConfig + auth state fresh on every render and
-// re-renders on navigation (useRoute subscribes to popstate):
+// re-renders on navigation (useRoute subscribes to popstate) and when a server
+// is saved or forgotten, which on the start path changes no path:
 //
 //   no server configured        -> AddServerScreen   (sets config, navigate('/'))
 //   server set, not signed in    -> DeviceCodeScreen  (device flow, navigate('/'))
@@ -10,6 +11,7 @@
 // FocusProvider installs the single global D-pad keydown handler; AuthProvider
 // runs the background token-refresh timer.
 
+import { useSyncExternalStore } from 'react';
 import { FocusProvider } from './tv/focus';
 import { AuthProvider, authStore, useAuth } from './auth/session';
 import { serverConfigStore } from './state/serverConfig';
@@ -112,7 +114,7 @@ function Root(): JSX.Element {
   const auth = useAuth();
   useCrashDrain(); // install crash drain + flush pending reports once, at root
 
-  const hasServer = serverConfigStore.get() != null;
+  const hasServer = useSyncExternalStore(serverConfigStore.subscribe, () => serverConfigStore.get() != null);
   if (hasServer && auth.status === 'authed') return <MainApp />;
 
   // Before sign-in the privacy policy lies over the screen it was opened
