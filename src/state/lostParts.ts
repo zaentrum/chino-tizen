@@ -15,12 +15,9 @@ export function useLostParts(whole: boolean): LostParts {
   const [parts] = useState(() => new LostParts());
   const wholeRef = useRef(whole);
   wholeRef.current = whole;
-  useOnReturn(
-    () => {
-      if (!wholeRef.current) parts.back();
-    },
-    () => parts.lost(),
-  );
+  useOnReturn(() => {
+    if (!wholeRef.current) parts.back();
+  });
   return parts;
 }
 

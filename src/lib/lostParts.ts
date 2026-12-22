@@ -4,8 +4,9 @@
 // and where the sign-in service didn't accept a renewal it did not refuse; an
 // answer that says no (a 4xx but 408 and 429) is no lost part, and nothing is
 // asked again.
-// Each return asks every part that has not come, once; the first answer is
-// taken and no later one, so a part asked twice comes once.
+// Each return asks every part that has not come, once. A part has one ask on
+// its way at most: a return meanwhile waits for it, since every request ends in
+// its time (@/lib/requests), and asks once more where it brought nothing.
 // Pure: lostParts.test.ts runs it under node --test.
 
 /** Whether what an ask threw leaves the part to be asked again: anything but
@@ -21,11 +22,9 @@ export function isLost(error: unknown): boolean {
 interface Part {
   get: () => Promise<unknown>;
   take: (value: unknown) => void;
-  /** How often it was asked again: only the newest ask's failure says more. */
-  asks: number;
-  /** An ask is on its way, sent since the network was last lost. */
+  /** An ask is on its way. */
   waiting: boolean;
-  /** The network returned meanwhile: ask once more if this one comes to nothing. */
+  /** The network returned meanwhile: ask once more if this one brings nothing. */
   once: boolean;
 }
 
@@ -68,15 +67,6 @@ export class LostParts {
     });
   }
 
-  /** The network is lost: what is on its way may never come, and the next
-   *  return asks anew. */
-  lost(): void {
-    this.parts.forEach((part) => {
-      part.waiting = false;
-      part.once = false;
-    });
-  }
-
   /** The screen loads anew, or goes: nothing of before is asked or taken. */
   clear(): void {
     this.parts.clear();
@@ -84,13 +74,12 @@ export class LostParts {
   }
 
   private keep<T>(key: string, get: () => Promise<T>, take: (value: T) => void): Part {
-    const part: Part = { get, take: take as (value: unknown) => void, asks: 0, waiting: false, once: false };
+    const part: Part = { get, take: take as (value: unknown) => void, waiting: false, once: false };
     this.parts.set(key, part);
     return part;
   }
 
   private ask(key: string, part: Part): void {
-    const nth = ++part.asks;
     part.waiting = true;
     part.once = false;
     part.get().then(
@@ -101,13 +90,11 @@ export class LostParts {
       },
       (error: unknown) => {
         if (this.parts.get(key) !== part) return;
-        if (!isLost(error)) {
-          this.parts.delete(key);
-          return;
-        }
-        if (nth !== part.asks) return;
         part.waiting = false;
+        // The network returned since this ask was sent: what it brought is old
+        // by now, a "no" too, and the next ask's answer counts.
         if (part.once) this.ask(key, part);
+        else if (!isLost(error)) this.parts.delete(key);
       },
     );
   }

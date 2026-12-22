@@ -61,8 +61,7 @@ test('a lost part is asked again once when the network returns, and taken', asyn
   assert.equal(s.asked.length, 2);
   await s.asked[1].answer('row');
   assert.deepEqual(took, ['row']);
-  // Gone and back once more: what has come is not asked again.
-  parts.lost();
+  // Back once more: what has come is not asked again.
   parts.back();
   assert.equal(s.asked.length, 2);
 });
@@ -93,7 +92,7 @@ test('a part the server refuses is not asked again, at the load or later', async
 test('a second drop while a part is asked again does not lose it', async () => {
   const { parts, s, took } = await lostAtLoad();
   parts.back();
-  parts.lost();
+  // The network goes and takes the ask with it, then comes back.
   await s.asked[1].fail(none());
   parts.back();
   assert.equal(s.asked.length, 3);
@@ -101,27 +100,33 @@ test('a second drop while a part is asked again does not lose it', async () => {
   assert.deepEqual(took, ['row']);
 });
 
-test('asked twice across a drop, a part is taken once', async () => {
-  const { parts, s, took } = await lostAtLoad();
-  parts.back();
-  parts.lost();
-  parts.back();
-  assert.equal(s.asked.length, 3);
-  await s.asked[2].answer('new');
-  await s.asked[1].answer('old');
-  assert.deepEqual(took, ['new']);
+test('twenty lost parts and ten returns leave one ask each on its way', async () => {
+  const parts = new LostParts();
+  const s = server();
+  const firsts = Array.from({ length: 20 }, (_, i) => parts.first(`row ${i}`, s.get, '', () => undefined));
+  for (let i = 0; i < 20; i++) await s.asked[i].fail(none());
+  await Promise.all(firsts);
+  for (let i = 0; i < 10; i++) parts.back();
+  assert.equal(s.asked.length - 20, 20);
 });
 
-test('an older ask that fails late leaves the newer one to answer', async () => {
+test("what an ask sent before the network's return brings does not end the part, a no neither", async () => {
   const { parts, s, took } = await lostAtLoad();
   parts.back();
-  parts.lost();
   parts.back();
-  await s.asked[1].fail(none());
-  parts.back();
-  assert.equal(s.asked.length, 3, 'the newer ask is still on its way');
+  await s.asked[1].fail(status(404));
+  assert.equal(s.asked.length, 3, 'asked anew');
   await s.asked[2].answer('row');
   assert.deepEqual(took, ['row']);
+});
+
+test('an ask open across a return is taken where it brings the part', async () => {
+  const { parts, s, took } = await lostAtLoad();
+  parts.back();
+  parts.back();
+  await s.asked[1].answer('row');
+  assert.deepEqual(took, ['row']);
+  assert.equal(s.asked.length, 2);
 });
 
 test('a second word of the return, with no loss between, sends no second ask', async () => {

@@ -212,21 +212,25 @@ test('home: a second drop while a row is asked again does not lose it', async ({
   expect(net.parts.top.asked()).toBe(3);
 });
 
-test('home: a row asked twice is one row, whichever answer comes first', async ({ context, page, baseURL }) => {
+test('home: a row whose request is open is not asked on top of it, however often the network returns', async ({ context, page, baseURL }) => {
   const net = await open(context, page, baseURL!, '/', HOME, { top: [TOP, 'lost'] });
   await expect(heading(page, 'Drama')).toBeVisible();
   await net.drop();
   net.parts.top.set('held');
   await net.back();
   await expect.poll(() => net.parts.top.held.length).toBe(1);
-  // Gone and back while that request is unanswered: it may be on a dead connection.
-  await net.drop();
-  await net.back();
-  await expect.poll(() => net.parts.top.held.length).toBe(2);
-  await net.parts.top.held[1].release();
-  await expect(heading(page, 'top rated')).toBeVisible();
-  await net.parts.top.held[0].release();
+  for (let i = 0; i < 10; i++) {
+    await net.drop();
+    await net.back();
+  }
   await page.waitForTimeout(500);
+  expect(net.parts.top.asked()).toBe(2);
+  // The open one comes to nothing: one more, and the row is there once.
+  net.parts.top.set('through');
+  await net.parts.top.held[0].lose();
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(net.parts.top.asked()).toBe(3);
   await expect.poll(() => headings(page)).toEqual(ALL_ROWS);
   await expect(page.getByRole('heading', { level: 3, name: 'Top 1', exact: true })).toHaveCount(1);
 });

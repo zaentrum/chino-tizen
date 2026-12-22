@@ -132,19 +132,16 @@ export function useReloadOnReturn(needed: boolean): number {
   return count;
 }
 
-/**
- * Calls `back` each time the network comes back, or a renewal of the sign-in
- * that had failed gets an answer; `gone` each time the network is lost.
- */
-export function useOnReturn(back: () => void, gone?: () => void): void {
-  const told = useRef({ back, gone });
-  told.current = { back, gone };
+/** Calls `back` each time the network comes back, or a renewal of the sign-in
+ *  that had failed gets an answer. */
+export function useOnReturn(back: () => void): void {
+  const told = useRef(back);
+  told.current = back;
   useEffect(() => {
-    const again = (): void => told.current.back();
+    const again = (): void => told.current();
     renewedListeners.add(again);
     const unsubscribe = appNetwork().subscribe((connected) => {
       if (connected) again();
-      else told.current.gone?.();
     });
     return () => {
       renewedListeners.delete(again);
