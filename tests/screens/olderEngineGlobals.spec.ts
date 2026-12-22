@@ -7,7 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { launch } from '../fixtures/network';
 import { SCREENS } from '../fixtures/screens';
-import { expectFocused, focused, press, still, type } from '../fixtures/remote';
+import type { Answer } from '../fixtures/fakeServer';
+import { expectFocused, focused, openInApp, press, still, type } from '../fixtures/remote';
 
 const film = SCREENS.find((s) => s.name === 'a film')!;
 const series = SCREENS.find((s) => s.name === 'a series')!;
@@ -35,6 +36,42 @@ for (const [name, screen, heading] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("without AbortController a left title's late answer does not replace the next title", async ({ context, page, baseURL }) => {
+  const errors = await withoutAbortController(page);
+  // The film's answer is held until the series' screen is up.
+  let release = (): void => undefined;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  let answered = false;
+  await launch(
+    context,
+    page,
+    baseURL!,
+    {
+      path: '/detail/demo-sintel',
+      answers: {
+        ...series.answers,
+        [ITEM]: async () => {
+          await held;
+          answered = true;
+          return film.answers[ITEM] as Answer;
+        },
+      },
+    },
+    false,
+    { stopped: false },
+  );
+  await openInApp(page, '/detail/show-1');
+  await expect(page.getByRole('heading', { level: 1, name: 'Show 1' })).toBeVisible();
+  release();
+  await expect.poll(() => answered).toBe(true);
+  await page.waitForLoadState('networkidle');
+  await still(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Show 1');
+  expect(errors).toEqual([]);
+});
 
 test('without AbortController the player opens its stream and reads its trickplay', async ({ context, page, baseURL }) => {
   const errors = await withoutAbortController(page);
