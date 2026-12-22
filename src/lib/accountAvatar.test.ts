@@ -38,10 +38,17 @@ test('3.C12: the initials and the colour are the ones every app gives an account
   assert.deepEqual(new Set(shared.map((s) => `#${s.colour}`)), new Set(AVATAR_COLOURS));
 });
 
-// The screen tests draw the top bar's; nothing opens who's watching yet
-// (3.C11), so its source says that it draws the same.
-test("3.C12: who's watching and its question draw the one avatar, with the account's name and email address", () => {
-  const picker = readFileSync(new URL('../screens/onboarding/AccountPickerScreen.tsx', import.meta.url), 'utf8');
-  assert.equal(picker.match(/<AccountAvatar name=\{account\.name\} email=\{account\.email\} size=\{8\} \/>/g)?.length, 2);
-  assert.doesNotMatch(picker, /toUpperCase|hsl\(/);
+// The top bar's is drawn by the screen tests. Who's watching, its question and
+// the code's dialog draw the same one at their own sizes: their source says so.
+test("3.C12: who's watching, its question and the code's dialog draw the one avatar, with the account's name and email address", () => {
+  const sources: [string, number][] = [
+    ['../screens/onboarding/AccountPickerScreen.tsx', 2],
+    ['../components/EnterCodeDialog.tsx', 1],
+  ];
+  for (const [path, drawn] of sources) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    const avatars = source.match(/<AccountAvatar name=\{account\.name\} email=\{account\.email\} size=\{\w+\} unit="px" \/>/g);
+    assert.equal(avatars?.length, drawn, path);
+    assert.doesNotMatch(source, /toUpperCase|hsl\(/);
+  }
 });
