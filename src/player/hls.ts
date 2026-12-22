@@ -29,6 +29,13 @@ import type {
   SubtitleCapableEngine,
 } from './types';
 
+/** The fatal errors that leave hls.js with no master playlist. */
+const MASTER_FAILURES: string[] = [
+  Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
+  Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT,
+  Hls.ErrorDetails.MANIFEST_PARSING_ERROR,
+];
+
 export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
   private video: HTMLVideoElement | null = null;
   private hls: Hls | null = null;
@@ -180,6 +187,13 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
       ].filter(Boolean).join('\n');
       switch (data.type) {
         case Hls.ErrorTypes.NETWORK_ERROR:
+          // A master that did not load, after hls.js's own tries: startLoad()
+          // does not ask for it again, and no further error would come.
+          if (MASTER_FAILURES.includes(data.details)) {
+            hls.destroy();
+            this.emit('error', { message: 'Stream unreachable — check your connection.', tech: techDetail });
+            return;
+          }
           if (now - this.networkRetryFirst > 10_000) {
             this.networkRetryCount = 0;
             this.networkRetryFirst = now;
