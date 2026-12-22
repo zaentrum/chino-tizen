@@ -114,8 +114,8 @@ function MainApp(): JSX.Element {
 }
 
 /** Back at the front after 15 minutes or more away, with a code on one of the
- *  TV's accounts: who's watching asks again (docs/chino, start, 3.5.5). It
- *  closes the open account itself (@/screens/onboarding/AccountPickerScreen),
+ *  TV's accounts: who's watching asks again (docs/chino, start, 3.5.5;
+ *  @/lib/accountLock's awayAsks says when). It closes the open account itself (@/screens/onboarding/AccountPickerScreen),
  *  once the screen that was open has gone. */
 function useAskAfterAway(): void {
   useEffect(() => {
@@ -127,7 +127,8 @@ function useAskAfterAway(): void {
       }
       const since = hiddenAt;
       hiddenAt = null;
-      if (awayAsks(authStore.getAccounts(), since, Date.now())) navigate('/who?lock');
+      const open = authStore.getActiveAccount() !== null;
+      if (awayAsks(authStore.getAccounts(), since, Date.now(), open)) navigate('/who?lock');
     };
     document.addEventListener('visibilitychange', seen);
     return () => document.removeEventListener('visibilitychange', seen);

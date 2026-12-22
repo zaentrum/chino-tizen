@@ -3,7 +3,7 @@
 // show who's watching, or sign in where no account is left, and what the
 // account before it was is not sent on in another's name.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { ALEX, ANNA, ACCOUNTS_KEY, heldSubs, leftTimes, openSub, opensAs, standInExit, tvWith, whoHeading } from '../fixtures/accounts';
+import { ALEX, ANNA, ACCOUNTS_KEY, heldSubs, leftTimes, meAnswer, openSub, opensAs, standInExit, tvWith, whoHeading } from '../fixtures/accounts';
 import type { Answer, Answers, TestAccount } from '../fixtures/fakeServer';
 import { back, downTo, expectFocused, hold, openInApp, press, still } from '../fixtures/remote';
 
@@ -68,7 +68,7 @@ test('3.C20: the last account signed out, the sign-in code', async ({ context, p
 
 test("3.C20: the account deleted, who's watching with nobody open", async ({ context, page, baseURL }) => {
   await tvWith(context, page, baseURL!, [ALEX, ANNA], {
-    '/api/v1/me': (route) => (route.request().method() === 'DELETE' ? { status: 200, body: { account: 'deleted' } } : { status: 404 }),
+    '/api/v1/me': (route) => (route.request().method() === 'DELETE' ? { status: 200, body: { account: 'deleted' } } : meAnswer(route)),
   });
   await settingsAs(page, 0, 'Alex Urban');
   await toSignOut(page);

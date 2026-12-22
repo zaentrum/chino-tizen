@@ -1,6 +1,6 @@
 // A TV with several accounts, for the screen tests of who's watching: invented
 // people, what the TV keeps of them, and the TV's own "leave the app".
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { serve, type Answers, type Seen, type TestAccount } from './fakeServer';
 import { still } from './remote';
 
@@ -22,6 +22,13 @@ export const openSub = async (page: Page): Promise<string | null> => (await kept
 
 export const heldSubs = async (page: Page): Promise<string[]> => (await kept(page)).accounts.map((a) => a.sub);
 
+/** `/me` as a server answers it for an account without a code: whose sign-in
+ *  asks. A test's own answer goes over it. */
+export const meAnswer = (route: Route) => {
+  const sub = /^Bearer token-([a-z]+)/.exec(route.request().headers().authorization ?? '')?.[1];
+  return sub ? { body: { sub, lock: { set: false } } } : { status: 401, body: {} };
+};
+
 /** A TV that holds `accounts`, the first of them open and used last: what
  *  the app starts from. */
 export async function tvWith(
@@ -31,7 +38,7 @@ export async function tvWith(
   accounts: TestAccount[],
   answers: Answers = {},
 ): Promise<Seen[]> {
-  const seen = await serve(context, page, baseURL, answers, accounts);
+  const seen = await serve(context, page, baseURL, { '/api/v1/me': meAnswer, ...answers }, accounts);
   await page.addInitScript(
     ({ key, first }) => {
       if (sessionStorage.getItem('test:accounts')) return;

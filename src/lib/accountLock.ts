@@ -35,10 +35,10 @@ export function isInstallationId(value: string | null): value is string {
 export type LockLearned = 'set' | 'none' | 'refused' | 'noAnswer';
 
 /** What `GET /api/v1/me`'s answer says of the code of the account `sub`. A
- *  server from before codes says nothing of one: the account has none. An
+ *  server from before codes says nothing of one: the account has none. Any
+ *  other status says nothing, a 404 too: it may not be the server's. An
  *  answer for another account is none for this one. */
 export function lockOfMe(status: number, body: unknown, sub: string): LockLearned {
-  if (status === 404) return 'none';
   if (status !== 200 || !body || typeof body !== 'object') return 'noAnswer';
   const me = body as { sub?: unknown; lock?: unknown };
   if (me.sub !== sub) return 'noAnswer';
@@ -109,6 +109,8 @@ export function checkCode(
       if (answer.kind === 'refused') {
         const renewal = await renew();
         if (renewal !== 'renewed') return renewal === 'refused' ? answer : { kind: 'noAnswer' };
+        // Renewed past the limit: the code isn't sent after it.
+        if (over) return answer;
         answer = await send();
         // Renewed and still not taken: nothing a new sign-in of the TV cures.
         if (answer.kind === 'refused') return { kind: 'noAnswer' };
@@ -138,14 +140,18 @@ export function openingOf(learned: LockLearned, lockSet: boolean | undefined): O
 }
 
 /** Whether who's watching has to ask again when the app comes back to the
- *  front: an account on the TV has a code, the TV holds two or more, and the
- *  app was away 15 minutes or more. */
+ *  front: after 15 minutes or more away, or with the clock now before the
+ *  time it was hidden; where an account on the TV has a code, or one the
+ *  server hasn't said of; and where the TV holds two or more, or nobody is
+ *  `open`, so that nothing typed is left standing. */
 export function awayAsks(
   accounts: readonly { lockSet?: boolean }[],
   hiddenAt: number | null,
   now: number,
+  open: boolean,
 ): boolean {
-  return hiddenAt !== null && now - hiddenAt >= AWAY_MS && accounts.length >= 2 && accounts.some((a) => a.lockSet === true);
+  if (hiddenAt === null || (now >= hiddenAt && now - hiddenAt < AWAY_MS)) return false;
+  return (accounts.length >= 2 || !open) && accounts.some((a) => a.lockSet !== false);
 }
 
 /** The minutes a stop of the tries still has to go, rounded up; 0 under a

@@ -23,9 +23,8 @@ test('3.C16: /me says whether the account has a code; a server from before codes
   assert.equal(lockOfMe(200, { sub: 'a', lock: { set: true } }, 'a'), 'set');
   assert.equal(lockOfMe(200, { sub: 'a', lock: { set: false } }, 'a'), 'none');
   assert.equal(lockOfMe(200, { sub: 'a' }, 'a'), 'none');
-  assert.equal(lockOfMe(404, null, 'a'), 'none');
   assert.equal(lockOfMe(200, { sub: 'b', lock: { set: false } }, 'a'), 'noAnswer');
-  for (const [status, body] of [[500, {}], [200, null], [200, { sub: 'a', lock: {} }], [200, { sub: 'a', lock: null }]] as const) {
+  for (const [status, body] of [[404, null], [404, { error: 'not_found' }], [500, {}], [200, null], [200, { sub: 'a', lock: {} }], [200, { sub: 'a', lock: null }]] as const) {
     assert.equal(lockOfMe(status, body, 'a'), 'noAnswer', `${status} ${JSON.stringify(body)}`);
   }
 });
@@ -128,6 +127,23 @@ test('3.C16: a check not answered in its time is no answer', async () => {
   assert.deepEqual(slow.got(), { kind: 'noAnswer' });
 });
 
+test('3.C16: a sign-in renewed past the time limit sends no code any more', async () => {
+  let renewed: (how: Renewal) => void = () => undefined;
+  let sent = 0;
+  let limit: () => void = () => undefined;
+  const answer = checkCode(
+    async () => (sent++, { kind: 'refused' }),
+    () => new Promise<Renewal>((done) => (renewed = done)),
+    (_ms, then) => ((limit = then), () => undefined),
+  );
+  await new Promise((done) => setTimeout(done, 0));
+  limit();
+  renewed('renewed');
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(await answer, { kind: 'noAnswer' });
+  assert.equal(sent, 1);
+});
+
 test('3.C16: what choosing an account comes to; without the server only one whose last answer said no code opens', () => {
   assert.equal(openingOf('set', false), 'code');
   assert.equal(openingOf('none', true), 'open');
@@ -139,11 +155,19 @@ test('3.C16: what choosing an account comes to; without the server only one whos
 
 test('3.C16: back after 15 minutes or more, who\'s watching asks again where an account has a code and the TV holds two', () => {
   const two = [{ lockSet: false }, { lockSet: true }];
-  assert.equal(awayAsks(two, 0, AWAY_MS), true);
-  assert.equal(awayAsks(two, 0, AWAY_MS - 1), false);
-  assert.equal(awayAsks(two, null, AWAY_MS), false);
-  assert.equal(awayAsks([{ lockSet: true }], 0, AWAY_MS), false, 'a TV with one account asks nothing');
-  assert.equal(awayAsks([{ lockSet: false }, {}], 0, AWAY_MS), false);
+  assert.equal(awayAsks(two, 0, AWAY_MS, true), true);
+  assert.equal(awayAsks(two, 0, AWAY_MS - 1, true), false);
+  assert.equal(awayAsks(two, null, AWAY_MS, true), false);
+  assert.equal(awayAsks([{ lockSet: true }], 0, AWAY_MS, true), false, 'the one account, open, asks nothing');
+  assert.equal(awayAsks([{ lockSet: true }], 0, AWAY_MS, false), true, 'nobody open: what was typed goes');
+  assert.equal(awayAsks([{ lockSet: false }, { lockSet: false }], 0, AWAY_MS, true), false);
+  assert.equal(awayAsks([{ lockSet: false }, {}], 0, AWAY_MS, true), true, 'a code the server has not said of counts');
+});
+
+test('3.C16: a clock set back while the app was away asks', () => {
+  const two = [{ lockSet: false }, { lockSet: true }];
+  assert.equal(awayAsks(two, AWAY_MS, AWAY_MS - 1, true), true);
+  assert.equal(awayAsks(two, AWAY_MS, AWAY_MS, true), false);
 });
 
 test('3.5.5: the seconds of a stop, rounded up to minutes; under 60 none', () => {

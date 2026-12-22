@@ -20,6 +20,9 @@ import {
 
 const INSTALLATION_KEY = 'chino.installation';
 
+/** The id as made in this run, for a TV whose storage takes nothing. */
+let madeNow: string | null = null;
+
 /** This installation of the app, as the server counts wrong codes by it: made
  *  once, and kept over sign-outs and another server. */
 function installationId(): string {
@@ -29,15 +32,17 @@ function installationId(): string {
   } catch {
     /* storage disabled: one for this run */
   }
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  const made = installationIdOf(bytes);
+  if (!madeNow) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    madeNow = installationIdOf(bytes);
+  }
   try {
-    localStorage.setItem(INSTALLATION_KEY, made);
+    localStorage.setItem(INSTALLATION_KEY, madeNow);
   } catch {
     /* as above */
   }
-  return made;
+  return madeNow;
 }
 
 /** setTimeout, giving what stops it. */
@@ -76,10 +81,10 @@ export function learnLock(sub: string): Promise<LockLearned> {
 }
 
 /** What choosing the account `sub` comes to. One whose sign-in has ended is
- *  signed in again; a TV with one account asks for no code. */
+ *  signed in again. The last account on the TV is asked for its code as any
+ *  other: whoever stands before who's watching may not be its person. */
 export async function howToOpen(sub: string): Promise<Opening> {
   if (authStore.getAccounts().find((a) => a.sub === sub)?.ended) return 'signIn';
-  if (authStore.getAccounts().length < 2) return 'open';
   const learned = await learnLock(sub);
   return openingOf(learned, authStore.getAccounts().find((a) => a.sub === sub)?.lockSet);
 }

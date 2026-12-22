@@ -45,26 +45,35 @@ export default function AccountPickerScreen(): JSX.Element {
   const wanted = useRef<string | null>(null);
   const shown = lastUsedFirst(accounts);
 
+  /** Something else was asked for: an account still being opened isn't. */
+  const leaveOpening = (): void => {
+    wanted.current = null;
+    setOpening(null);
+  };
+
   // Back after 15 minutes away (@/App): nobody is open. Closed only here, once
   // the screen that was open has gone and sent what it had to as its account.
+  // What was asked here goes too, with the digits typed into it.
   useEffect(() => {
     if (window.location.search !== '?lock') return;
     authStore.close();
+    leaveOpening();
+    const asked = asking ?? removing;
+    if (asked) setFocusAt(asked.sub);
+    setAsking(null);
+    setRemoving(null);
     replace('/who');
   }, [path]);
 
   // What the server says of each account's code, asked as the screen opens.
   useEffect(() => {
     let here = true;
-    const held = authStore.getAccounts();
-    if (held.length > 1) {
-      for (const { sub, ended } of held) {
-        // An ended sign-in can't ask: choosing it signs in again.
-        if (ended) continue;
-        void learnLock(sub).then((learned) => {
-          if (here) setUnanswered((was) => ({ ...was, [sub]: learned === 'noAnswer' }));
-        });
-      }
+    for (const { sub, ended } of authStore.getAccounts()) {
+      // An ended sign-in can't ask: choosing it signs in again.
+      if (ended) continue;
+      void learnLock(sub).then((learned) => {
+        if (here) setUnanswered((was) => ({ ...was, [sub]: learned === 'noAnswer' }));
+      });
     }
     return () => {
       here = false;
@@ -80,7 +89,9 @@ export default function AccountPickerScreen(): JSX.Element {
 
   useRemoteKey(
     TVKey.BACK,
-    () => {
+    (e) => {
+      // A held RETURN is one press: what it closed stays the only thing.
+      if (e.repeat) return;
       if (removing) {
         setRemoving(null);
         setFocusAt(removing.sub);
@@ -112,12 +123,6 @@ export default function AccountPickerScreen(): JSX.Element {
     else if (how === 'code') setAsking(authStore.getAccounts().find((a) => a.sub === sub) ?? null);
     else if (how === 'signIn') navigate('/who/add');
     else setUnanswered((was) => ({ ...was, [sub]: true }));
-  };
-
-  /** Something else was asked for: an account still being opened isn't. */
-  const leaveOpening = (): void => {
-    wanted.current = null;
-    setOpening(null);
   };
 
   const closeCode = (sub: string): void => {
@@ -152,12 +157,7 @@ export default function AccountPickerScreen(): JSX.Element {
             busy={opening === account.sub}
             // Without the server an account with a code can't be chosen; one
             // whose last answer was no code opens as with it (3.5.5).
-            needsServer={
-              accounts.length > 1 &&
-              unanswered[account.sub] === true &&
-              account.lockSet !== false &&
-              account.sub !== open?.sub
-            }
+            needsServer={unanswered[account.sub] === true && account.lockSet !== false && account.sub !== open?.sub}
             onSelect={() => void pick(account.sub)}
             onRemove={() => {
               leaveOpening();
