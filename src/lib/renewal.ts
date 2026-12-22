@@ -37,6 +37,16 @@ export const LONGEST_PAUSE_MS = 60_000;
  */
 export const RENEWAL_LIMIT_MS = 3 * 60_000;
 
+/**
+ * A request may go with the network, and nothing says so. Where the network was
+ * lost and is back while a renewal is under way, a new one goes this long after
+ * the return, or after the renewal is as old as a request may get
+ * (HEADERS_LIMIT_MS), whichever is later: one for that loss. The first is not
+ * aborted and still heard. The new one carries the same token, with the
+ * trade-off of the limit: the age and this pause give the first time to answer.
+ */
+export const AFTER_RETURN_MS = 10_000;
+
 interface Waiting {
   /** The last pause; 0 before the first. */
   pause: number;
@@ -129,17 +139,30 @@ function within<T>(run: Promise<T>, ms: number, late: () => T): Promise<T> {
   });
 }
 
+/** The renewal under way for an account. */
+interface Underway {
+  sent: string;
+  heard: Promise<Renewed>;
+  /** The network was lost and is back. */
+  networkBack(): void;
+}
+
 /**
  * The renewals of the accounts' sign-ins. One is under way at a time for a
  * refresh token: who asks meanwhile gets it too. It is waited for as long as a
- * request may take, then it counts as not answered - but it stays under way
- * until it ends or RENEWAL_LIMIT_MS have passed, so its late answer is kept and
- * no second one carries the same token. An answer is taken only while the
- * account still holds the token it was made with, the late answer of one given
- * up at the limit too.
+ * request may take, then it counts as not answered - but it stays under way, so
+ * its late answer is kept and no second one carries the same token, until it
+ * ends, RENEWAL_LIMIT_MS have passed, or the network's return replaces it
+ * (AFTER_RETURN_MS). An answer is taken only while the account still holds the
+ * token it was made with, that of one given up or replaced too; of two that
+ * bring tokens, the later request's wins.
  */
 export class Renewals<T> {
-  private readonly underway = new Map<string, { sent: string; heard: Promise<Renewed> }>();
+  private readonly underway = new Map<string, Underway>();
+  // The refresh token a renewal last kept, by account, and which request
+  // brought it, counted as they were sent.
+  private readonly kept = new Map<string, { token: string | undefined; nth: number }>();
+  private requests = 0;
   // The refresh token the service refused, by account: never sent again.
   private readonly refused = new Map<string, string>();
   private readonly retries = new Retries((sub) => void this.renew(sub));
@@ -157,12 +180,35 @@ export class Renewals<T> {
     }
     const under = this.underway.get(sub);
     if (under && under.sent === sent) return under.heard;
-    const run = this.parts.send(sent).then((answer) => this.took(sub, sent, answer));
+    const nth = ++this.requests;
+    const run = this.parts.send(sent).then((answer) => this.took(sub, sent, nth, answer));
+    // For the network's return (AFTER_RETURN_MS): the new one goes once this
+    // one is old enough and the return has come, in either order.
+    let old = false;
+    let returned = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const sendAgain = (): void => {
+      if (!old || !returned || again !== undefined) return;
+      again = setTimeout(() => {
+        if (this.underway.get(sub) !== entry || this.parts.held(sub)?.refreshToken !== sent) return;
+        this.underway.delete(sub);
+        void this.renew(sub);
+      }, AFTER_RETURN_MS);
+    };
     const heard = within(run, HEADERS_LIMIT_MS, (): Renewed => {
+      old = true;
+      sendAgain();
       if (this.parts.held(sub)?.refreshToken === sent) this.retries.noAnswer(sub);
       return { token: null, failed: 'unanswered' };
     });
-    const entry = { sent, heard };
+    const entry: Underway = {
+      sent,
+      heard,
+      networkBack: () => {
+        returned = true;
+        sendAgain();
+      },
+    };
     this.underway.set(sub, entry);
     // At the limit it is given up: a try is set up, and `run` is still heard.
     const limit = setTimeout(() => {
@@ -172,18 +218,26 @@ export class Renewals<T> {
     }, RENEWAL_LIMIT_MS);
     const over = (): void => {
       clearTimeout(limit);
+      clearTimeout(again);
       if (this.underway.get(sub) === entry) this.underway.delete(sub);
     };
     void run.then(over, over);
     return heard;
   }
 
-  private took(sub: string, sent: string, answer: Answer<T>): Renewed {
-    if (answer === 'refused') this.refused.set(sub, sent);
+  private took(sub: string, sent: string, nth: number, answer: Answer<T>): Renewed {
     const held = this.parts.held(sub);
+    const last = this.kept.get(sub);
+    // Whether what the account holds is what a renewal brought.
+    const renewed = !!held && !!last && last.token === held.refreshToken;
+    // A later request's tokens are held: this one says nothing more.
+    if (held && last && renewed && nth < last.nth) return { token: held.accessToken };
+    if (answer === 'refused') this.refused.set(sub, sent);
+    const tokens = answer !== null && answer !== 'refused' && answer !== 'unaccepted';
     // The account left, or signed in again meanwhile: the answer is about a
-    // sign-in that is gone.
-    if (!held || held.refreshToken !== sent) return { token: held?.accessToken ?? null };
+    // sign-in that is gone. Tokens also replace those an earlier request with
+    // the same token brought.
+    if (!held || (held.refreshToken !== sent && !(tokens && renewed))) return { token: held?.accessToken ?? null };
     // Not accepted keeps the sign-in too, and is tried again in the same way.
     if (answer === null || answer === 'unaccepted') {
       this.retries.noAnswer(sub);
@@ -195,6 +249,7 @@ export class Renewals<T> {
     this.retries.answered(sub);
     if (answer === 'refused') return { token: null };
     const token = this.parts.keep(sub, answer);
+    this.kept.set(sub, { token: this.parts.held(sub)?.refreshToken, nth });
     if (failedBefore) this.parts.back();
     return { token };
   }
@@ -209,8 +264,11 @@ export class Renewals<T> {
     return this.retries.waiting(sub);
   }
 
-  /** The network is back: what waits for an answer is asked again at once. */
+  /** The network, lost, is back: what waits for an answer is asked again at
+   *  once, what is under way a while later (AFTER_RETURN_MS). */
   networkBack(): void {
+    // First what is open now: a try the return sets off went after the loss.
+    for (const open of Array.from(this.underway.values())) open.networkBack();
     this.retries.networkBack();
   }
 }

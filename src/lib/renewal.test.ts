@@ -526,6 +526,201 @@ test("the limit of an old sign-in's renewal leaves the new one's under way", asy
   assert.deepEqual(s.sent, ['refresh-1', 'signed-in-refresh']);
 });
 
+// The network lost and back while a renewal is under way.
+
+for (const abortController of [true, false]) {
+  const on = abortController ? 'with AbortController' : 'without AbortController';
+  for (const [back, mended] of [
+    [10, 40],
+    [40, 50],
+    [100, 110],
+  ]) {
+    test(`a renewal lost with the network, back after ${back} s, is mended after ${mended} s (${on})`, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      engine(t, abortController);
+      const signals: (AbortSignal | null | undefined)[] = [];
+      t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+        signals.push(init.signal);
+        if (signals.length > 1) {
+          return Promise.resolve(Response.json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 }));
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      });
+      const tv = onATv();
+      void tv.renewals.renew('a');
+      await pass(t, back * 1_000);
+      tv.renewals.networkBack();
+      await pass(t, (mended - back) * 1_000 - 1_000);
+      assert.equal(signals.length, 1);
+      await pass(t, 1_000);
+      assert.equal(signals.length, 2);
+      assert.equal(tv.kept.a.refreshToken, 'refresh-2');
+      assert.notEqual(signals[0]?.aborted, true, 'the first one is left open');
+      await pass(t, 2 * LIMIT);
+      assert.equal(signals.length, 2);
+      assert.equal(tv.renewals.waiting('a'), false);
+    });
+  }
+}
+
+test('one more per loss, however often the network says it is back meanwhile', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  s.renew();
+  await pass(t, 40_000);
+  s.renewals.networkBack();
+  await pass(t, 5_000);
+  s.renewals.networkBack();
+  await pass(t, 4_000);
+  assert.equal(s.sent.length, 1);
+  await pass(t, 1_000);
+  assert.equal(s.sent.length, 2);
+  await pass(t, 60_000);
+  assert.equal(s.sent.length, 2);
+  // Lost and back once more: the one under way now is old enough.
+  s.renewals.networkBack();
+  await pass(t, 10_000);
+  assert.equal(s.sent.length, 3);
+});
+
+test('a renewal answered before the new one would go sends nothing more', async (t) => {
+  for (const answer of [NEW, 'refused'] as const) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const s = signIns();
+    s.renew();
+    await pass(t, 40_000);
+    s.renewals.networkBack();
+    await pass(t, 9_000);
+    s.answers[0](answer);
+    await pass(t, 60_000);
+    assert.deepEqual(s.sent, ['refresh-1'], JSON.stringify(answer));
+    t.mock.timers.reset();
+  }
+});
+
+test('the network back after a sign-in is gone sends nothing for it', async (t) => {
+  for (const now of [undefined, { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' }]) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const s = signIns();
+    s.renew();
+    await pass(t, 40_000);
+    s.renewals.networkBack();
+    s.kept.a = now;
+    if (now) s.renewals.signedIn('a');
+    await pass(t, 60_000);
+    assert.deepEqual(s.sent, ['refresh-1']);
+    t.mock.timers.reset();
+  }
+});
+
+test("the try the network's return sets off is not one the loss may have taken", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  s.renew();
+  s.answers[0](null);
+  await settle();
+  s.renewals.networkBack();
+  assert.equal(s.sent.length, 2, 'at once, as nothing is under way');
+  await pass(t, 60_000);
+  assert.equal(s.sent.length, 2);
+});
+
+/** Two renewals with refresh-1 under way, the second sent after the network
+ *  returned, or after the first one's limit. */
+async function twoOpen(t: TestContext, after: 'the network returns' | 'the limit') {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = signIns();
+  s.renew();
+  if (after === 'the limit') {
+    await pass(t, LIMIT);
+    s.renew();
+  } else {
+    s.renewals.networkBack();
+    await pass(t, 40_000);
+  }
+  assert.deepEqual(s.sent, ['refresh-1', 'refresh-1']);
+  return s;
+}
+
+const NEWER: New = { access: 'access-3', refresh: 'refresh-3' };
+
+for (const after of ['the network returns', 'the limit'] as const) {
+  test(`two answers in every order, the second sent after ${after}: the later request's token wins`, async (t) => {
+    const kinds = ['token', 'refused', 'unaccepted', null] as const;
+    for (const between of ['nothing', 'left', 'signed in']) {
+      for (const order of [[0, 1], [1, 0]]) {
+        for (const first of kinds) {
+          for (const second of kinds) {
+            const row = `${between}, answered ${order.join(' then ')}: first ${first}, second ${second}`;
+            const s = await twoOpen(t, after);
+            const signedIn = { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' };
+            if (between === 'left') s.kept.a = undefined;
+            if (between === 'signed in') {
+              s.kept.a = signedIn;
+              s.renewals.signedIn('a');
+            }
+            for (const i of order) {
+              const kind = i ? second : first;
+              s.answers[i](kind === 'token' ? (i ? NEWER : NEW) : kind);
+              await settle();
+            }
+            if (between === 'left') assert.equal(s.kept.a, undefined, row);
+            else if (between === 'signed in') assert.deepEqual(s.kept.a, signedIn, row);
+            else {
+              const held = second === 'token' ? 'refresh-3' : first === 'token' ? 'refresh-2' : 'refresh-1';
+              assert.equal(s.kept.a?.refreshToken, held, row);
+              if (held !== 'refresh-1') assert.equal(s.renewals.waiting('a'), false, row);
+            }
+            t.mock.timers.reset();
+          }
+        }
+      }
+    }
+  });
+}
+
+test('where the service keeps the refresh token, the later request still wins', async (t) => {
+  const old: New = { access: 'access-old', refresh: 'refresh-1' };
+  const young: New = { access: 'access-new', refresh: 'refresh-1' };
+  for (const order of [[0, 1], [1, 0]]) {
+    const s = await twoOpen(t, 'the network returns');
+    for (const i of order) {
+      s.answers[i](i ? young : old);
+      await settle();
+    }
+    assert.equal(s.kept.a?.accessToken, 'access-new', order.join(' then '));
+    t.mock.timers.reset();
+  }
+  // Nor does the first one's failure, after the second's token, set up a try.
+  for (const failed of [null, 'unaccepted', 'refused'] as const) {
+    const s = await twoOpen(t, 'the network returns');
+    s.answers[1](young);
+    await settle();
+    s.answers[0](failed);
+    await pass(t, LIMIT);
+    assert.equal(s.renewals.waiting('a'), false, String(failed));
+    assert.equal(s.sent.length, 2, String(failed));
+    s.renew();
+    assert.equal(s.sent.length, 3, `${failed}: the token is still sent`);
+    t.mock.timers.reset();
+  }
+});
+
+test("a later renewal's tokens are not replaced by an earlier one's", async (t) => {
+  const s = await twoOpen(t, 'the network returns');
+  s.answers[0](NEW);
+  await settle();
+  s.renew();
+  assert.deepEqual(s.sent, ['refresh-1', 'refresh-1', 'refresh-2']);
+  s.answers[2]({ access: 'access-4', refresh: 'refresh-4' });
+  await settle();
+  s.answers[1](NEWER);
+  await settle();
+  assert.equal(s.kept.a?.refreshToken, 'refresh-4');
+});
+
 test('the limit passing for a sign-in that is gone sends nothing more', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const now of [undefined, { accessToken: 'signed-in', refreshToken: 'signed-in-refresh' }]) {
