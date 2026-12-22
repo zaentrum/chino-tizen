@@ -367,6 +367,8 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
   // The viewer pressed play on a player whose session had ended: it goes on
   // playing, not paused as it stood.
   const wakingRef = useRef(false);
+  // Whether the title has shown a picture, in any of its starts.
+  const pictureRef = useRef(false);
   const leftRef = useRef(false);
 
   /** Keeps where the player on the screen stands, for the next one. */
@@ -399,6 +401,7 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
         if (player && !player.started()) shownRef.current = false;
       },
       resumeNow: () => !playerRef.current?.started(),
+      shown: () => pictureRef.current,
     },
   );
   const parked = state.kind === 'parked';
@@ -445,6 +448,7 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
       kept={kept}
       renewedAtRef={renewedAtRef}
       troubleRef={troubleRef}
+      pictureRef={pictureRef}
       handleRef={playerRef}
       session={session}
       pass={session?.pass() ?? null}
@@ -531,6 +535,7 @@ function Player({
   kept,
   renewedAtRef,
   troubleRef,
+  pictureRef,
   handleRef,
   session,
   pass,
@@ -541,6 +546,8 @@ function Player({
   kept: KeptChoices | null;
   renewedAtRef: MutableRefObject<number | null>;
   troubleRef: MutableRefObject<Trouble>;
+  /** Set at the first picture anyone could see. */
+  pictureRef: MutableRefObject<boolean>;
   handleRef: MutableRefObject<PlayerHandle | null>;
   session: PlaySession | null;
   /** The pass of the session open as this player starts; null without one. */
@@ -883,6 +890,7 @@ function Player({
         player.pause();
       }
       firstFrameRef.current = true;
+      if (document.visibilityState !== 'hidden') pictureRef.current = true;
       troubleRef.current.unchecked = troubleRef.current.waited = 0;
       setFirstFrame(true);
       setBuffering(false);
@@ -976,8 +984,12 @@ function Player({
       setLoading(false);
       setBuffering(false);
     };
-    // The same play again, from where it stands.
-    const startAgain = () => goOn({ at: stand().at, paused: stand().paused });
+    // The same play again, from where it stands. A hidden app opens nothing:
+    // the picture stays, and the viewer plays on.
+    const startAgain = () => {
+      goOn({ at: stand().at, paused: stand().paused });
+      if (!wentOnRef.current && document.visibilityState === 'hidden') waitForViewer();
+    };
     // Why the engine gave up, by what the master answers.
     function lookInto(answer: MasterAnswer): void {
       const inSession = !!session && !!passRef.current;

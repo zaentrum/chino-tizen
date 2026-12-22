@@ -879,6 +879,103 @@ test('a beat on its way as the session is opened anew: what it answers of the ol
   p.close();
 });
 
+for (const shown of [false, true]) {
+  test(`hidden ${shown ? 'after' : 'before'} the first picture: ${shown ? 'the limit is not applied' : 'the limit applies'} as the title comes back`, async (t) => {
+    clock(t);
+    const srv = server();
+    const { p } = player(srv);
+    await p.start({ itemId: 'title-1' });
+    p.release(shown);
+    await settle();
+    srv.answer = (a) => (a.method === 'POST' ? FULL : undefined);
+    p.returned();
+    p.resume();
+    await settle();
+    assert.equal(p.state.kind, shown ? 'none' : 'busy');
+    p.close();
+  });
+}
+
+test('a session handed over to a player built while the app is hidden: its title never played, and the limit applies once back', async (t) => {
+  clock(t);
+  const srv = server();
+  const shared = handover();
+  const before = player(srv, { handover: shared });
+  await before.p.start({ itemId: 'title-1' });
+  before.p.handOver();
+  before.p.close();
+  const { p } = player(srv, { handover: shared });
+  p.release();
+  await p.start({ itemId: 'title-2' });
+  await settle();
+  srv.answer = (a) => (a.method === 'POST' ? FULL : undefined);
+  p.returned();
+  p.resume();
+  await settle();
+  assert.equal(p.state.kind, 'busy');
+  p.close();
+});
+
+for (const first of ['the beat', 'the opening']) {
+  test(`an admin's stop answered to a beat while a session is on its way, ${first} answered first: stopped`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    let beat: ((a: Answer) => void) | null = null;
+    let opening: ((a: Answer) => void) | null = null;
+    const { p } = player(srv);
+    await p.start({ itemId: 'title-1' });
+    srv.answer = (a) => {
+      if (isBeat(a)) return new Promise<Answer>((r) => (beat = r));
+      return a.method === 'POST' ? new Promise<Answer>((r) => (opening = r)) : undefined;
+    };
+    await pass(30_000);
+    const reopened = p.reopen();
+    await settle();
+    const stop = () => beat!(ended('admin'));
+    const open = () => opening!({ status: 201, body: { id: 's2', stream: 'pass2', beatSeconds: 30 } });
+    for (const answer of first === 'the beat' ? [stop, open] : [open, stop]) {
+      answer();
+      await settle();
+    }
+    await reopened;
+    await settle();
+    assert.equal(p.state.kind, 'stopped');
+    // The session that opened all the same is ended.
+    assert.deepEqual(srv.paths(), ['POST /', 'POST /s1/beat', 'POST /', 'DELETE /s2']);
+    p.close();
+  });
+}
+
+test('a first opening that was overtaken by a newer one: the title plays, and it is asked again with growing pauses, only while it plays', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let overtaken = true;
+  srv.answer = (a) => (overtaken && a.method === 'POST' ? ended('self') : undefined);
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'none' });
+  await pass(4_999);
+  assert.equal(srv.openings().length, 1);
+  await pass(1);
+  assert.equal(srv.openings().length, 2);
+  await pass(9_999);
+  assert.equal(srv.openings().length, 2);
+  await pass(1);
+  assert.equal(srv.openings().length, 3);
+  // A paused player takes no place.
+  at.report = { state: 'paused' };
+  await pass(120_000);
+  assert.equal(srv.openings().length, 3);
+  at.report = { state: 'playing' };
+  overtaken = false;
+  await pass(60_000);
+  assert.equal(p.state.kind, 'open');
+  // It showed nothing and ended nothing.
+  assert.equal(at.states.some((s) => s.kind === 'stopped'), false);
+  assert.equal(srv.asked.some((a) => a.method === 'DELETE'), false);
+  p.close();
+});
+
 test('a stream an admin stopped while a session was on its way stays stopped', async (t) => {
   clock(t);
   const srv = server();

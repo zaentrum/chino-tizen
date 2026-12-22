@@ -44,6 +44,8 @@ export interface PlaySessionScreen {
   /** Whether a session is opened anew as soon as the app is back, not only as
    *  the player plays again. */
   resumeNow: () => boolean;
+  /** Whether it has shown a picture yet. */
+  shown: () => boolean;
 }
 
 export interface PlaySessionHold {
@@ -108,7 +110,7 @@ export function usePlaySession(
         // A player without a session is left as it is; nothing is opened for
         // it either while the app is hidden.
         if (session.holds()) screenRef.current.hide();
-        session.release();
+        session.release(screenRef.current.shown());
         return;
       }
       session.returned();

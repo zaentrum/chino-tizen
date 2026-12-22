@@ -868,3 +868,106 @@ test('in the browser, a request the server could not check is asked again after 
   expect(masters).toEqual(['pass-1', 'pass-1']);
   await expect(page.getByText('Playback failed')).toHaveCount(0);
 });
+
+const elsewhere = (page: Page) => page.getByRole('heading', { name: 'playing elsewhere' });
+
+test('hidden before the first picture, the limit reached meanwhile: the dialog as the app is back', async ({ context, page, baseURL }) => {
+  const s = server();
+  await onTv(context, page, baseURL!, s);
+  await opened(page, 1);
+  await visibility(page, 'hidden');
+  await expect.poll(() => s.ended).toEqual(['s1']);
+  s.refuse.push(busy(1));
+  await visibility(page, 'visible');
+  await expect(elsewhere(page)).toBeVisible();
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+});
+
+test('Zap hidden before its first picture, the limit reached meanwhile: the dialog as the app is back', async ({ context, page, baseURL }) => {
+  const s = zapChannels({ answer: null });
+  await onTv(context, page, baseURL!, s, '/zap');
+  await opened(page, 1);
+  await visibility(page, 'hidden');
+  await expect.poll(() => s.ended).toEqual(['s1']);
+  s.refuse.push(busy(1));
+  await visibility(page, 'visible');
+  await expect(elsewhere(page)).toBeVisible();
+});
+
+test('a title that has played, hidden as it starts anew: it goes on without the dialog', async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 300_000);
+  // A failure with the master there: one start again, not yet at its picture.
+  await fail(page);
+  await opened(page, 2);
+  await visibility(page, 'hidden');
+  await expect.poll(() => s.ended).toEqual(['s1']);
+  s.refuse.push(busy(1));
+  await visibility(page, 'visible');
+  await opened(page, 3);
+  expect(passOf(await lastOpened(page))).toMatch(/^stream-/);
+  await expect(elsewhere(page)).toHaveCount(0);
+});
+
+/** An AVPlay that is still preparing until the test says it is ready. */
+async function slowPrepare(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { webapis: { avplay: { prepareAsync(ok: () => void): void } }; __prepared?: () => void };
+    const real = w.webapis.avplay.prepareAsync;
+    w.webapis.avplay.prepareAsync = (ok) => {
+      w.__prepared = () => real(ok);
+    };
+  });
+}
+
+/** Prepared, and AVPlay says it plays. */
+const prepared = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    (window as unknown as { __prepared?: () => void }).__prepared?.();
+    window.__avplay!.ready();
+  });
+
+for (const sessions of [true, false]) {
+  test(`Zap ${sessions ? 'in' : 'outside'} a session, hidden while a channel is tuning: nothing plays on unseen, and it plays once back`, async ({ context, page, baseURL }) => {
+    const s = zapChannels({ answer: null });
+    if (!sessions) s.answers[SESSIONS] = { status: 404 };
+    await installAvplay(page);
+    await slowPrepare(page);
+    await launch(context, page, baseURL!, { answers: s.answers, path: '/zap' }, false);
+    await opened(page, 1);
+    await visibility(page, 'hidden');
+    if (sessions) await expect.poll(() => s.ended).toEqual(['s1']);
+    else await page.waitForTimeout(300);
+    await prepared(page);
+    expect(await avplayState(page)).toBe('PAUSED');
+    await visibility(page, 'visible');
+    // In a session the channel starts again with the new pass.
+    if (sessions) {
+      await opened(page, 2);
+      await prepared(page);
+    }
+    await expect.poll(() => avplayState(page)).toBe('PLAYING');
+  });
+}
+
+test('Home during the wait for a server that cannot check: no endless wait on return, and the play goes on', async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 300_000);
+  s.dead.set('pass-1', unchecked);
+  await fail(page);
+  await page.waitForTimeout(300);
+  await visibility(page, 'hidden');
+  await expect.poll(() => s.ended).toEqual(['s1']);
+  await page.clock.runFor(2_000);
+  await visibility(page, 'visible');
+  await page.waitForTimeout(300);
+  await expect(page.getByText('Preparing your title…')).toHaveCount(0);
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+  // As after any Home: the viewer plays on.
+  await expectFocused(page, 'Play');
+  await press(page, 'ok');
+  await opened(page, 2);
+  expect(passOf(await lastOpened(page))).toBe('pass-2');
+  await stream(page, 300_000);
+  expect(await avplayState(page)).toBe('PLAYING');
+});

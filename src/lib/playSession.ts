@@ -331,9 +331,12 @@ export class PlaySession {
     await Promise.resolve();
     if (this.closed) return;
     if (this.takeUp()) {
-      // Handed to a player nobody sees: ended like any other.
-      if (this.away) this.drop();
-      else void this.beat();
+      // Handed to a player nobody sees: ended like any other, and its title has
+      // shown nothing.
+      if (this.away) {
+        this.held = false;
+        this.drop();
+      } else void this.beat();
       return;
     }
     await this.reopen();
@@ -491,6 +494,12 @@ export class PlaySession {
         // A 404 without that code is of a server from before the sessions.
         keepers.delete(base);
       }
+      // Overtaken by a newer opening of this TV: nothing is shown or ended, and
+      // it is asked for again as a lost session is.
+      if (r.status === 410 && j.error === 'session_ended' && j.by === 'self') {
+        keepers.add(base);
+        return { kind: 'none', unanswered: true };
+      }
       return { kind: 'none', unanswered: r.status >= 500 };
     } catch {
       return { kind: 'none', unanswered: true };
@@ -540,11 +549,15 @@ export class PlaySession {
   }
 
   /** The app is hidden: the session ends now, nothing beats, and nothing is
-   *  opened until the app is back (returned) and the player plays (resume). */
-  release(): void {
+   *  opened until the app is back (returned) and the player plays (resume).
+   *  `shown`: whether the title has shown a picture. One that has not is asked
+   *  for again as it is opened, the limit included. */
+  release(shown = true): void {
     if (this.closed || this.away) return;
     this.away = true;
     this.stopTimers();
+    // A lost session is still wanted back: only one that goes now is let go.
+    if (!shown && this.state.kind !== 'none') this.held = false;
     this.drop();
   }
 
@@ -638,7 +651,12 @@ export class PlaySession {
       return 'unknown';
     }
     const { r, ended } = answer;
-    // An answer for a session that is not the current one says nothing: one
+    // An admin's stop holds, whatever became of the session meanwhile.
+    if (ended.by === 'admin' && !this.closed) {
+      if (this.session && this.session !== s) this.end(this.session.id);
+      return this.ended(s, ended, false);
+    }
+    // Any other answer for a session that is not the current one says nothing: one
     // that is being replaced - the server ends it as it opens the next - no
     // more than one that was let go.
     if (this.session !== s || this.closed || this.opening) return 'unknown';

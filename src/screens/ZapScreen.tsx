@@ -184,6 +184,8 @@ export default function ZapScreen(): JSX.Element {
     setAgain((n) => n + 1);
   };
   const hiddenRef = useRef(false);
+  // Whether any channel of this visit has shown a picture.
+  const pictureRef = useRef(false);
   const { state, session } = usePlaySession('zap', active ? { itemId: active.item.id } : null, {
     renew: startAgain,
     hide: () => {
@@ -198,6 +200,7 @@ export default function ZapScreen(): JSX.Element {
     },
     // Zap plays by itself: its session opens again as the app is back.
     resumeNow: () => true,
+    shown: () => pictureRef.current,
   });
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -398,16 +401,26 @@ export default function ZapScreen(): JSX.Element {
     const player = createPlayer(stage);
     playerRef.current = player;
 
+    // AVPlay plays as soon as it is prepared: a channel tuned while the app is
+    // hidden is paused as it says so.
+    const pauseUnseen = (): boolean => {
+      if (document.visibilityState !== 'hidden') return false;
+      hiddenRef.current = true;
+      player.pause();
+      return true;
+    };
+
     // First decoded frame → drop the cold-start backdrop so live video shows
     // through. Reset the dead-channel guard on any successful first frame.
     const offFrame = player.on('firstframe', () => {
       setFirstFrame(true);
       deadCountRef.current = 0;
       troubleRef.current.unchecked = 0;
+      if (!pauseUnseen()) pictureRef.current = true;
     });
     const offPlaying = player.on('playing', () => {
       deadCountRef.current = 0;
-      sessionRef.current?.resume();
+      if (!pauseUnseen()) sessionRef.current?.resume();
     });
     const offTime = player.on('timeupdate', () => sessionRef.current?.tick());
     // Dead channel (404 master / no playable asset) → auto-skip to the next,
