@@ -537,6 +537,41 @@ function zapServer(): Server {
   return s;
 }
 
+/** Zap whose channels have masters, each answering what `master.answer` says
+ *  (null: a playlist). */
+function zapChannels(master: { answer: Answer | null }): Server {
+  const s = zapServer();
+  for (let i = 1; i <= 8; i++) {
+    s.answers[`/api/v1/items/film-${i}/play/master.m3u8`] = () =>
+      master.answer ?? { raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' };
+  }
+  return s;
+}
+
+/** The channel of the address loaded last. */
+const channel = async (page: Page): Promise<string> => new URL(await lastOpened(page), 'http://test').pathname.split('/')[4];
+
+test('Zap: a pass the server refuses is renewed once, not without end', async ({ context, page, baseURL }) => {
+  const master: { answer: Answer | null } = { answer: null };
+  const s = zapChannels(master);
+  await onTv(context, page, baseURL!, s, '/zap');
+  await opened(page, 1);
+  master.answer = { status: 401 };
+  await fail(page);
+  await opened(page, 2);
+  expect(s.openings).toHaveLength(2);
+  const first = await channel(page);
+  // The new pass is refused as well: the channel is given up, and the next.
+  await fail(page);
+  await opened(page, 3);
+  expect(await channel(page)).not.toBe(first);
+  for (let n = 4; n <= 6; n++) {
+    await fail(page);
+    await opened(page, n);
+  }
+  expect(s.openings).toHaveLength(2);
+});
+
 test('a visit to Zap is one session: its channels carry the pass, and each is named at once', async ({ context, page, baseURL }) => {
   const s = zapServer();
   await onTv(context, page, baseURL!, s, '/zap');

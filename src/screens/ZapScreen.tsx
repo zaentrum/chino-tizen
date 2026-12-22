@@ -172,9 +172,10 @@ export default function ZapScreen(): JSX.Element {
   const goOnRef = useRef<{ entry: ZapEntry; sec: number } | null>(null);
   // Moves to load the channel on screen once more.
   const [again, setAgain] = useState(0);
-  const troubleRef = useRef<{ unchecked: number; restartedAt: number | null }>({
+  const troubleRef = useRef<{ unchecked: number; restartedAt: number | null; renewedAt: number | null }>({
     unchecked: 0,
     restartedAt: null,
+    renewedAt: null,
   });
   const startAgain = (): void => {
     const entry = historyRef.current[cursorRef.current];
@@ -301,8 +302,14 @@ export default function ZapScreen(): JSX.Element {
       const trouble = troubleRef.current;
       const now = performance.now();
       if (answer.status === 410) void held.gone(answer.ended);
-      else if (answer.status === 401) void held.reopen();
-      else if (answer.status === 503 && answer.wait != null && trouble.unchecked < UNCHECKED_WAITS) {
+      else if (answer.status === 401) {
+        // A refused pass is got anew once, as in the player: one refused
+        // again is a channel that does not play.
+        if (mayRenewPass(trouble.renewedAt, now)) {
+          trouble.renewedAt = now;
+          void held.reopen();
+        } else skipDead();
+      } else if (answer.status === 503 && answer.wait != null && trouble.unchecked < UNCHECKED_WAITS) {
         trouble.unchecked += 1;
         window.setTimeout(() => {
           if (urlRef.current === url) startAgain();
