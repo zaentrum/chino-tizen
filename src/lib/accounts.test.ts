@@ -2,7 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Account } from '../auth/types.ts';
-import { atStart, closed, lastUsedFirst, opened, withAccount, withLock, type AccountsState } from './accounts.ts';
+import {
+  atStart,
+  closed,
+  ended,
+  lastUsedFirst,
+  opened,
+  withAccount,
+  withLock,
+  withoutAccount,
+  type AccountsState,
+} from './accounts.ts';
 
 // The accounts on the TV and which of them is open (docs/chino, 3.1, 3.5).
 
@@ -61,4 +71,29 @@ test('3.5.5: whether an account has a code is kept with it, also over a new sign
   assert.equal(withLock(locked, 'b', true), locked);
   assert.equal(withLock(locked, 'x', true), locked);
   assert.equal(withAccount(locked, account('b', { accessToken: 'new' }), true, 9).accounts.find((a) => a.sub === 'b')?.lockSet, true);
+});
+
+test('3.C20: the open account gone, nobody is open: no other takes its place', () => {
+  const three = state('b', account('a'), account('b'), account('c'));
+  const gone = withoutAccount(three, 'b');
+  assert.deepEqual(subs(gone.accounts), ['a', 'c']);
+  assert.equal(gone.activeSub, null);
+  // Another account removed leaves the open one open.
+  assert.equal(withoutAccount(three, 'c').activeSub, 'b');
+  assert.equal(withoutAccount(three, 'x'), three);
+});
+
+test('3.C20: an account whose sign-in has ended is kept, closed, and opens only after a new sign-in', () => {
+  const two = state('a', account('a', { lastUsedAt: 4, lockSet: true }), account('b'));
+  const over = ended(two, 'a');
+  assert.deepEqual(subs(over.accounts), ['a', 'b']);
+  assert.equal(over.activeSub, null);
+  assert.equal(over.accounts[0].ended, true);
+  assert.equal(ended(over, 'a'), over);
+  assert.equal(ended(over, 'x'), over);
+  assert.equal(ended(two, 'b').activeSub, 'a');
+  assert.equal(opened(over, 'a', 9), over);
+  const again = withAccount(over, account('a', { accessToken: 'new' }), true, 9);
+  assert.equal(again.activeSub, 'a');
+  assert.deepEqual(again.accounts.find((a) => a.sub === 'a'), account('a', { accessToken: 'new', lastUsedAt: 9, lockSet: true }));
 });

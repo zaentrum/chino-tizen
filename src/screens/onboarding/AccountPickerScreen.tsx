@@ -58,7 +58,9 @@ export default function AccountPickerScreen(): JSX.Element {
     let here = true;
     const held = authStore.getAccounts();
     if (held.length > 1) {
-      for (const { sub } of held) {
+      for (const { sub, ended } of held) {
+        // An ended sign-in can't ask: choosing it signs in again.
+        if (ended) continue;
         void learnLock(sub).then((learned) => {
           if (here) setUnanswered((was) => ({ ...was, [sub]: learned === 'noAnswer' }));
         });

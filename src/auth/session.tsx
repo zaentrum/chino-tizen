@@ -12,7 +12,7 @@ import type { Account, ServerConfig, Tokens } from './types';
 import { Renewals } from '@/lib/renewal';
 import { RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
 import { appNetwork, signInBack } from '@/state/network';
-import { atStart, closed, opened, withAccount, withLock, type AccountsState } from '@/lib/accounts';
+import { atStart, closed, ended, opened, withAccount, withLock, withoutAccount, type AccountsState } from '@/lib/accounts';
 
 // localStorage keys. The server config is written by @/state's
 // serverConfigStore; the session reads it (token endpoint + client id) to
@@ -86,6 +86,7 @@ class AuthStore {
     },
     keep: (sub, tokens) => this.updateTokensFor(sub, tokens)?.accessToken ?? null,
     back: () => signInBack(),
+    ended: (sub) => this.end(sub),
   });
 
   // --- subscription -------------------------------------------------------
@@ -165,21 +166,28 @@ class AuthStore {
     this.persistAndEmit();
   }
 
-  /** Removes an account; if it was active, falls back to the first remaining.
-   *  Mirrors AccountStore.remove. */
+  /** Removes an account; if it was active, nobody is (@/lib/accounts
+   *  withoutAccount). */
   remove(sub: string): void {
-    const accounts = this.blob.accounts.filter((a) => a.sub !== sub);
-    const activeSub =
-      this.blob.activeSub === sub ? (accounts[0]?.sub ?? null) : this.blob.activeSub;
-    this.blob = { accounts, activeSub };
+    const next = withoutAccount(this.blob, sub);
+    if (next === this.blob) return;
+    this.blob = next;
     this.persistAndEmit();
   }
 
-  /** Signs out the active account (removes it). The host routes to onboarding /
-   *  the picker when no account remains. */
+  /** Signs out the active account (removes it). The app then shows who's
+   *  watching, or sign in where no account is left (@/App). */
   signOut(): void {
     const active = this.blob.activeSub;
     if (active) this.remove(active);
+  }
+
+  /** The sign-in of `sub` has ended: closed if it was open. */
+  private end(sub: string): void {
+    const next = ended(this.blob, sub);
+    if (next === this.blob) return;
+    this.blob = next;
+    this.persistAndEmit();
   }
 
   /** Replaces just the token fields on the named account; preserves
@@ -269,7 +277,8 @@ class AuthStore {
       account && !renew && Date.now() < account.expiresAt - REFRESH_SLACK_MS
         ? account.accessToken
         : (await this.renewals.renew(sub)).token;
-    return token ? { token } : null;
+    if (token) return { token };
+    return this.blob.accounts.find((a) => a.sub === sub)?.ended ? 'refused' : null;
   }
 }
 

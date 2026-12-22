@@ -16,6 +16,7 @@ import { TVKey } from '@/tv/keys';
 import { backOrHome, navigate, replace } from '@/router';
 import { leaveApp } from '@/tv/tizen';
 import { serverConfigStore } from '@/state/serverConfig';
+import { forgetServer } from '@/state/forgetServer';
 import { qrModules } from '@/lib/qr';
 
 /** The control that stays on the screen whatever the code does. */
@@ -135,10 +136,11 @@ export default function DeviceCodeScreen({ adding = false }: { adding?: boolean 
   const host = cfg?.apiBase?.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') ?? '';
 
   // change server: back to connect to a server, as settings' does. The code
-  // asked for is this server's, so no more asking after it.
+  // asked for is this server's, so no more asking after it; an account kept
+  // with an ended sign-in goes with the server.
   const changeServer = (): void => {
     running.current?.stop();
-    serverConfigStore.clear();
+    forgetServer();
   };
 
   return (

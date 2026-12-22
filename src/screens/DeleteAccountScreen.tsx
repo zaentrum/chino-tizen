@@ -7,8 +7,8 @@
 //
 // The answers (lib/account.ts): deleted → the account is signed out on this
 // TV (authStore.remove: its tokens go; screens mint their own stream tokens)
-// and the app starts over at '/', in place of this screen — the next
-// account's home, or sign-in when it was the last; refused or not available
+// and the app starts over at '/', in place of this screen — who's watching
+// with nobody open, or sign-in when it was the last; refused or not available
 // here → the reason, and Close; any other → Try Again Later with the server's
 // message, Delete Account still there to try again.
 

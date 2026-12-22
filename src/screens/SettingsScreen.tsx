@@ -42,6 +42,7 @@ import { EnterCodeDialog } from '@/components/EnterCodeDialog';
 import { howToOpen } from '@/state/accountLock';
 import { CODE_WORDS } from '@/lib/accountWords';
 import { serverConfigStore } from '@/state/serverConfig';
+import { forgetServer } from '@/state/forgetServer';
 import {
   bugReporter,
   REPORT_CATEGORIES,
@@ -80,7 +81,7 @@ const AUDIO_LANGS = [{ code: 'orig', name: 'Original' }, ...LANG_CHOICES];
 
 export default function SettingsScreen(): JSX.Element {
   const { settings, set } = useSettings();
-  const { account, accounts, signOut } = useAuth();
+  const { account, signOut } = useAuth();
 
   // At most one overlay is open at a time. BACK closes the open overlay first,
   // then (when none is open) routes back to the previous screen.
@@ -129,13 +130,11 @@ export default function SettingsScreen(): JSX.Element {
     ?.replace(/^https?:\/\//, '')
     .replace(/\/.*$/, '');
 
-  // Change server: the saved server's OIDC issuer no longer matches the next
-  // one, so the existing accounts' tokens are useless — clear both, then drop
+  // Change server: the accounts go with the server (@/state/forgetServer), then
   // back to onboarding (App.tsx renders Add-Server when no server is
   // configured). Mirrors androidtv's onChangeServer contract.
   const changeServer = (): void => {
-    serverConfigStore.clear();
-    for (const a of accounts) authStore.remove(a.sub);
+    forgetServer();
     navigate('/');
   };
 
@@ -269,10 +268,11 @@ export default function SettingsScreen(): JSX.Element {
                   onEnter={() => setOverlay('accounts')}
                   focusKey={SWITCH_ACCOUNT_KEY}
                   autoFocus={fromAddAccount}
+                  once
                 />
-                {/* The next account takes the place of the one signed out,
-                    and the focus stays here: once a press, or a held OK signs
-                    out one account after another. */}
+                {/* Signing out shows who's watching, or sign in, under the
+                    same press: once a press, or a held OK chooses an account
+                    there too. */}
                 <ActionButton
                   label="Sign out"
                   icon={<LogOut className="h-5 w-5" />}
@@ -683,14 +683,16 @@ function DialogRow({
   onEnter,
   autoFocus,
   disabled,
+  once,
 }: {
   label: string;
   sublabel?: string;
   onEnter: () => void;
   autoFocus?: boolean;
   disabled?: boolean;
+  once?: boolean;
 }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus, disabled });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus, disabled, once });
   return (
     <div
       ref={ref}
@@ -848,6 +850,7 @@ function SwitchAccountDialog({ onClose }: { onClose: () => void }): JSX.Element 
           sublabel={unanswered[a.sub] ? CODE_WORDS.needsServer : a.email}
           autoFocus={backTo === null ? i === 0 : a.sub === backTo}
           onEnter={() => void pick(a.sub)}
+          once
         />
       ))}
       <DialogRow

@@ -110,6 +110,9 @@ export interface SignIns<T> {
   keep(sub: string, tokens: T): string | null;
   /** A renewal that had failed for lack of an answer got one. */
   back(): void;
+  /** The service refused the sign-in the account still holds: it is over,
+   *  and only a new one brings a token. */
+  ended(sub: string): void;
 }
 
 /** `run`, or `late()` where it has nothing after `ms`; `run` goes on. */
@@ -193,7 +196,10 @@ export class Renewals<T> {
     // given up at the limit was refused, and then the given-up one answered.
     const failedBefore = this.retries.waiting(sub) || this.refused.get(sub) === sent;
     this.retries.answered(sub);
-    if (answer === 'refused') return { token: null };
+    if (answer === 'refused') {
+      this.parts.ended(sub);
+      return { token: null };
+    }
     const token = this.parts.keep(sub, answer);
     if (failedBefore) this.parts.back();
     return { token };

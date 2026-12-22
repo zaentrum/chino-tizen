@@ -5,7 +5,7 @@
 // is saved or forgotten, which on the start path changes no path:
 //
 //   no server configured        -> AddServerScreen   (sets config, navigate('/'))
-//   no account on the TV        -> DeviceCodeScreen  (device flow, navigate('/'))
+//   no account left on the TV   -> DeviceCodeScreen  (device flow, navigate('/'))
 //   no account open, or /who    -> who's watching (and its add account)
 //   an account open             -> MainApp (route switch + per-screen shell)
 //
@@ -152,7 +152,10 @@ function Root(): JSX.Element {
   let screen: JSX.Element;
   if (!hasServer) screen = <AddServerScreen />;
   else if (auth.status === 'loading') screen = <Spinner fullscreen label="Starting…" />;
-  else if (auth.accounts.length === 0) screen = <DeviceCodeScreen key="sign-in" />;
+  // No account left to choose: none on the TV, or only one whose sign-in has
+  // ended.
+  else if (auth.accounts.length === 0 || (auth.accounts.length === 1 && auth.accounts[0].ended))
+    screen = <DeviceCodeScreen key="sign-in" />;
   else if (route === 'addAccount') screen = <DeviceCodeScreen key="add" adding />;
   else screen = <AccountPickerScreen />;
   return (

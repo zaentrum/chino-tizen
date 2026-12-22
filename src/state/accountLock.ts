@@ -75,9 +75,10 @@ export function learnLock(sub: string): Promise<LockLearned> {
   });
 }
 
-/** What choosing the account `sub` comes to. A TV with one account asks for
- *  nothing. */
+/** What choosing the account `sub` comes to. One whose sign-in has ended is
+ *  signed in again; a TV with one account asks for no code. */
 export async function howToOpen(sub: string): Promise<Opening> {
+  if (authStore.getAccounts().find((a) => a.sub === sub)?.ended) return 'signIn';
   if (authStore.getAccounts().length < 2) return 'open';
   const learned = await learnLock(sub);
   return openingOf(learned, authStore.getAccounts().find((a) => a.sub === sub)?.lockSet);

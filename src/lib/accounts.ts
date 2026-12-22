@@ -13,10 +13,10 @@ export interface AccountsState {
   activeSub: string | null;
 }
 
-/** `sub` is the open account from `at` on; a sub the TV doesn't hold changes
- *  nothing. */
+/** `sub` is the open account from `at` on; a sub the TV doesn't hold, or one
+ *  whose sign-in has ended, changes nothing. */
 export function opened(state: AccountsState, sub: string, at: number): AccountsState {
-  if (!state.accounts.some((a) => a.sub === sub)) return state;
+  if (!state.accounts.some((a) => a.sub === sub && !a.ended)) return state;
   return {
     accounts: state.accounts.map((a) => (a.sub === sub ? { ...a, lastUsedAt: at } : a)),
     activeSub: sub,
@@ -26,6 +26,26 @@ export function opened(state: AccountsState, sub: string, at: number): AccountsS
 /** Nobody is open. */
 export function closed(state: AccountsState): AccountsState {
   return state.activeSub === null ? state : { ...state, activeSub: null };
+}
+
+/** `sub` leaves the TV. Where it was the open one, nobody is: no other account
+ *  takes its place by itself (3.5.5). */
+export function withoutAccount(state: AccountsState, sub: string): AccountsState {
+  if (!state.accounts.some((a) => a.sub === sub)) return state;
+  return {
+    accounts: state.accounts.filter((a) => a.sub !== sub),
+    activeSub: state.activeSub === sub ? null : state.activeSub,
+  };
+}
+
+/** The sign-in service has ended the sign-in of `sub`: the TV keeps the
+ *  account, closed, and a new sign-in opens it again. */
+export function ended(state: AccountsState, sub: string): AccountsState {
+  if (!state.accounts.some((a) => a.sub === sub && !a.ended)) return state;
+  return {
+    accounts: state.accounts.map((a) => (a.sub === sub ? { ...a, ended: true } : a)),
+    activeSub: state.activeSub === sub ? null : state.activeSub,
+  };
 }
 
 /** A sign-in's account: added, or the new tokens of one held. With `open` it
