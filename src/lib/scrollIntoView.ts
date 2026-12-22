@@ -52,6 +52,17 @@ export function scrollAround(el: Element, block: Block): void {
   }
 }
 
+/** Runs `change`, then scrolls the page by as much as `el` moved, so that it
+ *  is where it was on the screen. Where the change took `el` away, nothing. */
+export function keepPlace(el: Element, change: () => void): void {
+  const was = el.getBoundingClientRect().top;
+  change();
+  if (!el.isConnected) return;
+  const by = el.getBoundingClientRect().top - was;
+  const doc = el.ownerDocument;
+  if (by) (doc.scrollingElement ?? doc.documentElement).scrollTop += by;
+}
+
 let options: boolean | null = null;
 
 /** Brings `el` into view. */

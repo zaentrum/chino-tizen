@@ -2,7 +2,7 @@
 // (./scrollIntoView.ts), against stand-ins for the boxes of a page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nearest, readsOptions, scrollAround } from './scrollIntoView.ts';
+import { keepPlace, nearest, readsOptions, scrollAround } from './scrollIntoView.ts';
 
 test('nearest: nothing to scroll for what is in view or covers it', () => {
   assert.equal(nearest(10, 20, 0, 100), 0);
@@ -75,4 +75,37 @@ test("scrollAround: 'end' puts its end at the list's also where it is in view", 
   s.list.scrollTop = 400;
   scrollAround(s.el, 'end');
   assert.equal(s.list.scrollTop, 150);
+});
+
+/** A thing at `top` of a page, which `insert` moves down by what arrives above it. */
+function onPage(top: number) {
+  let above = 0;
+  const page = { scrollTop: 300 };
+  const el = {
+    isConnected: true,
+    ownerDocument: { scrollingElement: page },
+    getBoundingClientRect: () => ({ top: el.isConnected ? top + above - (page.scrollTop - 300) : 0 }),
+  };
+  const insert = (height: number) => {
+    above += height;
+  };
+  return { el: el as unknown as Element & { isConnected: boolean }, page, insert };
+}
+
+test('keepPlace: what arrives above a thing is scrolled past, so the thing stays where it was', () => {
+  const s = onPage(400);
+  keepPlace(s.el, () => s.insert(250));
+  assert.equal(s.page.scrollTop, 550);
+  assert.equal(s.el.getBoundingClientRect().top, 400);
+});
+
+test('keepPlace: what arrives below, or a thing that is gone, scrolls nothing', () => {
+  const below = onPage(400);
+  keepPlace(below.el, () => undefined);
+  assert.equal(below.page.scrollTop, 300);
+  const gone = onPage(400);
+  keepPlace(gone.el, () => {
+    (gone.el as unknown as { isConnected: boolean }).isConnected = false;
+  });
+  assert.equal(gone.page.scrollTop, 300);
 });
