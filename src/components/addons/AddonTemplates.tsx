@@ -23,7 +23,7 @@ import { CARD_LINE, CARD_TITLE, ROW_TITLE } from '@/components/cardFaces';
 import {
   agoText,
   dayText,
-  rowKeys,
+  followRows,
   type Badge,
   type Card,
   type CardRow,
@@ -421,15 +421,18 @@ export function ListTemplate({
   onActions,
   focusFirst,
   picture,
+  keys: followed,
 }: {
   items: ListItem[];
+  /** The rows' keys, followed from read to read; by default as first read. */
+  keys?: readonly string[];
   now: number;
   onOpen?: OnOpen;
   onActions?: OnActions;
   focusFirst?: boolean;
   picture: (path: string) => ReactNode;
 }) {
-  const keys = rowKeys(items);
+  const keys = followed ?? followRows(null, items).keys;
   // The row that last had the focus, and where it stood.
   const focused = useRef<{ key: string; at: number } | null>(null);
   useLayoutEffect(() => {
@@ -467,7 +470,7 @@ export function ListTemplate({
   );
 }
 
-/** The focusKey of the list's row with the key `key` (rowKeys). */
+/** The focusKey of the list's row with the key `key` (followRows). */
 export const ROW_FOCUS = 'list/';
 export const rowFocusKey = (key: string): string => ROW_FOCUS + key;
 

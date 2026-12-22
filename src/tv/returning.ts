@@ -5,7 +5,7 @@
 // it alone: another account chosen meanwhile comes back to a fresh screen.
 import { authStore } from '@/auth/session';
 import { navigate } from '@/router';
-import { GROUP_WITHIN_MS } from '@/lib/contributionContent';
+import { GROUP_WITHIN_MS, type FollowedRows } from '@/lib/contributionContent';
 import { GROUP_AFTER_KEY_MS } from '@/lib/searchGroups';
 import { focusKey, focusedKey } from './focus';
 
@@ -18,6 +18,10 @@ export const RETURN_WITHIN_MS = GROUP_AFTER_KEY_MS + GROUP_WITHIN_MS + 500;
 export interface Left {
   /** The card that was opened, by its focusKey. */
   focus?: string;
+  /** A list's row that was opened: where it stood, and the rows as they were
+   *  followed then (@/lib/contributionContent followRows). */
+  at?: number;
+  rows?: FollowedRows;
   /** Search's words. */
   words?: string;
 }

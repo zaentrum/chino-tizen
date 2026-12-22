@@ -29,8 +29,9 @@
 // row's actions stand over the whole screen; once they go, the focus is back
 // on the button or the row that opened them. Where the content read again
 // after an action took away what had the focus - a button the addon put a
-// status in the place of - the page's first takes it, else the rail; a list's
-// row gone, the row that took its place (@/components/addons/AddonTemplates).
+// status in the place of - the page's first takes it, else the rail, but never
+// a button that destroys without asking; a list's row gone, the row that took
+// its place (@/components/addons/AddonTemplates).
 //
 // A page that shows a progress reads itself again while it is seen (19.8,
 // 19.C21); the focus stays on its row, and a screen reader is told a step
@@ -42,13 +43,13 @@ import { RAIL_HOME_KEY, RAIL_MORE_KEY } from '@/components/SideRail';
 import { AddonQuestion, AddonToaster, AddonWarning, RowActions, useHeard, usePageActions } from '@/components/addons/AddonActions';
 import { AddonBlocks, AddonFailed, PageShown, TRY_AGAIN_KEY, useContentPlace } from '@/components/addons/AddonPlace';
 import { AddonHeading, ROW_FOCUS, rowFocusKey, type OnAction, type OnActions } from '@/components/addons/AddonTemplates';
-import { actionId, questionOf } from '@/lib/contributionActions';
+import { actionId, destroysUnasked, questionOf } from '@/lib/contributionActions';
 import { listFailedSentence, opensOf, pageLookup, reachableOpens, valuesOfRoute } from '@/lib/addonPages';
-import { BLOCKS_AFTER_MS, TV_TIMERS, blocksAfter, rowKeys, type ContentAction, type ListItem } from '@/lib/contributionContent';
+import { BLOCKS_AFTER_MS, TV_TIMERS, blocksAfter, type ContentAction, type ListItem } from '@/lib/contributionContent';
 import type { Contribution } from '@/lib/contributions';
 import { focusOnRead } from '@/lib/contributionProgress';
 import { contributionsStore, useContributions } from '@/state/contributions';
-import { focusFirst, focusKey, focusedElement, useRemoteKey } from '@/tv/focus';
+import { focusFirst, focusKey, focusedElement, focusedKey, showFocused, useRemoteKey } from '@/tv/focus';
 import { heldFocus, type HeldFocus } from '@/tv/heldFocus';
 import { TVKey } from '@/tv/keys';
 import { keepHere, leftHere, openFrom } from '@/tv/returning';
@@ -126,12 +127,15 @@ function PageOf({
   held: HeldFocus;
   onGone: () => void;
 }): JSX.Element {
-  const { shown, retry, readAgain, told } = useContentPlace(c, 'page', values);
+  // The rows as they were, where the page is come back to.
+  const [leftAs] = useState(() => leftHere());
+  const { shown, rows, retry, readAgain, told } = useContentPlace(c, 'page', values, leftAs.rows);
   // What a read again changed, told once: a step, an end (19.8).
   const heard = useHeard(told.text, told.at);
   const { actions, shown: acts } = usePageActions(c, values, readAgain);
-  // The row whose actions show, by its focusKey; null for none.
-  const [menu, setMenu] = useState<string | null>(null);
+  // The row whose actions show: its focusKey, and its count of the reads that
+  // closed them, as they opened; null for none.
+  const [menu, setMenu] = useState<{ row: string; closes: number } | null>(null);
   // Where the focus goes once the row's actions and the question are gone:
   // the row, or the button that asked.
   const giveBack = useRef<string | null>(null);
@@ -143,15 +147,18 @@ function PageOf({
     () => (shown.shows === 'content' ? { ...shown, content: reachableOpens(shown.content, opens) } : shown),
     [shown, opens],
   );
+  // Where the row of the focusKey `row` stands now; -1 where it left.
+  const placeOfRow = (row: string): number => rows.keys.indexOf(row.slice(ROW_FOCUS.length));
   // The row of the open actions as the content holds it now, so that a read
   // again changes what they offer and send (19.8); null once the row left or
-  // has no action any more, which closes them.
+  // has no action any more, or one of the rows known by the same left, so
+  // that which it is may be another (followRows): each closes them.
   const menuItem = useMemo((): ListItem | null => {
     if (menu === null || reachable.shows !== 'content' || reachable.content.template !== 'list') return null;
-    const { items } = reachable.content;
-    const item = items[rowKeys(items).indexOf(menu.slice(ROW_FOCUS.length))];
-    return item && item.actions.length > 0 ? item : null;
-  }, [menu, reachable]);
+    const at = placeOfRow(menu.row);
+    const item = reachable.content.items[at];
+    return item && item.actions.length > 0 && rows.closes[at] === menu.closes ? item : null;
+  }, [menu, reachable, rows]);
   useEffect(() => {
     if (menu !== null && menuItem === null) setMenu(null);
   }, [menu, menuItem]);
@@ -167,7 +174,7 @@ function PageOf({
   const onActions: OnActions = (item, row) => {
     if (item.actions.some((a) => actions.busy(a))) return;
     giveBack.current = row;
-    setMenu(row);
+    setMenu({ row, closes: rows.closes[placeOfRow(row)] });
   };
   // Picked, an action is pressed as a button is; the focus goes back to the
   // row, past the question too.
@@ -176,9 +183,30 @@ function PageOf({
     actions.press(action);
   };
 
+  // The content's first takes the focus, where it is moved there by itself:
+  // on a page for one thing the first button that is safe to take it, never
+  // one that destroys without asking, else its first card. False for none.
+  const giveFirst = (): boolean => {
+    if (shown.shows === 'content' && shown.content.template === 'detail') {
+      const { actions: offered, sections } = shown.content.detail;
+      const safe = offered.find((a) => !destroysUnasked(a));
+      if (safe && focusKey(`action/${safe.key}`)) return true;
+      return sections.length > 0 && focusKey('section/0:0');
+    }
+    return !!contentRef.current && focusFirst(contentRef.current);
+  };
+  // The row that took the place `at` of the row `row`, which left the list
+  // (19.8). False where `row` is no row, or none is left.
+  const giveRow = (row: string, at: number): boolean => {
+    if (row.indexOf(ROW_FOCUS) !== 0) return false;
+    const next = focusOnRead(row.slice(ROW_FOCUS.length), at, rows.keys);
+    return next.to === 'row' && focusKey(rowFocusKey(rows.keys[next.index]));
+  };
+
   // The focus, as the page is drawn: back to the card or the row it was left
-  // from, else the page's first, or "try again" where it couldn't load; on
-  // the rail while nothing is drawn to take it.
+  // from - a row that left meanwhile: the one in its place - else the page's
+  // first, or "try again" where it couldn't load; on the rail while nothing
+  // is drawn to take it.
   const state = shown.shows;
   useLayoutEffect(() => {
     if (state === 'failed') {
@@ -190,53 +218,48 @@ function PageOf({
       held.hold(RAIL);
       return;
     }
-    const { focus } = leftHere();
-    if (focus) keepHere({ focus: undefined });
+    const { focus, at } = leftHere();
+    if (focus) keepHere({ focus: undefined, at: undefined, rows: undefined });
     if (!held.mayGive()) return;
-    if (focus && focusKey(focus)) return;
+    if (focus && (focusKey(focus) || (at !== undefined && giveRow(focus, at)))) return;
+    // As the page opens, its first as the template has it.
     if (contentRef.current && focusFirst(contentRef.current)) return;
     held.hold(RAIL);
   }, [state, held]);
 
-  // The list's rows as they show, by their keys; and, while a row's actions
-  // or the question stand over it, where that row last stood.
-  const listKeys = useRef<string[]>([]);
+  // While a row's actions or the question stand over the list: where that row
+  // last stood.
   useLayoutEffect(() => {
-    listKeys.current = reachable.shows === 'content' && reachable.content.template === 'list' ? rowKeys(reachable.content.items) : [];
     const to = giveBack.current;
     if (to === null || to.indexOf(ROW_FOCUS) !== 0) return;
-    const at = listKeys.current.indexOf(to.slice(ROW_FOCUS.length));
+    const at = placeOfRow(to);
     if (at >= 0) giveBackAt.current = at;
-  }, [reachable, over]);
+  }, [rows, over]);
 
   // The question or the row's actions gone: the focus back on what opened
-  // them; where the content read again took that away, the page's first,
-  // else the rail.
+  // them; where the content read again took that away, the row in its place
+  // (19.8), or the page's first, else the rail.
   useLayoutEffect(() => {
     if (over) return;
     const to = giveBack.current;
     giveBack.current = null;
     if (to === null) return;
-    if (focusKey(to)) return;
-    // The row left the list while its actions or the question showed: the
-    // row that took its place (19.8).
-    if (to.indexOf(ROW_FOCUS) === 0) {
-      const keys = listKeys.current;
-      const next = focusOnRead(to.slice(ROW_FOCUS.length), giveBackAt.current, keys);
-      if (next.to === 'row' && focusKey(rowFocusKey(keys[next.index]))) return;
-    }
-    if (contentRef.current && focusFirst(contentRef.current)) return;
+    if (focusKey(to) || giveRow(to, giveBackAt.current) || giveFirst()) return;
     held.hold(RAIL);
   }, [over, held]);
 
-  // The content read again after an action, without what had the focus:
-  // the page's first takes it, else the rail. A focus the person moved
-  // elsewhere stays there, and so does the focus the question or a row's
-  // actions hold while they show.
+  // The content read again, without what had the focus: the page's first
+  // takes it, else the rail. A focus the person moved elsewhere stays there,
+  // and so does the focus the question or a row's actions hold while they
+  // show. What has the focus stays in view where what came above it moved it.
   const content = shown.shows === 'content' ? shown.content : null;
   useLayoutEffect(() => {
-    if (content === null || focusedElement() !== null) return;
-    if (contentRef.current && focusFirst(contentRef.current)) return;
+    if (content === null) return;
+    if (focusedElement() !== null) {
+      showFocused();
+      return;
+    }
+    if (giveFirst()) return;
     held.hold(RAIL);
   }, [content, held]);
 
@@ -259,8 +282,14 @@ function PageOf({
         now={now}
         onOpen={(open) => {
           const to = opens(open);
-          if (to) openFrom(to);
+          if (!to) return;
+          // A list's row left for what it opens: where it stands, and the rows
+          // as followed, for the way back.
+          const from = focusedKey();
+          if (from && from.indexOf(ROW_FOCUS) === 0) keepHere({ at: placeOfRow(from), rows });
+          openFrom(to);
         }}
+        rowKeys={rows.keys}
         onAction={onAction}
         onActions={onActions}
         busy={(action) => acts.busy.has(actionId(action))}
@@ -270,7 +299,7 @@ function PageOf({
         {heard}
       </p>
       <AddonToaster toasts={acts.toasts} />
-      {menuItem ? <RowActions item={menuItem} onPick={pick} onClose={() => setMenu(null)} /> : null}
+      {menuItem ? <RowActions key={menu!.row} item={menuItem} onPick={pick} onClose={() => setMenu(null)} /> : null}
       {acts.asking ? <AddonQuestion action={acts.asking} onCancel={() => actions.cancel()} onConfirm={() => actions.confirm()} /> : null}
     </div>
   );

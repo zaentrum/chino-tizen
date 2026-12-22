@@ -28,7 +28,7 @@ import {
   type Timers,
   type WithProgress,
 } from './contributionProgress.ts';
-import { ContentPlace, agoText, contentOf, rowKeys, type Content, type ContentRead, type ListItem } from './contributionContent.ts';
+import { ContentPlace, agoText, contentOf, followRows, type Content, type ContentRead, type ListItem } from './contributionContent.ts';
 import { contributionListOf, findContribution, type Contribution } from './contributions.ts';
 
 // A progress in what an addon adds (docs/chino, addons in the apps, 19.C21:
@@ -55,7 +55,7 @@ function page(name: string): Content {
   return c!;
 }
 const row = (items: ListItem[], title: string) => items.find((i) => i.title === title)!;
-const keysOf = (items: readonly WithProgress[]) => rowKeys(items as unknown as ListItem[]);
+const keysOf = (items: readonly WithProgress[]) => followRows(null, items as unknown as ListItem[]).keys.slice();
 const things = (c: Content) => thingsOf(c, keysOf);
 
 const EN = 'en';
@@ -582,4 +582,34 @@ test('19.C21: what a read changed is told once, a group or a section reads nothi
   await group.answer('kept-progress');
   group.clock.move(600_000);
   assert.equal(group.reads.length, 1);
+});
+
+// ─── a row, followed from read to read ───────────────────────────────────────
+
+const followed = (title: string, open: unknown, ...values: Record<string, string | number>[]) => ({ title, open, actions: values.map((v) => ({ with: v })) });
+const PAGE = { item: 'one-page' };
+
+test('19.C21: two rows opening one page are told apart by the values of their actions, whichever leaves', () => {
+  const one = followRows(null, [followed('A', PAGE, { id: 'ep-1' }), followed('A', PAGE, { id: 'ep-2' })]);
+  assert.deepEqual(followRows(one, [followed('A', PAGE, { id: 'ep-2' })]).keys, [one.keys[1]]);
+  assert.deepEqual(followRows(one, [followed('B', PAGE, { id: 'ep-1' })]).keys, [one.keys[0]]);
+});
+
+test('19.C21: a row whose actions change stays the same row, one that opens nothing too', () => {
+  const a = followRows(null, [followed('A', null, { id: 1 }), followed('B', null)]);
+  const next = followRows(a, [followed('B', null), followed('A', null, { id: 2 })]);
+  assert.deepEqual(next.keys, [a.keys[1], a.keys[0]]);
+  assert.deepEqual(next.closes, [0, 0]);
+});
+
+test('19.C21: rows known by the same are told apart by their titles; one of them leaving closes the menus of the others', () => {
+  const a = followRows(null, [followed('A', PAGE), followed('B', PAGE)]);
+  const gone = followRows(a, [followed('B', PAGE)]);
+  assert.deepEqual(gone.keys, [a.keys[1]]);
+  assert.deepEqual(gone.closes, [1]);
+  // Alike in title too: which one is left can't be told, so it is a new row.
+  const same = followRows(null, [followed('A', PAGE), followed('A', PAGE)]);
+  assert.equal(new Set(same.keys).size, 2);
+  assert.deepEqual(followRows(same, same.items).keys, same.keys);
+  assert.ok(!same.keys.includes(followRows(same, [followed('A', PAGE)]).keys[0]));
 });
