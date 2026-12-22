@@ -542,14 +542,18 @@ function createDriver(): FocusDriver {
     // line of the screen's.
     if (lines && dir === 'down') return false;
 
-    const best = nearest(list, dir);
+    // DOWN from a column of its own (`data-focus-own-column`: the frame's
+    // rail) stays in it: on its last item nothing moves, and the key is used
+    // up, so that the page doesn't scroll with it.
+    const column = dir === 'down' ? currentEl!.closest('[data-focus-own-column]') : null;
+    const best = nearest(column ? list.filter((f) => column.contains(f.el)) : list, dir);
     if (dir === 'right' && atRowsEnd(best)) return true;
     if (best) {
       moves++;
       setCurrent(best, true);
       return true;
     }
-    return false;
+    return column !== null;
   };
 
   /** The screen's first focus: what it marks as such (`data-focus-first`),

@@ -72,7 +72,7 @@ export function SideRail({ current }: SideRailProps) {
   const { contributions } = useContributions();
   const more = pagesInMore(contributions).length > 0;
   return (
-    <nav className="flex h-screen w-20 shrink-0 flex-col border-r border-border-2 bg-bg">
+    <nav data-focus-own-column="" className="flex h-screen w-20 shrink-0 flex-col border-r border-border-2 bg-bg">
       {/* Logo cell — 64px tall with its own bottom divider, forming the L with
           the top bar's bottom divider. */}
       <div className="flex h-16 items-center justify-center border-b border-border-2">
