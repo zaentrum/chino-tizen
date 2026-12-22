@@ -101,8 +101,10 @@ export function extraMasterUrl(assetUrl: string, caps: string): string {
 }
 
 /** Why a trailer did not play, by the status of its master: not there —
- *  400, 404, 410 — or it failed (any other status, or none). */
-export function trailerFailure(status: number | null | undefined): 'not-found' | 'failed' {
+ *  400, 404, 410 — not allowed, which no new try mends — 403 — or it failed
+ *  (any other status, or none). */
+export function trailerFailure(status: number | null | undefined): 'not-found' | 'refused' | 'failed' {
+  if (status === 403) return 'refused';
   return status === 400 || status === 404 || status === 410 ? 'not-found' : 'failed';
 }
 

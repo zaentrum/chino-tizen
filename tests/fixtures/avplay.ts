@@ -26,6 +26,8 @@ declare global {
       buffering(): void;
       /** The stream fails: AVPlay's onerror, which says no status. */
       fail(): void;
+      /** The stream reached its end. */
+      end(): void;
     };
   }
 }
@@ -42,6 +44,7 @@ export async function installAvplay(page: Page): Promise<void> {
       onbufferingcomplete?: () => void;
       oncurrentplaytime?: (ms: number) => void;
       onerror?: (err: string) => void;
+      onstreamcompleted?: () => void;
     };
     let listener: Listener | null = null;
     let state = 'NONE';
@@ -107,6 +110,7 @@ export async function installAvplay(page: Page): Promise<void> {
       },
       buffering: () => listener?.onbufferingstart?.(),
       fail: () => listener?.onerror?.('PLAYER_ERROR_CONNECTION_FAILED'),
+      end: () => listener?.onstreamcompleted?.(),
     };
   });
 }

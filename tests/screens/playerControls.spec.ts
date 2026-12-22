@@ -51,6 +51,18 @@ test('DOWN with the control bar hidden shows the bar and leaves the focus where 
   await expectFocused(page, 'Pause');
 });
 
+test('DOWN that shows a hidden bar does not move the focus it could move', async ({ context, page, baseURL }) => {
+  // From the skip button above the bar, DOWN has somewhere to go.
+  await playing(context, page, baseURL!, 50_000, { autoSkipIntro: false });
+  await expect(page.getByText('Skip Intro')).toBeVisible();
+  await press(page, 'up');
+  await expectFocused(page, 'Skip Intro');
+  await hide(page);
+  await press(page, 'down');
+  await expect(bar(page)).toHaveCSS('opacity', '1');
+  await expectFocused(page, 'Skip Intro');
+});
+
 test('DOWN with the control bar shown moves the focus', async ({ context, page, baseURL }) => {
   // Without auto-skip the intro is a button above the bar.
   await playing(context, page, baseURL!, 50_000, { autoSkipIntro: false });

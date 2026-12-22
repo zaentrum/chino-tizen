@@ -282,10 +282,14 @@ function titleFailure(message: string, retry = false): Failure {
 
 /** An extra that is not there — no such title, an extra it does not list, a
  *  master that answers 400, 404 or 410 — or that failed otherwise. */
-function extraFailure(kind: 'not-found' | 'failed'): Failure {
-  return kind === 'not-found'
-    ? { title: 'Trailer not available', message: "The server doesn't have this trailer. It may have been removed." }
-    : { title: "Couldn't play the trailer", message: 'Check the connection, or try again in a moment.', retry: true };
+function extraFailure(kind: ReturnType<typeof trailerFailure>): Failure {
+  if (kind === 'not-found') {
+    return { title: 'Trailer not available', message: "The server doesn't have this trailer. It may have been removed." };
+  }
+  const title = "Couldn't play the trailer";
+  return kind === 'refused'
+    ? { title, message: 'This trailer could not be played.' }
+    : { title, message: 'Check the connection, or try again in a moment.', retry: true };
 }
 
 /** A sign-in the server does not take, not even renewed: the pass stays refused. */
@@ -299,12 +303,22 @@ function streamFailure(extra: boolean, status: number | null): Failure {
   return titleFailure('Playback failed. This title could not be played.', !finalStatus(status));
 }
 
-/** The status the master answers now; null where nothing answers. */
+/** How long the check of a master waits for its answer. */
+const MASTER_CHECK_MS = 5_000;
+
+/** The status the master answers now; null where nothing answers in time. */
 function masterStatus(url: string): Promise<number | null> {
-  return boundedFetch(url).then(
+  const asked = boundedFetch(url).then(
     (r) => r.status,
     () => null,
   );
+  return new Promise((resolve) => {
+    const limit = window.setTimeout(() => resolve(null), MASTER_CHECK_MS);
+    void asked.then((status) => {
+      window.clearTimeout(limit);
+      resolve(status);
+    });
+  });
 }
 
 /** Where a play's pass comes from. */
@@ -367,6 +381,11 @@ interface KeptChoices {
   pass?: string;
   /** The viewer had paused the play: it stays paused. */
   paused?: boolean;
+  /** Whether the play may write its position (@/lib/progress mayWriteProgress);
+   *  absent where the play stopped before that was known. */
+  writable?: boolean;
+  /** The segments whose auto-skip was cancelled or done. */
+  dismissed: ReadonlySet<string>;
 }
 
 function Player({
@@ -508,7 +527,9 @@ function Player({
   // segment AND the matching auto-skip setting is on AND the user hasn't
   // cancelled this segment. Any DPAD press cancels (sets the dismissed key).
   const [skipCountdown, setSkipCountdown] = useState<number | null>(null);
-  const dismissedSegRef = useRef<Set<string>>(new Set());
+  const dismissedSegRef = useRef<Set<string>>(new Set(kept?.dismissed));
+  // What a start that goes on with this play may write (see KeptChoices).
+  const writableRef = useRef(kept?.writable);
   // Once-per-mount guards.
   const markedWatchedRef = useRef(false);
   const autoAdvancedRef = useRef(false);
@@ -726,7 +747,7 @@ function Player({
     });
     // The server refused the pass (401): a new one, and the play goes on from
     // where it stood — once; a new one refused as well is the sign-in.
-    const renewPass = async (stood: { at: number; paused: boolean }) => {
+    const renewPass = async () => {
       const now = performance.now();
       if (!mayRenewPass(renewedAtRef.current, now)) {
         fail(signInFailure());
@@ -742,14 +763,15 @@ function Player({
       }
       if (cancelled) return;
       renewedAtRef.current = now;
-      goOn({ ...stood, pass });
+      // Read now: the viewer may have paused or sought meanwhile.
+      goOn({ ...stand(), pass });
     };
     // The engine gave up. It says no status (AVPlay says none), so the master
     // is asked: a refused pass is got anew, all else is the failure it was.
     const offError = player.on('error', () => {
-      if (failingRef.current) return;
+      // A title that ended is not started again.
+      if (failingRef.current || autoAdvancedRef.current) return;
       failingRef.current = true;
-      const stood = stand();
       if (!appNetwork().connected()) {
         fail(streamFailure(!!extraId, null));
         return;
@@ -757,7 +779,7 @@ function Player({
       setLoading(true);
       void masterStatus(masterRef.current).then((status) => {
         if (cancelled || leftRef.current) return;
-        if (status === 401) void renewPass(stood);
+        if (status === 401) void renewPass();
         else fail(streamFailure(!!extraId, status));
       });
     });
@@ -849,7 +871,10 @@ function Player({
             handoffSec: resumeFromQuery,
           };
           if (resumeAt == null) startSec = resumeStartSec(resume);
-          writable = resumeAt != null || mayWriteProgress(resume);
+          // A start that goes on with a play writes what that play might: it
+          // has a second to go on at whether or not the saved one was read.
+          writable = kept?.writable ?? (resumeAt != null || mayWriteProgress(resume));
+          writableRef.current = writable;
           // A seek before the resume seek lands starts from where it goes.
           if (startSec > 0) seeks.seekTo(startSec, resume.durationSec);
         }
@@ -878,7 +903,7 @@ function Player({
           const status = await masterStatus(url);
           if (cancelled) return;
           if (status === 401) {
-            await renewPass({ at: startSec, paused: false });
+            await renewPass();
             return;
           }
           if (status != null && status >= 400) {
@@ -973,6 +998,8 @@ function Player({
       quality: qualityRef.current,
       pass: renewed?.pass,
       paused: renewed?.paused,
+      writable: writableRef.current,
+      dismissed: dismissedSegRef.current,
     });
   }
   /** Try again is the viewer's: a refused pass may be got anew once more. */

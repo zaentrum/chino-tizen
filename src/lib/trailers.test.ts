@@ -124,7 +124,8 @@ test("an extra's master: the asset URL with this TV's caps", () => {
 
 test('not there (400, 404, 410) is not available; anything else failed', () => {
   for (const s of [400, 404, 410]) assert.equal(trailerFailure(s), 'not-found');
-  for (const s of [401, 403, 500, 502, 0, null, undefined]) assert.equal(trailerFailure(s), 'failed');
+  assert.equal(trailerFailure(403), 'refused');
+  for (const s of [401, 500, 502, 0, null, undefined]) assert.equal(trailerFailure(s), 'failed');
   assert.equal(isNotFoundError(new Error('chino-api 404')), true);
   assert.equal(isNotFoundError(new Error('chino-api 410')), true);
   assert.equal(isNotFoundError(new Error('chino-api 400')), true);

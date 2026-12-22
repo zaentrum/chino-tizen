@@ -12,7 +12,7 @@ import { serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { launch } from '../fixtures/network';
 import { SCREENS } from '../fixtures/screens';
-import { expectFocused, focused, press } from '../fixtures/remote';
+import { back, expectFocused, focused, openInApp, press } from '../fixtures/remote';
 
 const film = SCREENS.find((s) => s.name === 'a film');
 const ITEM = '/api/v1/items/demo-sintel';
@@ -29,8 +29,9 @@ interface Server {
   refused: Set<string>;
   /** How many stream tokens were asked for and given. */
   minted: () => number;
-  /** What the master answers to a token the server takes. */
-  master: { status: number };
+  /** What the master answers to a token the server takes; with `held` it
+   *  answers when that does. */
+  master: { status: number; held?: Promise<Answer>; heldAsks: number };
   /** From now on the server refuses the bearer the app signed in with: its
    *  clock says it has run out, the TV's does not. `renews` says whether the
    *  sign-in service gives a new one. */
@@ -44,7 +45,7 @@ function server(): Server {
   let bearer: string | null = null;
   let renews = true;
   const refused = new Set<string>();
-  const master = { status: 200 };
+  const master: Server['master'] = { status: 200, heldAsks: 0 };
   const signedIn = (route: Route): boolean => !bearer || route.request().headers().authorization === `Bearer ${bearer}`;
   const behindSignIn =
     (answer: Answer) =>
@@ -88,7 +89,14 @@ function server(): Server {
         subtitle_tracks: [],
       },
     }),
-    [MASTER]: byToken(() => ({ status: master.status, raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' })),
+    [MASTER]: (route) => {
+      if (master.held) {
+        master.heldAsks += 1;
+        return master.held;
+      }
+      if (refused.has(tokenOf(route.request().url()))) return { status: 401 };
+      return { status: master.status, raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' };
+    },
     [`${ITEM}/play/trickplay/thumbnails.vtt`]: byToken(() => ({
       raw: Buffer.from('WEBVTT\n\n00:00:00.000 --> 01:00:00.000\nsprite-1.jpg#xywh=0,0,160,90\n'),
       contentType: 'text/vtt',
@@ -343,6 +351,232 @@ test('a trailer whose master is refused before it plays gets a new token', async
   await opened(page, 1);
   expect(tokenOf(await lastOpened(page))).toBe('stream-2');
   expect(s.minted()).toBe(2);
+});
+
+/** An answer that comes when `release` is called with it. */
+function later(): { answer: Promise<Answer>; release: (answer: Answer) => void } {
+  let release: (answer: Answer) => void = () => undefined;
+  const answer = new Promise<Answer>((resolve) => {
+    release = resolve;
+  });
+  return { answer, release };
+}
+
+/** From now on the title's master is held until `release` is called. */
+function holdMaster(s: Server): { asked: () => number; release: (answer: Answer) => void } {
+  const { answer, release } = later();
+  s.master.held = answer;
+  return { asked: () => s.master.heldAsks, release };
+}
+
+const avplayState = (page: Page): Promise<string> =>
+  page.evaluate(() => (window as unknown as { webapis: { avplay: { getState(): string } } }).webapis.avplay.getState());
+
+test('a pause and a seek made while the stream is checked are kept by the play that goes on', async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 500_000);
+  const master = holdMaster(s);
+  await fail(page);
+  await expect.poll(master.asked).toBe(1);
+  await press(page, 'ok');
+  await expectFocused(page, 'Play');
+  await press(page, 'left');
+  await expectFocused(page, 'Rewind 10 seconds');
+  await press(page, 'ok');
+  master.release({ status: 401 });
+  await opened(page, 2);
+  await stream(page, 490_000);
+  expect(await lastSeek(page)).toBe(490_000);
+  expect(await avplayState(page)).toBe('PAUSED');
+});
+
+/** The saved position cannot be read the first time it is asked for, or can be throughout. */
+function unreadableAtFirst(s: Server, unreadable: boolean): void {
+  let asks = 0;
+  s.answers[`${ITEM}/progress`] = (route) => {
+    if (route.request().method() !== 'GET') return { status: 204 };
+    asks += 1;
+    return unreadable && asks === 1 ? { status: 500 } : { body: { position_sec: 100 } };
+  };
+}
+
+type Net = Awaited<ReturnType<typeof launch>>;
+
+const WAYS_IN: [string, (page: Page, s: Server, net: Net) => Promise<void>][] = [
+  [
+    'Try again',
+    async (page) => {
+      await fail(page);
+      await expect(page.getByText('Try again')).toBeVisible();
+      await press(page, 'right');
+      await expectFocused(page, 'Try again');
+      await press(page, 'ok');
+    },
+  ],
+  [
+    'a new token',
+    async (page, s) => {
+      s.refused.add('stream-1');
+      await fail(page);
+    },
+  ],
+  [
+    "the network's return",
+    async (page, _s, net) => {
+      await page.evaluate(() => window.__avplay!.buffering());
+      await net.set(true);
+      await page.clock.runFor(7000);
+      await expect(page.getByText('Try again')).toBeVisible();
+      await net.set(false);
+    },
+  ],
+];
+
+for (const [way, goOn] of WAYS_IN) {
+  for (const unreadable of [true, false]) {
+    test(`a play that goes on by ${way}, its saved position ${unreadable ? 'not read at first, writes none' : 'read, writes its own'}`, async ({ context, page, baseURL }) => {
+      const s = server();
+      unreadableAtFirst(s, unreadable);
+      const net = await playing(context, page, baseURL!, s, 9_000);
+      const writes = (): number => net.seen.filter((r) => r.method === 'POST' && r.path.startsWith(`${ITEM}/progress`)).length;
+      await goOn(page, s, net);
+      await opened(page, 2);
+      await stream(page, 12_000);
+      await expectFocused(page, 'Pause');
+      const before = writes();
+      await page.clock.runFor(11_000);
+      if (unreadable) {
+        await page.waitForTimeout(300);
+        expect(writes()).toBe(0);
+      } else {
+        await expect.poll(writes).toBeGreaterThan(before);
+      }
+    });
+  }
+}
+
+test('a master that does not answer the check holds the error back for seconds, not half a minute', async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 300_000);
+  const master = holdMaster(s);
+  await fail(page);
+  await expect.poll(master.asked).toBe(1);
+  await page.clock.runFor(6000);
+  await expect(page.getByText('Playback failed. This title could not be played.')).toBeVisible();
+  await expect(page.getByText('Try again')).toBeVisible();
+});
+
+test('an error after the title ended does not start it again', async ({ context, page, baseURL }) => {
+  const s = server();
+  const found = film!.answers[ITEM] as Answer;
+  s.answers[ITEM] = { body: { ...(found.body as object), type: 'episode', parent_id: 'series-1' } };
+  // The next episode is still being asked for.
+  s.answers['/api/v1/series/series-1/next-episode'] = () => new Promise<never>(() => undefined);
+  const net = await playing(context, page, baseURL!, s, 880_000);
+  s.refused.add('stream-1');
+  await page.evaluate(() => window.__avplay!.end());
+  await expect.poll(() => net.seen.filter((r) => r.path.includes('/next-episode')).length).toBe(1);
+  await fail(page);
+  await page.waitForTimeout(500);
+  expect(s.minted()).toBe(1);
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+});
+
+for (const [way, goOn] of WAYS_IN.slice(1)) {
+  test(`a cancelled auto-skip stays cancelled in the play that goes on by ${way}`, async ({ context, page, baseURL }) => {
+    const s = server();
+    s.answers[`${ITEM}/segments`] = { body: { segments: [{ kind: 'intro', start_ms: 40_000, end_ms: 200_000 }] } };
+    const net = await playing(context, page, baseURL!, s, 100_000);
+    await expect(page.getByText('Press any key to cancel')).toBeVisible();
+    await press(page, 'up');
+    await expect(page.getByText('Press any key to cancel')).toHaveCount(0);
+    await goOn(page, s, net);
+    await opened(page, 2);
+    await stream(page, 101_000);
+    await expect(page.getByText('Skip Intro')).toBeVisible();
+    await page.clock.runFor(8000);
+    await expect(page.getByText('Press any key to cancel')).toHaveCount(0);
+    expect(await lastSeek(page)).toBe(100_000);
+  });
+}
+
+test('leaving while the master is asked about a failed stream starts nothing', async ({ context, page, baseURL }) => {
+  const s = server();
+  await installAvplay(page);
+  // From Settings, which asks for no stream token of its own.
+  await launch(context, page, baseURL!, { answers: s.answers, path: '/settings' }, false);
+  await openInApp(page, '/player/demo-sintel');
+  await opened(page, 1);
+  await stream(page, 300_000);
+  await expectFocused(page, 'Pause');
+  const master = holdMaster(s);
+  await fail(page);
+  await expect.poll(master.asked).toBe(1);
+  await back(page);
+  await expect(page.getByRole('heading', { name: 'Sintel' })).toHaveCount(0);
+  master.release({ status: 401 });
+  await page.waitForTimeout(500);
+  expect(s.minted()).toBe(1);
+  expect((await avplayLog(page)).opened).toHaveLength(1);
+});
+
+const EXTRA_MASTER = '/api/v1/play/extras/x1/master.m3u8';
+
+/** The title with a trailer of its own. */
+function withTrailer(s: Server): void {
+  const found = film!.answers[ITEM] as Answer;
+  s.answers[ITEM] = {
+    body: {
+      ...(found.body as object),
+      extras: [{ id: 'x1', kind: 'trailer', title: 'Trailer', local: true, play_path: EXTRA_MASTER }],
+    },
+  };
+}
+
+test('leaving while a trailer\'s master is asked before it plays starts nothing', async ({ context, page, baseURL }) => {
+  const s = server();
+  withTrailer(s);
+  const { answer, release } = later();
+  let asks = 0;
+  s.answers[EXTRA_MASTER] = () => {
+    asks += 1;
+    return answer;
+  };
+  await installAvplay(page);
+  await launch(context, page, baseURL!, { answers: s.answers, path: '/settings' }, false);
+  await openInApp(page, '/trailer/demo-sintel/x1');
+  await expect.poll(() => asks).toBe(1);
+  await back(page);
+  await expect(page.getByText('Preparing the trailer…')).toHaveCount(0);
+  release({ status: 401 });
+  await page.waitForTimeout(500);
+  expect(s.minted()).toBe(1);
+  expect((await avplayLog(page)).opened).toHaveLength(0);
+});
+
+test('a trailer answered 403 before it plays offers no Try again', async ({ context, page, baseURL }) => {
+  const s = server();
+  withTrailer(s);
+  s.answers[EXTRA_MASTER] = { status: 403 };
+  await installAvplay(page);
+  await launch(context, page, baseURL!, { answers: s.answers, path: '/trailer/demo-sintel/x1' }, false);
+  await expect(page.getByText("Couldn't play the trailer")).toBeVisible();
+  await expect(page.getByText('This trailer could not be played.')).toBeVisible();
+  await expect(page.getByText('Try again')).toHaveCount(0);
+});
+
+test('a trailer that fails and is answered 403 offers no Try again', async ({ context, page, baseURL }) => {
+  const s = server();
+  withTrailer(s);
+  let status = 200;
+  s.answers[EXTRA_MASTER] = () => ({ status, raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' });
+  await installAvplay(page);
+  await launch(context, page, baseURL!, { answers: s.answers, path: '/trailer/demo-sintel/x1' }, false);
+  await opened(page, 1);
+  status = 403;
+  await fail(page);
+  await expect(page.getByText("Couldn't play the trailer")).toBeVisible();
+  await expect(page.getByText('Try again')).toHaveCount(0);
 });
 
 /** The browser's player on a master that names one variant; the variant is
