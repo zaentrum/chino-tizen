@@ -363,6 +363,8 @@ export class ChinoClient {
   /** GET /v1/me/watchlists/{id} — wire: { id, name, isDefault, items:[itemId] }.
    *  We return the list meta plus the *items* it contains; the membership
    *  endpoint only yields ids, so we hydrate each via getItem in parallel.
+   *  A title that fails is left out; where none came and one failed other
+   *  than as gone (404, 410), that failure is thrown: the list isn't empty.
    *  With `kind` (8.C18, where /api/config says features.watchlist_kinds) the
    *  list's movies alone (`movie`), or everything else (`series`: its shows,
    *  episodes and any other kind); `count` is then the answer's own. */
@@ -374,9 +376,18 @@ export class ChinoClient {
       items?: string[];
     }>(`/me/watchlists/${encodeURIComponent(id)}${kind ? `?kind=${kind}` : ''}`);
     const ids = detail.items ?? [];
-    const items = await Promise.all(
-      ids.map((itemId) => this.getItem(itemId).catch(() => null)),
+    let failure: unknown = null;
+    const answers = await Promise.all(
+      ids.map((itemId) =>
+        this.getItem(itemId).catch((e: unknown) => {
+          const gone = e instanceof Error && /^chino-api (404|410)$/.test(e.message);
+          if (!gone && failure === null) failure = e;
+          return null;
+        }),
+      ),
     );
+    const items = answers.filter((it): it is Item => it != null);
+    if (items.length === 0 && failure !== null) throw failure;
     return {
       list: {
         id: detail.id,
@@ -384,7 +395,7 @@ export class ChinoClient {
         is_default: detail.isDefault,
         count: ids.length,
       },
-      items: items.filter((it): it is Item => it != null),
+      items,
     };
   }
 
