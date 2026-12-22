@@ -223,7 +223,7 @@ class AuthStore {
         { tokenEndpoint: cfg.tokenEndpoint, clientId: cfg.clientId },
         rt,
       );
-      if (!refreshed) return null;
+      if (!refreshed || refreshed === 'refused') return null;
       const updated = this.updateTokensFor(sub, refreshed);
       return updated?.accessToken ?? null;
     })().finally(() => {
