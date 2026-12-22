@@ -146,9 +146,9 @@ export function boundedFetch(
   doFetch: Fetch = (i, n) => fetch(i, n),
   stop?: Stop,
 ): Promise<Response> {
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const abort = (): void => ctrl?.abort();
-  const answer = doFetch(input, ctrl ? { ...init, signal: ctrl.signal } : init);
+  const ctrl = aborter();
+  const abort = (): void => ctrl.abort();
+  const answer = doFetch(input, ctrl.sent ? { ...init, signal: ctrl.sent } : init);
   if (stop) stop.onStop(abort);
   return headersWithin(answer, abort).then((res) => readWithin(res, abort));
 }

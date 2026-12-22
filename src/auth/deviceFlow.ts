@@ -205,7 +205,7 @@ export async function refreshTokens(
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
-      signal: ctrl.sent,
+      ...(ctrl.sent ? { signal: ctrl.sent } : {}),
     });
     if (r.status < 200 || r.status >= 300) {
       const answer: unknown = await r.json().catch(() => null);
