@@ -37,9 +37,10 @@ import { api } from '@/api/instance';
 import { Frame } from '@/components/Frame';
 import FocusableCard from '@/components/FocusableCard';
 import Spinner from '@/components/Spinner';
-import { useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate, back, useRoute } from '@/router';
+import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 
 // One page of cards. Matches the SearchScreen / chino-web PAGE_SIZE band — big
@@ -71,6 +72,14 @@ const FALLBACK_GENRES = [
   'Documentary',
 ];
 
+/** The catalogue's genre chips, with the focused one (`at`) left in its place
+ *  where the catalogue's lack it. */
+function keeping(list: string[], shown: string[], at: string | null | undefined): string[] {
+  if (!at || list.includes(at) || !shown.includes(at)) return list;
+  const place = Math.min(shown.indexOf(at), list.length);
+  return [...list.slice(0, place), at, ...list.slice(place)];
+}
+
 /** Heading + the sub-line genre noun for the active content type. */
 function typeLabels(type: string): { heading: string; noun: string } {
   return type === 'series'
@@ -101,29 +110,37 @@ export default function BrowseScreen(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
 
   // Best-effort stream token for poster artwork (artwork lives in chino-api's
-  // stream-token group). Minted once on mount; posters degrade to the card
-  // placeholder if it never arrives.
+  // stream-token group). Minted once on mount; until it is there the posters
+  // degrade to the card placeholder.
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
 
   // Asks for everything again, once, when the network comes back while the
-  // grid is not there (its load failed or is still going).
-  const reloads = useReloadOnReturn(status === 'loading' || status === 'error');
+  // grid is not there (its load failed or is still going). With the grid there,
+  // only what did not come is asked again.
+  const whole = status === 'loading' || status === 'error';
+  const reloads = useReloadOnReturn(whole);
+  const parts = useLostParts(whole);
 
   // The genre chips: the catalogue's genres (GET /genres, chino-web's
-  // source) — list rows carry no genres to derive them from.
+  // source) — list rows carry no genres to derive them from. They, and the
+  // token, stay as they are while they don't come.
   const [genres, setGenres] = useState<string[]>(FALLBACK_GENRES);
   useEffect(() => {
     let alive = true;
-    void api
-      .genres()
-      .then((list) => {
-        if (alive && list.length > 0) setGenres(list);
-      })
-      .catch(() => {
-        /* keep the fallback chips */
-      });
+    const takeGenres = (list: string[]): void => {
+      if (!alive || list.length === 0) return;
+      // A chip with the focus stays, though the catalogue's lack it.
+      const at = focusedElement()?.getAttribute('data-genre');
+      drawInPlace(() => setGenres((shown) => keeping(list, shown, at)));
+    };
+    const takeToken = (token: string): void => {
+      if (alive && token) setStreamToken(token);
+    };
+    void parts.first('genres', () => api.genres(), [] as string[], takeGenres).then(takeGenres);
+    void parts.first('token', () => api.streamToken(), '', takeToken).then(takeToken);
     return () => {
       alive = false;
+      parts.clear();
     };
   }, [reloads]);
 
@@ -135,21 +152,6 @@ export default function BrowseScreen(): JSX.Element {
   const loadingMoreRef = useRef(false);
 
   useRemoteKey(TVKey.BACK, () => back());
-
-  useEffect(() => {
-    let alive = true;
-    void api
-      .streamToken()
-      .then((t) => {
-        if (alive) setStreamToken(t);
-      })
-      .catch(() => {
-        /* artwork falls back to the unauthorised placeholder */
-      });
-    return () => {
-      alive = false;
-    };
-  }, [reloads]);
 
   // Fetch one page. `reset` true replaces the grid (first load / chip change);
   // false appends (paging). The run token discards stale responses.
@@ -221,7 +223,8 @@ export default function BrowseScreen(): JSX.Element {
         {/* Filter affordances — chip ROWS only, never dropdowns. Genre first
             (derived from the catalogue), then Sort. */}
         <FilterRows
-          genres={genres}
+          // The chosen genre has its chip, whatever the catalogue's are.
+          genres={genre && !genres.includes(genre) ? [...genres, genre] : genres}
           genre={genre}
           sort={sort}
           onSelectGenre={onSelectGenre}
@@ -322,6 +325,7 @@ function FilterRows({
             <Chip
               key={g}
               label={g}
+              genre={g}
               active={genre === g}
               // Re-selecting the active genre clears it (back to "All"), matching
               // the toggle behaviour of the reference chip rows.
@@ -352,10 +356,12 @@ function FilterRows({
  *  androidtv FilterChip. */
 function Chip({
   label,
+  genre,
   active,
   onEnter,
 }: {
   label: string;
+  genre?: string;
   active: boolean;
   onEnter: () => void;
 }): JSX.Element {
@@ -364,6 +370,7 @@ function Chip({
     <div
       ref={ref}
       data-focused={focused}
+      data-genre={genre}
       aria-pressed={active}
       className={`cursor-default select-none rounded-full border px-4 py-1.5 text-sm transition-colors ${
         active
