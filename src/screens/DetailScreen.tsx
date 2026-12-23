@@ -364,15 +364,44 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     );
   }, []);
 
+  // A show's mark marks its episodes, and taking it off unmarks them (6.C28,
+  // chino-api does both): once the server has it, the episodes are read again,
+  // for their checks and what Play names. A mark that didn't go wrote nothing
+  // and isn't drawn. Answers for a title left meanwhile are dropped.
+  const shownId = useRef(id);
+  shownId.current = id;
+  const readEpisodes = useCallback(async (showId: string) => {
+    const got = await api.seriesEpisodes(showId).catch(() => null);
+    if (got && shownId.current === showId) setSeasons(got);
+  }, []);
+  const markShowToday = useCallback(
+    async (showId: string) => {
+      try {
+        await api.setWatched(showId);
+      } catch {
+        return;
+      }
+      if (shownId.current !== showId) return;
+      setWatched(true);
+      await readEpisodes(showId);
+    },
+    [readEpisodes],
+  );
+
   const toggleWatched = useCallback(() => {
     if (!item) return;
     if (watched) {
       setWatched(false); // optimistic
-      void api.unsetWatched(item.id).catch(() => undefined);
+      void api.unsetWatched(item.id).then(
+        () => (item.type === 'series' ? readEpisodes(item.id) : undefined),
+        () => {
+          if (item.type === 'series' && shownId.current === item.id) setWatched(true);
+        },
+      );
     } else {
       setAsking({ id: item.id, episode: false, back: TITLE_WATCHED_KEY });
     }
-  }, [item, watched]);
+  }, [item, watched, readEpisodes]);
 
   // A title already marked is asked the same question again: the mark stays.
   const markAgain = useCallback(() => {
@@ -590,8 +619,12 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
           <WatchedDayQuestion
             answer={{
               today: () => {
-                flipWatched(asking.id, asking.episode, true);
                 setAsking(null);
+                if (isSeries && !asking.episode) {
+                  void markShowToday(asking.id);
+                  return;
+                }
+                flipWatched(asking.id, asking.episode, true);
                 void api.setWatched(asking.id).catch(() => undefined);
               },
               day: async (iso) => {
@@ -604,6 +637,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
                 }
                 flipWatched(asking.id, asking.episode, true);
                 setAsking(null);
+                if (isSeries && !asking.episode) void readEpisodes(asking.id);
                 return 'done';
               },
               cancel: () => setAsking(null),
