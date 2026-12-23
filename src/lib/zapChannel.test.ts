@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playPass, SignInRefusedError } from './playPass.ts';
 import { CANT_REACH_SERVER, RequestNotAcceptedError, ServerUnreachableError } from './requests.ts';
-import { zapPassSource, zapSentence } from './zapChannel.ts';
+import { channelSentence, zapPassSource, zapSentence } from './zapChannel.ts';
 import { ZAP_WORDS } from './zapWords.ts';
 
 /** A TV with the account 'viewer' signed in, whose first mint is refused. */
@@ -58,6 +58,14 @@ test('10.C18: another account active already: neither a token nor a renewal is a
   await assert.rejects(source.mint());
   assert.equal(await source.renewSignIn(), false);
   assert.deepEqual(calls, { minted: 0, renewed: [] });
+});
+
+test("10.C18: a channel with nowhere to skip to says its cause by what the master answered", () => {
+  assert.equal(channelSentence(null), CANT_REACH_SERVER);
+  assert.equal(channelSentence(404), ZAP_WORDS.notAccepted);
+  assert.equal(channelSentence(429), ZAP_WORDS.busy);
+  assert.equal(channelSentence(500), ZAP_WORDS.serverProblem);
+  assert.equal(channelSentence(200), ZAP_WORDS.serverProblem);
 });
 
 test("10.C18: a token that does not come says its cause in chapter 17's sentence", () => {

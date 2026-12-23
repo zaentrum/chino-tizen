@@ -32,6 +32,15 @@ export function zapPassSource(account: string | undefined, from: ZapSignIn): Pas
   };
 }
 
+/** Why a channel with nowhere to skip to did not play, by what its master
+ *  answered (null: no answer), in chapter 17's sentence for the cause. A
+ *  master the server gives and the TV can't play counts as the server's
+ *  answer that can't be read. */
+export function channelSentence(status: number | null): string {
+  if (status == null) return CANT_REACH_SERVER;
+  return status >= 400 ? zapSentence(new Error(`chino-api ${status}`)) : ZAP_WORDS.serverProblem;
+}
+
 /** Why no stream token came, in chapter 17's sentence for the cause. Never
  *  the error's own words: they are not the app's. */
 export function zapSentence(error: unknown): string {
