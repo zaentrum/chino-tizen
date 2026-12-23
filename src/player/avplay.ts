@@ -99,6 +99,10 @@ export class AvplayEngine implements ChinoPlayer {
   private container: HTMLElement | null = null;
 
   private listeners = new Map<PlayerEvent, Set<(d?: unknown) => void>>();
+  // The loads so far. What AVPlay says of an older one (a prepare that fails
+  // late, a callback still on its way) is about a source no longer open, and
+  // is dropped.
+  private loads = 0;
   private firstFrameFired = false;
   private durationMs = 0;
   private currentMs = 0;
@@ -136,6 +140,7 @@ export class AvplayEngine implements ChinoPlayer {
     const api = this.api;
     if (!api || !url) return;
     const startSec = o?.startSec ?? 0;
+    const nth = ++this.loads;
     this.firstFrameFired = false;
     this.durationMs = 0;
     this.currentMs = 0;
@@ -193,11 +198,12 @@ export class AvplayEngine implements ChinoPlayer {
       } catch { /* firmware without the property — AVPlay picks the decoder */ }
     }
 
-    this.installListener(startSec);
+    this.installListener(nth);
     this.syncDisplayRect();
 
     return new Promise<void>((resolve) => {
       const onReady = () => {
+        if (nth !== this.loads) return resolve();
         try {
           this.durationMs = api.getDuration?.() ?? 0;
           this.tracks = this.safeTrackInfo();
@@ -212,6 +218,7 @@ export class AvplayEngine implements ChinoPlayer {
         resolve();
       };
       const onPrepareErr = (e: unknown) => {
+        if (nth !== this.loads) return resolve();
         this.emit('error', { message: 'Could not prepare stream.', tech: String(e) });
         resolve();
       };
@@ -356,6 +363,7 @@ export class AvplayEngine implements ChinoPlayer {
   }
 
   destroy(): void {
+    this.loads += 1;
     const api = this.api;
     if (api) {
       try {
@@ -397,18 +405,24 @@ export class AvplayEngine implements ChinoPlayer {
     } catch { /* ignore — some firmwares reject rects before prepare */ }
   }
 
-  private installListener(_startSec: number): void {
+  // The listener of the load numbered `nth`.
+  private installListener(nth: number): void {
     const api = this.api;
     if (!api) return;
+    const old = () => nth !== this.loads;
     const listener: AVPlayListener = {
-      onbufferingstart: () => this.emit('buffering'),
+      onbufferingstart: () => {
+        if (!old()) this.emit('buffering');
+      },
       onbufferingprogress: () => { /* progress %, no overlay update needed */ },
       onbufferingcomplete: () => {
+        if (old()) return;
         this.emit('playing');
         if (!this.firstFrameFired) this.firstFrame();
         this.applyPendingAudio();
       },
       oncurrentplaytime: (ms: number) => {
+        if (old()) return;
         this.currentMs = ms;
         // First real playtime tick also signals the first painted frame on
         // firmwares that don't fire onbufferingcomplete promptly.
@@ -420,12 +434,16 @@ export class AvplayEngine implements ChinoPlayer {
         this.applyPendingAudio();
         this.emit('timeupdate', ms / 1000);
       },
-      onstreamcompleted: () => this.emit('ended'),
-      onerror: (err: string) => this.emit('error', { message: 'Playback error.', tech: err }),
+      onstreamcompleted: () => {
+        if (!old()) this.emit('ended');
+      },
+      onerror: (err: string) => {
+        if (!old()) this.emit('error', { message: 'Playback error.', tech: err });
+      },
       onevent: (type: string) => {
         // PLAYER_MSG_* events; the resolution-change / bitrate-change ones
         // are informational. Treat an explicit resume event as playing.
-        if (type === 'PLAYER_MSG_RESUME_DONE') this.emit('playing');
+        if (!old() && type === 'PLAYER_MSG_RESUME_DONE') this.emit('playing');
       },
     };
     try { api.setListener(listener); } catch { /* ignore */ }
