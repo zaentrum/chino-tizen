@@ -495,13 +495,14 @@ function createDriver(): FocusDriver {
     return to >= 0;
   };
 
-  /** The nearest of `list` from what has the focus in `dir`; null for none. */
+  /** The nearest of `list` from what has the focus in `dir`; null for none.
+   *  No arrow goes to what only holds the focus (`data-focus-hold`). */
   const nearest = (list: Focusable[], dir: Direction): HTMLElement | null => {
     const origin = rectOf(currentEl!);
     let best: HTMLElement | null = null;
     let bestScore = Infinity;
     for (const f of dir === 'down' ? enteredDown(list) : list) {
-      if (f.el === currentEl) continue;
+      if (f.el === currentEl || f.el.hasAttribute('data-focus-hold')) continue;
       const s = score(origin, rectOf(f.el), dir);
       if (s < bestScore) {
         bestScore = s;
@@ -534,9 +535,11 @@ function createDriver(): FocusDriver {
 
     // Nothing focused (or the focused node went away, or a layer covers it) →
     // engage the first focusable so a stray arrow always lands somewhere: the
-    // page's, else the rail's item it opens onto.
-    if (!currentEl || !registry.has(currentEl) || !isVisible(currentEl) || !inReach(currentEl)) {
-      const first = pickFirst(list);
+    // page's, else the rail's item it opens onto. So too from what only holds
+    // the focus (`data-focus-hold`), where there is something else.
+    const holding = !!currentEl && currentEl.hasAttribute('data-focus-hold') && list.length > 1;
+    if (!currentEl || holding || !registry.has(currentEl) || !isVisible(currentEl) || !inReach(currentEl)) {
+      const first = pickFirst(holding ? list.filter((f) => f.el !== currentEl) : list);
       const to = first ? first.el : railLanding();
       if (to) {
         moves++;
@@ -920,7 +923,9 @@ export interface UseFocusableOptions {
   once?: boolean;
   onFocus?: () => void;
   focusKey?: string;
-  autoFocus?: boolean;
+  /** Takes the focus as it appears; `'if-free'` only where nothing has it
+   *  then, so that it stays where the person put it. */
+  autoFocus?: boolean | 'if-free';
   /** Scroll the element into view when autoFocus focuses it on mount
    *  (default true). False keeps the page where it is — for a first item
    *  below a header the screen wants seen on entry. */
@@ -966,7 +971,8 @@ export function useFocusable(opts: UseFocusableOptions = {}): UseFocusableResult
       // A resolved promise rather than queueMicrotask, which the engines
       // of the TVs of 2018 to 2020 don't have (Chromium 71).
       void Promise.resolve().then(() => {
-        if (elRef.current === el && engine.current() !== el) {
+        const free = optsRef.current.autoFocus !== 'if-free' || engine.current() === null;
+        if (elRef.current === el && engine.current() !== el && free) {
           engine.focus(el, { scroll: optsRef.current.autoFocusScroll !== false });
         }
       });

@@ -17,7 +17,7 @@ interface FocusableCardProps {
   onEnter: () => void;
   /** Optional stream token so the poster URL is authorised (api.posterUrl). */
   streamToken?: string;
-  autoFocus?: boolean;
+  autoFocus?: boolean | 'if-free';
   /** With autoFocus: scroll the card into view when it takes focus on mount
    *  (default true). */
   autoFocusScroll?: boolean;
