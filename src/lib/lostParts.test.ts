@@ -172,6 +172,65 @@ test('a dropped part is not asked again', async () => {
   assert.equal(s.asked.length, 1);
 });
 
+/** Whether `p` has ended by now. */
+async function ended(p: Promise<void>): Promise<boolean> {
+  let done = false;
+  void p.then(() => {
+    done = true;
+  });
+  await new Promise((later) => setTimeout(later, 0));
+  return done;
+}
+
+test('soon: a lost part is asked at once, and the wait ends with it taken', async () => {
+  const { parts, s, took } = await lostAtLoad();
+  assert.equal(parts.has('row'), true);
+  const wait = parts.soon('row');
+  assert.equal(s.asked.length, 2);
+  assert.equal(await ended(wait), false);
+  await s.asked[1].answer('row');
+  assert.equal(await ended(wait), true);
+  assert.deepEqual(took, ['row']);
+  assert.equal(parts.has('row'), false);
+});
+
+test('soon: an ask on its way is waited for, not doubled, by however many wait', async () => {
+  const { parts, s } = await lostAtLoad();
+  parts.back();
+  const waits = [parts.soon('row'), parts.soon('row')];
+  assert.equal(s.asked.length, 2);
+  await s.asked[1].answer('row');
+  for (const wait of waits) assert.equal(await ended(wait), true);
+});
+
+test('soon: the wait ends where the ask brings nothing, and the part is kept', async () => {
+  const { parts, s } = await lostAtLoad();
+  const wait = parts.soon('row');
+  await s.asked[1].fail(none());
+  assert.equal(await ended(wait), true);
+  assert.equal(parts.has('row'), true);
+});
+
+test('soon: the network returning meanwhile is waited out', async () => {
+  const { parts, s, took } = await lostAtLoad();
+  const wait = parts.soon('row');
+  parts.back();
+  await s.asked[1].fail(none());
+  assert.equal(await ended(wait), false);
+  await s.asked[2].answer('row');
+  assert.equal(await ended(wait), true);
+  assert.deepEqual(took, ['row']);
+});
+
+test('soon: nothing to wait for where nothing is kept, and no wait outlives a part dropped', async () => {
+  const { parts, s } = await lostAtLoad();
+  assert.equal(await ended(parts.soon('other')), true);
+  const wait = parts.soon('row');
+  parts.drop('row');
+  await s.asked[1].fail(none());
+  assert.equal(await ended(wait), true);
+});
+
 test('after clear nothing of the load before is asked or taken', async () => {
   const { parts, s, took } = await lostAtLoad();
   parts.back();

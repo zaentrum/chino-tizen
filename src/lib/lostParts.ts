@@ -26,6 +26,8 @@ interface Part {
   waiting: boolean;
   /** The network returned meanwhile: ask once more if this one brings nothing. */
   once: boolean;
+  /** Who waits for the ask on its way (soon). */
+  heard: (() => void)[];
 }
 
 export class LostParts {
@@ -53,6 +55,23 @@ export class LostParts {
     this.ask(key, this.keep(key, get, take));
   }
 
+  /** Whether the part is still to come. */
+  has(key: string): boolean {
+    return this.parts.has(key);
+  }
+
+  /** A press wants the part before the network's return would ask for it: asked
+   *  at once, or the ask on its way waited for. Ends as that ask does, with the
+   *  part taken where it came; at once where none is kept. */
+  soon(key: string): Promise<void> {
+    const part = this.parts.get(key);
+    if (!part) return Promise.resolve();
+    return new Promise<void>((done) => {
+      part.heard.push(done);
+      if (!part.waiting) this.ask(key, part);
+    });
+  }
+
   /** The screen has something in the part's place: it is not asked again. */
   drop(key: string): void {
     this.parts.delete(key);
@@ -74,7 +93,7 @@ export class LostParts {
   }
 
   private keep<T>(key: string, get: () => Promise<T>, take: (value: T) => void): Part {
-    const part: Part = { get, take: take as (value: unknown) => void, waiting: false, once: false };
+    const part: Part = { get, take: take as (value: unknown) => void, waiting: false, once: false, heard: [] };
     this.parts.set(key, part);
     return part;
   }
@@ -82,19 +101,24 @@ export class LostParts {
   private ask(key: string, part: Part): void {
     part.waiting = true;
     part.once = false;
+    const tell = (): void => part.heard.splice(0).forEach((done) => done());
     part.get().then(
       (value) => {
-        if (this.parts.get(key) !== part) return;
-        this.parts.delete(key);
-        part.take(value);
+        if (this.parts.get(key) === part) {
+          this.parts.delete(key);
+          part.take(value);
+        }
+        tell();
       },
       (error: unknown) => {
-        if (this.parts.get(key) !== part) return;
-        part.waiting = false;
-        // The network returned since this ask was sent: what it brought is old
-        // by now, a "no" too, and the next ask's answer counts.
-        if (part.once) this.ask(key, part);
-        else if (!isLost(error)) this.parts.delete(key);
+        if (this.parts.get(key) === part) {
+          part.waiting = false;
+          // The network returned since this ask was sent: what it brought is old
+          // by now, a "no" too, and the next ask's answer counts.
+          if (part.once) return this.ask(key, part);
+          if (!isLost(error)) this.parts.delete(key);
+        }
+        tell();
       },
     );
   }
