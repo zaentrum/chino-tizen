@@ -68,9 +68,14 @@ export function pickSeriesEpisode(o: {
 
   const row = o.continueWatching.find((r) => r.parent_id === o.seriesId);
   if (row && isInProgress(row)) return play(row.id, row.position_sec);
-  if (row && row.up_next) return play(row.id);
-
   const watched = new Set(o.episodes.filter((e) => e.watched_at != null).map((e) => e.id));
+  const regular = o.episodes.filter((e) => (e.season_number ?? 0) > 0);
+  const inOrder = regular.length > 0 ? regular : o.episodes;
+  // With every episode finished it is the first again (6.6), a next-up card
+  // for a later one notwithstanding.
+  const finished = inOrder.length > 0 && inOrder.every((e) => watched.has(e.id));
+  if (row && row.up_next && !finished) return play(row.id);
+
   const anchor = o.next?.anchor;
   if (anchor) {
     if (!watched.has(anchor) && o.episodes.some((e) => e.id === anchor)) return play(anchor);
@@ -84,8 +89,6 @@ export function pickSeriesEpisode(o: {
     }
   }
 
-  const regular = o.episodes.filter((e) => (e.season_number ?? 0) > 0);
-  const inOrder = regular.length > 0 ? regular : o.episodes;
   const pick = inOrder.find((e) => !watched.has(e.id)) ?? inOrder[0];
   if (pick) return play(pick.id);
   const serverNext = o.next?.next?.id;

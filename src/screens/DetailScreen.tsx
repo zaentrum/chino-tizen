@@ -288,11 +288,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const goPlay = useCallback(
     (resume: boolean) => {
       if (resolvingPlay || !item) return;
-      const open = (targetId: string, savedSec: number) => {
+      const open = (targetId: string, savedSec: number, fromStart = false) => {
         // The player auto-resumes by default; force a clean start with
         // ?startover=1, matching chino-web's goPlayer. resume=true keeps the
         // saved position.
-        const qp = !resume && savedSec > 30 ? '?startover=1' : '';
+        const qp = fromStart || (!resume && savedSec > 30) ? '?startover=1' : '';
         navigate(`/player/${encodeURIComponent(targetId)}${qp}`);
       };
       if (item.type !== 'series') {
@@ -300,14 +300,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         return;
       }
       if (seriesTarget) {
-        open(seriesTarget.episodeId, seriesTarget.resumeSec);
+        open(seriesTarget.episodeId, seriesTarget.resumeSec, seriesTarget.fromStart);
         return;
       }
       // Pressed before the episode was resolved: resolve it now.
       setResolvingPlay(true);
       void resolveSeriesPlay(item.id, allEpisodes(seasons))
         .then((t) => {
-          if (t) open(t.episodeId, t.resumeSec);
+          if (t) open(t.episodeId, t.resumeSec, t.fromStart);
         })
         .catch(() => undefined)
         .finally(() => setResolvingPlay(false));
@@ -364,15 +364,49 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     );
   }, []);
 
+  // A show's mark marks its episodes, and taking it off unmarks them (6.C28,
+  // chino-api does both): once the server has it, the episodes are read again,
+  // for their checks and what Play names. A mark that didn't go wrote nothing
+  // and isn't drawn. Answers for a title left meanwhile are dropped.
+  const shownId = useRef(id);
+  shownId.current = id;
+  // A part like the first read of them: one that gets no answer is asked again
+  // when the network returns, and only the latest ask's answer is drawn.
+  const readEpisodes = useCallback(
+    (showId: string) => {
+      if (shownId.current !== showId) return;
+      parts.want('episodes', () => api.seriesEpisodes(showId), (got) => drawInPlace(() => setSeasons(got)));
+    },
+    [parts],
+  );
+  const markShowToday = useCallback(
+    async (showId: string) => {
+      try {
+        await api.setWatched(showId);
+      } catch {
+        return;
+      }
+      if (shownId.current !== showId) return;
+      setWatched(true);
+      readEpisodes(showId);
+    },
+    [readEpisodes],
+  );
+
   const toggleWatched = useCallback(() => {
     if (!item) return;
     if (watched) {
       setWatched(false); // optimistic
-      void api.unsetWatched(item.id).catch(() => undefined);
+      void api.unsetWatched(item.id).then(
+        () => (item.type === 'series' ? readEpisodes(item.id) : undefined),
+        () => {
+          if (item.type === 'series' && shownId.current === item.id) setWatched(true);
+        },
+      );
     } else {
       setAsking({ id: item.id, episode: false, back: TITLE_WATCHED_KEY });
     }
-  }, [item, watched]);
+  }, [item, watched, readEpisodes]);
 
   // A title already marked is asked the same question again: the mark stays.
   const markAgain = useCallback(() => {
@@ -590,8 +624,12 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
           <WatchedDayQuestion
             answer={{
               today: () => {
-                flipWatched(asking.id, asking.episode, true);
                 setAsking(null);
+                if (isSeries && !asking.episode) {
+                  void markShowToday(asking.id);
+                  return;
+                }
+                flipWatched(asking.id, asking.episode, true);
                 void api.setWatched(asking.id).catch(() => undefined);
               },
               day: async (iso) => {
@@ -604,6 +642,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
                 }
                 flipWatched(asking.id, asking.episode, true);
                 setAsking(null);
+                if (isSeries && !asking.episode) readEpisodes(asking.id);
                 return 'done';
               },
               cancel: () => setAsking(null),

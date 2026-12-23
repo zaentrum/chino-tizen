@@ -13,6 +13,9 @@ export interface SeriesPlayTarget {
   episode?: Item;
   /** Where the player will resume it, by its own rules; 0 = from the head. */
   resumeSec: number;
+  /** A finished episode: the player is told to start over, or it would
+   *  resume the position still saved for it. */
+  fromStart?: boolean;
 }
 
 /**
@@ -40,6 +43,13 @@ export async function resolveSeriesPlay(
     episodes.find((e) => e.id === pick.episodeId) ??
     continueWatching.find((r) => r.id === pick.episodeId) ??
     (next?.next && next.next.id === pick.episodeId ? next.next : undefined);
+  // A watched episode that isn't being watched again (no row in progress)
+  // starts from the head, whatever position is saved for it (6.C28: a show's
+  // mark leaves them).
+  const listed = episodes.find((e) => e.id === pick.episodeId);
+  if (pick.resumeSec === 0 && listed?.watched_at != null) {
+    return { episodeId: pick.episodeId, episode, resumeSec: 0, fromStart: true };
+  }
   // "Resume" only when the player will resume: the episode's own saved
   // position, by the player's floor and finished rules.
   const savedSec =
