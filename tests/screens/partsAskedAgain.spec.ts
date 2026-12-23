@@ -5,6 +5,7 @@
 // again. The page's network is what a browser reports; a lost request fails as
 // it does with no network.
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { serve, type Answer, type Answers } from '../fixtures/fakeServer';
 import { films, title } from '../fixtures/library';
 import { expectFocused, focused, press } from '../fixtures/remote';
@@ -46,7 +47,7 @@ async function open<K extends string>(
     window.__netDown = false;
     Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => !window.__netDown });
   });
-  await serve(context, page, baseURL, answers);
+  const seen = await serve(context, page, baseURL, answers);
   const of = {} as Record<K, Part>;
   const list: { which: Which; fate: Fate; asks: number; part: Part }[] = [];
   for (const name of Object.keys(parts) as K[]) {
@@ -87,6 +88,7 @@ async function open<K extends string>(
     }, lost);
   return {
     parts: of,
+    seen,
     drop: () => tell(true),
     back: () => tell(false),
   };
@@ -619,3 +621,391 @@ test('a series: a second drop while its parts are asked again loses neither, and
   await expect(page.getByText('Episode 4')).toHaveCount(1);
   await expectFocused(page, /^Play/);
 });
+
+/* ─────────────────────  home: "empty", and the hero's text  ─────────────── */
+
+const EMPTY_LIBRARY = /Your library is empty/;
+
+/** HOME, the recent rows and continue watching answered with nothing. */
+const NOTHING_RECENT: Answers = {
+  ...HOME,
+  '/api/v1/items': (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    if (q.get('sort') === 'newest') return { body: { items: [] } };
+    return (HOME['/api/v1/items'] as (r: Route) => Answer)(route);
+  },
+  '/api/v1/me/continue-watching': { body: { items: [] } },
+};
+
+test('home: recent rows and continue watching lost are not an empty library; answered with nothing, they are', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', NOTHING_RECENT, {
+    movies: [NEW_MOVIES, 'lost'],
+    shows: [NEW_SHOWS, 'lost'],
+    cw: [CONTINUE, 'lost'],
+  });
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await expect(page.getByText(EMPTY_LIBRARY)).toHaveCount(0);
+  const { movies, shows, cw } = net.parts;
+  await net.drop();
+  // One of the three still not said: still no word of an empty library.
+  movies.set('through');
+  shows.set('through');
+  await net.back();
+  await expect.poll(() => [movies.asked(), shows.asked(), cw.asked()]).toEqual([2, 2, 2]);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(EMPTY_LIBRARY)).toHaveCount(0);
+  await net.drop();
+  cw.set('through');
+  await net.back();
+  await expect(page.getByText(EMPTY_LIBRARY)).toBeVisible();
+});
+
+test('home: a part of "empty" the server refuses is no word that the library is empty', async ({ context, page, baseURL }) => {
+  await open(context, page, baseURL!, '/', NOTHING_RECENT, { cw: [CONTINUE, 403] });
+  await expect(heading(page, 'top rated')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByText(EMPTY_LIBRARY)).toHaveCount(0);
+});
+
+/** A hero title's own screen; not its pictures. */
+const HERO_TITLES: Which = (url) => /^\/api\/v1\/items\/hero-\d+$/.test(url.pathname);
+const HERO_TEXT: Answers = {
+  ...HOME,
+  ...Object.fromEntries(
+    films(3, 'Hero').map((f) => [`/api/v1/items/${f.id}`, { body: { ...f, description: `About ${f.title}` } }]),
+  ),
+};
+
+test("home: the hero's description that got no answer comes with the network, and the focus stays", async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/', HERO_TEXT, { details: [HERO_TITLES, 'lost'] });
+  await expect(heading(page, 'Drama')).toBeVisible();
+  await expectFocused(page, 'Play');
+  await expect(page.getByText(/^About Hero/)).toHaveCount(0);
+  await press(page, 'right');
+  await expectFocused(page, 'More Info');
+  const was = await top(page);
+  await net.drop();
+  net.parts.details.set('through');
+  await net.back();
+  await expect(page.getByText(/^About Hero/)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(net.parts.details.asked()).toBe(6);
+  await staysInSight(page, 'More Info', was);
+});
+
+/* ───────────────────────  a title: where Play resumes  ──────────────────── */
+
+const PROGRESS = at('/api/v1/items/film-a/progress');
+const RESUMED: Answers = { ...TITLES, '/api/v1/items/film-a/progress': { body: { position_sec: 600 } } };
+
+/** RIGHT until what has the focus is called `name`. */
+async function rightTo(page: Page, name: string): Promise<void> {
+  for (let i = 0; i < 6 && (await focused(page)) !== name; i++) await press(page, 'right');
+  await expectFocused(page, name);
+}
+
+const address = (page: Page) => {
+  const url = new URL(page.url());
+  return url.pathname + url.search;
+};
+
+test('a title: the resume position that got no answer comes with the network, and the focus stays', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', RESUMED, { position: [PROGRESS, 'lost'] });
+  await expectFocused(page, 'Play');
+  await rightTo(page, 'Add to watchlist');
+  await net.drop();
+  net.parts.position.set('through');
+  await net.back();
+  await expect(page.getByText('Resume 10:00', { exact: true })).toBeVisible();
+  await expect(page.getByText('Start over', { exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await focused(page)).toBe('Add to watchlist');
+  await expect(page.locator('[data-focused="true"]')).toBeInViewport({ ratio: 1 });
+});
+
+test('a title: Play before the position is in asks for it, waits 2 s, then starts without starting over', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', RESUMED, { position: [PROGRESS, 'lost'] });
+  await expectFocused(page, 'Play');
+  net.parts.position.set('held');
+  const from = Date.now();
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.position.asked()).toBe(2);
+  await page.waitForTimeout(1000);
+  expect(address(page), 'still waiting').toBe('/detail/film-a');
+  // Pressed again meanwhile: nothing more is asked.
+  await press(page, 'ok');
+  await expect.poll(() => address(page), { timeout: 4000 }).toBe('/player/film-a');
+  expect(Date.now() - from).toBeGreaterThanOrEqual(2000);
+});
+
+test('a title: Play starts as soon as the position asked for by the press is in', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', RESUMED, { position: [PROGRESS, 'lost'] });
+  await expectFocused(page, 'Play');
+  net.parts.position.set('held');
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.position.held.length).toBe(1);
+  await net.parts.position.held[0].release();
+  await expect.poll(() => address(page), { timeout: 1500 }).toBe('/player/film-a');
+});
+
+test('a title left while Play waits for the position is not followed by the player', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', RESUMED, { position: [PROGRESS, 'lost'] });
+  await expectFocused(page, 'Play');
+  net.parts.position.set('held');
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.position.held.length).toBe(1);
+  await show(page, '/settings');
+  await page.waitForTimeout(2500);
+  expect(address(page)).toBe('/settings');
+});
+
+const EPISODE_3 = {
+  body: {
+    items: [{ id: 'show-a-e3', type: 'episode', title: 'Episode 3', parent_id: 'show-a', season_number: 1, episode_number: 3, position_sec: 600, duration_sec: 1500 }],
+  },
+};
+const SERIES_RESUMED: Answers = { ...TITLES, '/api/v1/me/continue-watching': EPISODE_3 };
+
+test('a series: where Play goes on comes with the network', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/show-a', SERIES_RESUMED, { cw: [CONTINUE, 'lost'] });
+  await expectFocused(page, 'Play S01E01');
+  await net.drop();
+  net.parts.cw.set('through');
+  await net.back();
+  await expectFocused(page, 'Resume S01E03');
+});
+
+test('a series: Play before where it goes on is in waits for it, and starts that episode', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/show-a', SERIES_RESUMED, { cw: [CONTINUE, 'lost'] });
+  await expectFocused(page, 'Play S01E01');
+  net.parts.cw.set('held');
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.cw.held.length).toBe(1);
+  await net.parts.cw.held[0].release();
+  await expect.poll(() => address(page), { timeout: 1500 }).toBe('/player/show-a-e3');
+});
+
+test('a series: Play before its episode was first found never starts it over', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/show-a', SERIES_RESUMED, { cw: [CONTINUE, 'held'] });
+  await expectFocused(page, 'Play');
+  await expect(page.getByText('Episode 4')).toBeAttached();
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.cw.held.length).toBe(2);
+  for (const held of net.parts.cw.held) await held.release();
+  await expect.poll(() => address(page)).toBe('/player/show-a-e3');
+});
+
+/* ─────────────────────  a title: the watchlist's "+"  ───────────────────── */
+
+const LISTS = at('/api/v1/me/watchlists');
+const MEMBERSHIPS = at('/api/v1/me/watchlists/memberships');
+
+/** The titles, with a default list; `saved` says film-a is in it. */
+const listed = (saved: boolean): Answers => ({
+  ...TITLES,
+  '/api/v1/me/watchlists': { body: { lists: [{ id: 'default', name: 'Watchlist', isDefault: true }] } },
+  '/api/v1/me/watchlists/memberships': { body: { memberships: saved ? { 'film-a': ['default'] } : {} } },
+  '/api/v1/me/watchlists/default/items/film-a': { status: 204 },
+});
+
+const writes = (seen: { method: string; path: string }[]) =>
+  seen.filter((s) => s.method !== 'GET' && s.path.startsWith('/api/v1/me/watchlists')).map((s) => s.method);
+
+for (const [what, which] of [
+  ['the lists', LISTS],
+  ['what holds the title', MEMBERSHIPS],
+] as const) {
+  test(`a title: ${what} lost comes with the network, and "+" shows the title as saved`, async ({ context, page, baseURL }) => {
+    const net = await open(context, page, baseURL!, '/detail/film-a', listed(true), { state: [which, 'lost'] });
+    await expectFocused(page, 'Play');
+    await rightTo(page, 'Add to watchlist');
+    await net.drop();
+    net.parts.state.set('through');
+    await net.back();
+    await expectFocused(page, 'Remove from watchlist');
+    expect(writes(net.seen)).toEqual([]);
+  });
+}
+
+test('a title: "+" before the state is known asks for it first, and leaves a saved title saved', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', listed(true), { state: [MEMBERSHIPS, 'lost'] });
+  await expectFocused(page, 'Play');
+  await rightTo(page, 'Add to watchlist');
+  net.parts.state.set('held');
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.state.held.length).toBe(1);
+  await net.parts.state.held[0].release();
+  await expectFocused(page, 'Remove from watchlist');
+  await page.waitForTimeout(500);
+  expect(writes(net.seen)).toEqual([]);
+});
+
+test('a title: "+" pressed twice before the state is known adds the title once', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', listed(false), { state: [LISTS, 'lost'] });
+  await expectFocused(page, 'Play');
+  await rightTo(page, 'Add to watchlist');
+  net.parts.state.set('held');
+  await press(page, 'ok', 'ok');
+  await expect.poll(() => net.parts.state.held.length).toBe(1);
+  await net.parts.state.held[0].release();
+  await expectFocused(page, 'Remove from watchlist');
+  await page.waitForTimeout(500);
+  expect(net.parts.state.asked()).toBe(2);
+  expect(writes(net.seen)).toEqual(['PUT']);
+});
+
+test('a title: "+" while the first ask for the state is on its way waits for that one', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', listed(false), { state: [LISTS, 'held'] });
+  await expectFocused(page, 'Play');
+  await rightTo(page, 'Add to watchlist');
+  await press(page, 'ok');
+  await page.waitForTimeout(300);
+  expect(writes(net.seen)).toEqual([]);
+  await net.parts.state.held[0].release();
+  await expectFocused(page, 'Remove from watchlist');
+  await expect.poll(() => writes(net.seen)).toEqual(['PUT']);
+  expect(net.parts.state.asked()).toBe(1);
+});
+
+test('a title: "+" whose ask brings nothing writes nothing', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/detail/film-a', listed(false), { state: [LISTS, 'lost'] });
+  await expectFocused(page, 'Play');
+  await rightTo(page, 'Add to watchlist');
+  await press(page, 'ok');
+  await expect.poll(() => net.parts.state.asked()).toBe(2);
+  await page.waitForTimeout(300);
+  net.parts.state.set('through');
+  await net.drop();
+  await net.back();
+  // The state comes with the network; the press from before is not made up for.
+  await expect.poll(() => net.parts.state.asked()).toBe(3);
+  await page.waitForTimeout(500);
+  expect(writes(net.seen)).toEqual([]);
+  await press(page, 'ok');
+  await expectFocused(page, 'Remove from watchlist');
+  await expect.poll(() => writes(net.seen)).toEqual(['PUT']);
+});
+
+test('a title: the position refused while the renewal is not accepted comes once the sign-in is renewed', async ({ context, page, baseURL }) => {
+  let accepted = false;
+  const answers: Answers = {
+    ...RESUMED,
+    '/api/issuer/token': () =>
+      accepted
+        ? { body: { access_token: 'token-new', refresh_token: 'refresh-new', expires_in: 3600 } }
+        : { status: 400, body: { error: 'invalid_request' } },
+  };
+  await page.clock.install();
+  const net = await open(context, page, baseURL!, '/detail/film-a', answers, { position: [PROGRESS, 401] });
+  await expectFocused(page, 'Play');
+  accepted = true;
+  net.parts.position.set('through');
+  await page.clock.runFor(60_000);
+  await expectFocused(page, 'Resume 10:00');
+});
+
+/* ──────────────────────────  browse and a person  ───────────────────────── */
+
+const MANY = films(60);
+const CATALOGUE_GENRES = [
+  'Action',
+  'Comedy',
+  ...Array.from({ length: 30 }, (_, i) => `Genre number ${i + 1}`),
+  'Thriller',
+];
+const BROWSE: Answers = {
+  '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+  '/api/v1/items': { body: { items: MANY } },
+  '/api/v1/genres': { body: { genres: CATALOGUE_GENRES } },
+};
+const chip = (page: Page, name: string) => page.locator('[aria-pressed]').filter({ hasText: new RegExp(`^${name}$`) });
+
+test('browse: genres that got no answer come with the network, and the focused card stays where it is', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/browse/movie', BROWSE, { genres: [GENRES, 'lost'] });
+  await expectFocused(page, /^Film 1/);
+  await expect(chip(page, 'Genre number 30')).toHaveCount(0);
+  await page.waitForTimeout(400);
+  const [on, was] = [await focused(page), await top(page)];
+  await net.drop();
+  net.parts.genres.set('through');
+  await net.back();
+  await expect(chip(page, 'Genre number 30')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(net.parts.genres.asked()).toBe(2);
+  expect(await focused(page)).toBe(on);
+  expect(Math.abs((await top(page)) - was), 'how far the card moved').toBeLessThanOrEqual(1);
+  // Not 1: the focused card is scaled, and the browser rounds a hair off.
+  await expect(page.locator('[data-focused="true"]')).toBeInViewport({ ratio: 0.99 });
+});
+
+test('browse: the genre chip with the focus, and the one chosen, stay when the genres come without them', async ({ context, page, baseURL }) => {
+  const net = await open(context, page, baseURL!, '/browse/movie', BROWSE, { genres: [GENRES, 'lost'] });
+  await expectFocused(page, /^Film 1/);
+  await press(page, 'up', 'up');
+  for (let i = 0; i < 12 && (await focused(page)) !== 'Drama'; i++) await press(page, 'right');
+  await expectFocused(page, 'Drama');
+  await press(page, 'ok');
+  await expectFocused(page, /^Film 1/);
+  await press(page, 'up', 'up');
+  for (let i = 0; i < 12 && (await focused(page)) !== 'Documentary'; i++) await press(page, 'right');
+  await expectFocused(page, 'Documentary');
+  await net.drop();
+  net.parts.genres.set('through');
+  await net.back();
+  await expect(chip(page, 'Genre number 30')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await focused(page)).toBe('Documentary');
+  await expect(page.locator('[data-focused="true"]')).toBeInViewport({ ratio: 1 });
+  await expect(chip(page, 'Drama')).toHaveAttribute('aria-pressed', 'true');
+});
+
+/** Posters and portraits, answered only with the stream token; every ask kept. */
+function pictures(of: string[]): { answers: Answers; asked: string[] } {
+  const asked: string[] = [];
+  const png = readFileSync(new URL('../fixtures/recorded/pictures/06950b9817d28342.png', import.meta.url));
+  const answer = (route: Route): Answer => {
+    const url = new URL(route.request().url());
+    asked.push(url.pathname + url.search);
+    return url.searchParams.get('stream') ? { raw: png, contentType: 'image/png' } : { status: 401 };
+  };
+  return { asked, answers: Object.fromEntries(of.map((path) => [path, answer])) };
+}
+
+/** How many of the page's pictures show, and how many are there. */
+const showing = (page: Page) =>
+  page.evaluate(() => {
+    const all = Array.from(document.images);
+    return [all.filter((i) => i.complete && i.naturalWidth > 0).length, all.length];
+  });
+
+const WHO = {
+  id: 'actor-1',
+  name: 'Actor 1',
+  has_profile: true,
+  profile_url: '/api/v1/people/actor-1/profile',
+  items: films(3),
+};
+
+for (const [screen, path, answers, shown, count] of [
+  ['browse', '/browse/movie', { '/api/v1/items': { body: { items: films(3) } } }, [], 3],
+  ['a person', '/person/actor-1', { '/api/v1/people/actor-1': { body: WHO } }, ['/api/v1/people/actor-1/profile'], 4],
+] as const) {
+  test(`${screen}: the pictures load once the stream token comes with the network, and are not loaded again`, async ({ context, page, baseURL }) => {
+    const pics = pictures([...shown, ...films(3).map((f) => `/api/v1/items/${f.id}/poster`)]);
+    const net = await open(context, page, baseURL!, path, { ...BROWSE, ...answers, ...pics.answers }, { token: [TOKEN, 'lost'] });
+    await expectFocused(page, /^Film 1/);
+    await page.waitForTimeout(300);
+    expect((await showing(page))[0]).toBe(0);
+    await net.drop();
+    net.parts.token.set('through');
+    await net.back();
+    await expect.poll(() => showing(page)).toEqual([count, count]);
+    await net.drop();
+    await net.back();
+    await page.waitForTimeout(500);
+    expect(net.parts.token.asked()).toBe(2);
+    const withToken = pics.asked.filter((a) => a.includes('stream=stream-1'));
+    expect(withToken.length).toBe(count);
+    expect(await focused(page)).toMatch(/^Film 1/);
+  });
+}

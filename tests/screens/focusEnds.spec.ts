@@ -111,6 +111,100 @@ test("a title that can't be read keeps the focus, and BACK leads back", async ({
   await expect(page).toHaveURL(/\/$/);
 });
 
+/* ──────────────────────  a person's page, and home  ───────────────────────── */
+
+const ACTOR = { id: 'actor-1', name: 'Actor 1', items: films(2) };
+
+test("a person's page has the focus while it loads; the first arrow goes where it did, and the first title takes it", async ({ context, page, baseURL }) => {
+  const read = held<void>();
+  await serve(context, page, baseURL!, {
+    '/api/v1/people/actor-1': async () => {
+      await read.promise;
+      return { body: ACTOR };
+    },
+  });
+  await page.goto('/person/actor-1');
+  await expect(page.getByText('Loading…')).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+  await expect(onSomething(page)).toHaveCSS('outline-style', 'none');
+  read.resolve();
+  await expectFocused(page, /Film 1/);
+});
+
+test("a person's page leaves the focus where the person put it while it loaded", async ({ context, page, baseURL }) => {
+  const read = held<void>();
+  await serve(context, page, baseURL!, {
+    '/api/v1/people/actor-1': async () => {
+      await read.promise;
+      return { body: ACTOR };
+    },
+  });
+  await page.goto('/person/actor-1');
+  await expect(onSomething(page)).toHaveCount(1);
+  await press(page, 'down');
+  await expectFocused(page, /^Search/);
+  read.resolve();
+  await expect(page.getByText('Film 2')).toBeVisible();
+  await still(page);
+  await expectFocused(page, /^Search/);
+});
+
+test("a person's page that couldn't load has the focus", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, { '/api/v1/people/actor-1': { status: 500, body: { error: 'broken' } } });
+  await page.goto('/person/actor-1');
+  await expect(page.getByText('Couldn’t load person')).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+  await expect(onSomething(page)).toHaveCSS('outline-style', 'none');
+  await press(page, 'down');
+  await expectFocused(page, /^Search/);
+});
+
+test("a person with no titles: the page has the focus", async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, { '/api/v1/people/actor-1': { body: { ...ACTOR, items: [] } } });
+  await page.goto('/person/actor-1');
+  await expect(page.getByText('No titles for Actor 1.')).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+});
+
+test('home with an empty library has the focus: as it loads, once drawn, and after BACK while it loads', async ({ context, page, baseURL }) => {
+  const gate: { now: Promise<void> | null } = { now: null };
+  await serve(context, page, baseURL!, {
+    // Every ask answered: one refused is no empty library.
+    '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+    '/api/v1/me/continue-watching': async () => {
+      await gate.now;
+      return { body: { items: [] } };
+    },
+  });
+  const empty = page.getByText(/Your library is empty/);
+  await page.goto('/');
+  await expect(empty).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+  await expect(onSomething(page)).toHaveCSS('outline-style', 'none');
+
+  const read = held<void>();
+  gate.now = read.promise;
+  await openInApp(page, '/settings');
+  await expectFocused(page, FIRST_SETTING);
+  await back(page);
+  await expect(page.getByText('Loading library…')).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+  await back(page);
+  read.resolve();
+  await expect(empty).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+  await press(page, 'down');
+  await expectFocused(page, /^Search/);
+});
+
+test("home that couldn't load has the focus", async ({ context, page, baseURL }) => {
+  const broken = { status: 500, body: { error: 'broken' } };
+  await serve(context, page, baseURL!, { '/api/v1/items': broken, '/api/v1/me/continue-watching': broken });
+  await page.goto('/');
+  await expect(page.getByText('Couldn’t load the library')).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+});
+
 /* ───────────────────────────────  settings  ───────────────────────────────── */
 
 test('settings open with the focus on their first setting, which OK switches', async ({ context, page, baseURL }) => {
