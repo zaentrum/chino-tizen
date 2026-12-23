@@ -21,6 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { PersonDetail } from '@/api/types';
 import { api } from '@/api/instance';
+import { FocusHold } from '@/components/FocusHold';
 import { Frame } from '@/components/Frame';
 import FocusableCard from '@/components/FocusableCard';
 import Spinner from '@/components/Spinner';
@@ -30,6 +31,7 @@ import { ageInYears, formatCatalogDate, todayCatalogDate } from '@/lib/people';
 import { useRoute, navigate, back } from '@/router';
 import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
+import { useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 
 type PersonState =
@@ -45,7 +47,7 @@ export default function PersonScreen(): JSX.Element {
   const personId = params.id ?? '';
   const [state, setState] = useState<PersonState>({ kind: 'loading' });
   // Stream token authorises the poster + portrait <img> URLs (best-effort;
-  // they fall back to placeholders / initials if it never arrives).
+  // until it is there they stand as placeholders / initials).
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
 
   // BACK returns to the previous surface (search results / the Detail page the
@@ -54,21 +56,19 @@ export default function PersonScreen(): JSX.Element {
   useRemoteKey(TVKey.BACK, () => back());
 
   // Asks for everything again, once, when the network comes back while the
-  // person is not there.
+  // person is not there. With the person there, only the token is asked again.
   const reloads = useReloadOnReturn(state.kind !== 'ready');
+  const parts = useLostParts(state.kind !== 'ready');
 
   useEffect(() => {
     let alive = true;
-    void api
-      .streamToken()
-      .then((t) => {
-        if (alive) setStreamToken(t);
-      })
-      .catch(() => {
-        /* artwork falls back to the placeholders */
-      });
+    const take = (token: string): void => {
+      if (alive && token) setStreamToken(token);
+    };
+    void parts.first('token', () => api.streamToken(), '', take).then(take);
     return () => {
       alive = false;
+      parts.clear();
     };
   }, [reloads]);
 
@@ -97,16 +97,22 @@ export default function PersonScreen(): JSX.Element {
   return (
     <Frame current={null}>
       <div className="flex-1 overflow-y-auto px-10 py-6">
-        {state.kind === 'loading' ? <Spinner label="Loading…" fullscreen={false} /> : null}
-        {state.kind === 'error' ? (
-          <div className="flex min-h-[40vh] flex-col items-center justify-center space-y-3 text-center">
-            <p className="text-2xl font-semibold text-red">Couldn’t load person</p>
-            <p className="text-muted">{state.message}</p>
-          </div>
-        ) : null}
         {state.kind === 'ready' ? (
           <PersonView person={state.person} streamToken={streamToken} />
-        ) : null}
+        ) : (
+          // While the person is read, and where they can't be, the screen
+          // itself holds the focus.
+          <FocusHold>
+            {state.kind === 'loading' ? (
+              <Spinner label="Loading…" fullscreen={false} />
+            ) : (
+              <div className="flex min-h-[40vh] flex-col items-center justify-center space-y-3 text-center">
+                <p className="text-2xl font-semibold text-red">Couldn’t load person</p>
+                <p className="text-muted">{state.message}</p>
+              </div>
+            )}
+          </FocusHold>
+        )}
       </div>
     </Frame>
   );
@@ -170,7 +176,9 @@ function PersonView({
       <section className="mt-10">
         <h2 className="mb-4 text-2xl font-semibold text-text">Filmography</h2>
         {items.length === 0 ? (
-          <p className="text-muted">No titles for {person.name}.</p>
+          <FocusHold>
+            <p className="text-muted">No titles for {person.name}.</p>
+          </FocusHold>
         ) : (
           <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
             {items.map((item, i) => (
@@ -180,7 +188,8 @@ function PersonView({
                 streamToken={streamToken}
                 // The first title takes focus, but the page stays at its top:
                 // the header (portrait, name, facts) is what entry shows.
-                autoFocus={i === 0}
+                // Not from where the person put it while the page loaded.
+                autoFocus={i === 0 ? 'if-free' : false}
                 autoFocusScroll={false}
                 credit={formatRoles(item.roles) || undefined}
                 onEnter={() => navigate(`/detail/${item.id}`)}
