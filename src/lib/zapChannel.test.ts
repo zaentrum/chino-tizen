@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playPass, SignInRefusedError } from './playPass.ts';
 import { CANT_REACH_SERVER, RequestNotAcceptedError, ServerUnreachableError } from './requests.ts';
-import { channelSentence, zapPassSource, zapSentence } from './zapChannel.ts';
+import { channelWords, zapPassSource, zapSentence } from './zapChannel.ts';
 import { ZAP_WORDS } from './zapWords.ts';
 
 /** A TV with the account 'viewer' signed in, whose first mint is refused. */
@@ -60,12 +60,24 @@ test('10.C18: another account active already: neither a token nor a renewal is a
   assert.deepEqual(calls, { minted: 0, renewed: [] });
 });
 
-test("10.C18: a channel with nowhere to skip to says its cause by what the master answered", () => {
-  assert.equal(channelSentence(null), CANT_REACH_SERVER);
-  assert.equal(channelSentence(404), ZAP_WORDS.notAccepted);
-  assert.equal(channelSentence(429), ZAP_WORDS.busy);
-  assert.equal(channelSentence(500), ZAP_WORDS.serverProblem);
-  assert.equal(channelSentence(200), ZAP_WORDS.serverProblem);
+test("10.C18: a channel that does not play says the player's words for what its master answered", () => {
+  const unplayable = "couldn't play this title";
+  const by = (status: number | null) => {
+    const { words, sentence, final, gone } = channelWords(status);
+    return [words, sentence, final ? 'back' : 'try again', gone ? 'gone' : 'failed'];
+  };
+  assert.deepEqual(by(null), [unplayable, CANT_REACH_SERVER, 'try again', 'failed']);
+  assert.deepEqual(by(408), [unplayable, CANT_REACH_SERVER, 'try again', 'failed']);
+  assert.deepEqual(by(404), ["this title isn't in the library anymore", null, 'back', 'gone']);
+  assert.deepEqual(by(410), ["this title isn't in the library anymore", null, 'back', 'gone']);
+  assert.deepEqual(by(403), ["you don't have access to this", null, 'back', 'failed']);
+  assert.deepEqual(by(400), [unplayable, ZAP_WORDS.notAccepted, 'back', 'failed']);
+  assert.deepEqual(by(409), [unplayable, ZAP_WORDS.notAccepted, 'try again', 'failed']);
+  assert.deepEqual(by(429), [unplayable, ZAP_WORDS.busy, 'try again', 'failed']);
+  assert.deepEqual(by(500), [unplayable, ZAP_WORDS.serverProblem, 'try again', 'failed']);
+  assert.deepEqual(by(503), [unplayable, ZAP_WORDS.serverProblem, 'try again', 'failed']);
+  // The server gives the master and the TV can't play it.
+  assert.deepEqual(by(200), [unplayable, ZAP_WORDS.serverProblem, 'try again', 'failed']);
 });
 
 test("10.C18: a token that does not come says its cause in chapter 17's sentence", () => {

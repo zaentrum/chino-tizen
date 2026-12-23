@@ -1,9 +1,10 @@
 // What Zap does about a channel that does not play (change 10.C18, sections
 // 10.5 and 17.8 of the specification): the source its stream token is asked
-// from, and the sentence for a token that does not come. Pure:
-// zapChannel.test.ts runs it under node --test.
+// from, the sentence for a token that does not come, and the words of a title
+// that does not play. Pure: zapChannel.test.ts runs it under node --test.
 
-import { SignInRefusedError, type PassSource } from './playPass.ts';
+import { finalStatus, SignInRefusedError, type PassSource } from './playPass.ts';
+import { PLAYER_WORDS } from './playerWords.ts';
 import { CANT_REACH_SERVER, RequestNotAcceptedError, ServerUnreachableError } from './requests.ts';
 import { ZAP_WORDS } from './zapWords.ts';
 
@@ -32,13 +33,28 @@ export function zapPassSource(account: string | undefined, from: ZapSignIn): Pas
   };
 }
 
-/** Why a channel with nowhere to skip to did not play, by what its master
- *  answered (null: no answer), in chapter 17's sentence for the cause. A
- *  master the server gives and the TV can't play counts as the server's
- *  answer that can't be read. */
-export function channelSentence(status: number | null): string {
-  if (status == null) return CANT_REACH_SERVER;
-  return status >= 400 ? zapSentence(new Error(`chino-api ${status}`)) : ZAP_WORDS.serverProblem;
+/** What the screen says of a title that does not play. `final`: trying again
+ *  cannot help, so the way on is back. `gone`: nothing is there, so nothing
+ *  failed either. */
+export interface ChannelWords {
+  words: string;
+  sentence: string | null;
+  final: boolean;
+  gone: boolean;
+}
+
+/** The words of a channel Zap does not skip past, by what its master answered
+ *  (null: no answer): the player's for a title (figure 11.12, sections 17.7,
+ *  17.9 and 17.10). A master the server gives and the TV can't play counts as
+ *  the server's answer that can't be read. */
+export function channelWords(status: number | null): ChannelWords {
+  const final = finalStatus(status);
+  if (status === 404 || status === 410) return { words: ZAP_WORDS.removed, sentence: null, final, gone: true };
+  if (status === 403) return { words: ZAP_WORDS.noAccess, sentence: null, final, gone: false };
+  let sentence: string;
+  if (status == null) sentence = CANT_REACH_SERVER;
+  else sentence = status >= 400 ? zapSentence(new Error(`chino-api ${status}`)) : ZAP_WORDS.serverProblem;
+  return { words: PLAYER_WORDS.unplayable, sentence, final, gone: false };
 }
 
 /** Why no stream token came, in chapter 17's sentence for the cause. Never

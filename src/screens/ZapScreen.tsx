@@ -17,7 +17,8 @@
 // playhead the teaser reached.
 //
 // A channel that does not play is skipped, at most six in a row; after those,
-// or with nowhere to skip to, the screen says why and offers to try again.
+// or with nowhere to skip to, the screen says what the player would say of the
+// title, which one it is and the keys that lead on.
 // AVPlay says no status, so the channel's master is asked: on 401 the stream
 // token was refused, and a new one is got, once, for the same channel. With the
 // network lost, or the app hidden, nothing is skipped: the channel is loaded
@@ -31,7 +32,7 @@ import { authStore } from '@/auth/session';
 import { EmptyState } from '@/components/EmptyState';
 import { mayRenewPass, playPass, SignInRefusedError } from '@/lib/playPass';
 import { answerWithin, boundedFetch, CANT_REACH_SERVER } from '@/lib/requests';
-import { channelSentence, MAX_DEAD_CHANNELS_IN_A_ROW, zapPassSource, zapSentence } from '@/lib/zapChannel';
+import { channelWords, MAX_DEAD_CHANNELS_IN_A_ROW, zapPassSource, zapSentence } from '@/lib/zapChannel';
 import { ZAP_WORDS } from '@/lib/zapWords';
 import { createPlayer, detectCaps, HlsEngine, type ChinoPlayer } from '@/player';
 import { useRemoteKey } from '@/tv/focus';
@@ -132,14 +133,26 @@ function applyMute(container: HTMLElement | null, muted: boolean): void {
   }
 }
 
-/** What the screen says over a channel, with try again. `retry` is what that
- *  does: a new token is asked for, or the channel loaded once more (from which
- *  the person may also move on). `again`: the network's return does it too. */
+/** What the screen says over a channel. `retry` is what try again does: a new
+ *  token is asked for, or the channel loaded once more (from which the person
+ *  may also move on). `again`: the network's return does it too. `back`: trying
+ *  again cannot help, so the button is back. `gone`: nothing is there. */
 interface Failure {
-  sentence: string;
+  words: string;
+  sentence: string | null;
   retry: 'token' | 'channel';
   again: boolean;
+  back?: boolean;
+  gone?: boolean;
 }
+
+/** A failure to get a stream token, in Zap's couldn't-load (figure 10.10). */
+const tokenFailure = (sentence: string, again: boolean): Failure => ({
+  words: ZAP_WORDS.couldntLoad,
+  sentence,
+  retry: 'token',
+  again,
+});
 
 /** Whether the app is hidden: nothing is skipped or started then. */
 const appHidden = (): boolean => document.visibilityState === 'hidden';
@@ -289,7 +302,7 @@ export default function ZapScreen(): JSX.Element {
       renewingRef.current = false;
       if (leftRef.current) return;
       if (!appNetwork().connected()) owedRef.current = true;
-      else say({ sentence: zapSentence(e), retry: 'token', again: !(e instanceof SignInRefusedError) });
+      else say(tokenFailure(zapSentence(e), !(e instanceof SignInRefusedError)));
       return;
     }
     renewingRef.current = false;
@@ -339,7 +352,7 @@ export default function ZapScreen(): JSX.Element {
     // Of a token no longer in use, or said already.
     if (token !== tokenRef.current || failureRef.current?.retry === 'token') return;
     if (mayRenewPass(renewedAtRef.current, performance.now())) void renew();
-    else say({ sentence: ZAP_WORDS.signInRefused, retry: 'token', again: false });
+    else say(tokenFailure(ZAP_WORDS.signInRefused, false));
   };
   const tokenRefusedRef = useRef(tokenRefused);
   tokenRefusedRef.current = tokenRefused;
@@ -350,7 +363,8 @@ export default function ZapScreen(): JSX.Element {
   // nowhere to go, or at the end of a run, the screen says why. ──
   const skip = (status: number | null): void => {
     if (deadCountRef.current >= MAX_DEAD_CHANNELS_IN_A_ROW || !canGoOn()) {
-      say({ sentence: channelSentence(status), retry: 'channel', again: true });
+      const { words, sentence, final, gone } = channelWords(status);
+      say({ words, sentence, retry: 'channel', again: !final, back: final, gone });
       return;
     }
     deadCountRef.current += 1;
@@ -403,7 +417,7 @@ export default function ZapScreen(): JSX.Element {
    *  network is back. */
   const tryAgain = (): void => {
     if (!failure) return;
-    if (!appNetwork().connected()) setFailure({ sentence: CANT_REACH_SERVER, retry: failure.retry, again: true });
+    if (!appNetwork().connected()) setFailure({ ...failure, sentence: CANT_REACH_SERVER, again: true });
     else retry(failure.retry);
   };
 
@@ -712,14 +726,24 @@ export default function ZapScreen(): JSX.Element {
       ) : null}
 
       {failure ? (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-bg">
-          {/* Zap's couldn't-load (section 10.9, figure 10.10). */}
+        <div
+          className={`absolute inset-0 z-30 flex flex-col items-center justify-center bg-bg ${
+            failure.retry === 'channel' ? 'pb-32' : ''
+          }`}
+        >
           <EmptyState
-            error
-            words={ZAP_WORDS.couldntLoad}
+            error={!failure.gone}
+            words={failure.words}
             line={failure.sentence}
-            action={{ label: ZAP_WORDS.tryAgain, onEnter: tryAgain, autoFocus: true }}
+            action={
+              failure.back
+                ? { label: ZAP_WORDS.back, onEnter: () => back(), autoFocus: true }
+                : { label: ZAP_WORDS.tryAgain, onEnter: tryAgain, autoFocus: true }
+            }
           />
+          {failure.retry === 'channel' && item ? (
+            <ChannelFoot item={item} next={canGoOn()} previous={cursorRef.current > 0} />
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -727,6 +751,34 @@ export default function ZapScreen(): JSX.Element {
 }
 
 /* ─────────────────────────  Overlay sub-views  ──────────────────────────── */
+
+/** An episode's code, "S01E03"; null for a film. */
+const episodeCode = (item: Item): string | null =>
+  item.season_number != null && item.episode_number != null
+    ? `S${String(item.season_number).padStart(2, '0')}E${String(item.episode_number).padStart(2, '0')}`
+    : null;
+
+/** Under the words of a title that does not play: which one it is, and the
+ *  keys that move on from it, those that lead somewhere. */
+function ChannelFoot({ item, next, previous }: { item: Item; next: boolean; previous: boolean }): JSX.Element {
+  const code = episodeCode(item);
+  return (
+    <div data-channel-foot className="absolute inset-x-0 bottom-0 px-14 pb-14">
+      {/* In the face of the info's title, which is a heading. */}
+      <p className="truncate font-mono text-5xl font-bold text-white">{item.title}</p>
+      <div className="mt-3 flex items-center text-xl">
+        {code ? <span className="mr-3 font-medium tracking-wide text-accent">{code}</span> : null}
+        {item.year != null ? <span className="text-text">{item.year}</span> : null}
+      </div>
+      {next || previous ? (
+        <div className="mt-4 flex items-center text-base text-muted">
+          {next ? <span className="mr-6">{ZAP_WORDS.keyNext}</span> : null}
+          {previous ? <span>{ZAP_WORDS.keyPrevious}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function ChannelInfo({
   item,
@@ -737,12 +789,7 @@ function ChannelInfo({
   muted: boolean;
   saved: boolean;
 }): JSX.Element {
-  const episodeBadge =
-    item.season_number != null && item.episode_number != null
-      ? `S${String(item.season_number).padStart(2, '0')}E${String(
-          item.episode_number,
-        ).padStart(2, '0')}`
-      : null;
+  const episodeBadge = episodeCode(item);
 
   return (
     <div className="flex flex-col space-y-3">

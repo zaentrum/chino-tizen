@@ -22,6 +22,17 @@ const ISSUER = '/api/issuer/token';
 const COULDNT_LOAD = "couldn't load the movies and shows";
 const REFUSED_SIGN_IN = "The server didn't accept your sign-in.";
 const NOT_ACCEPTED = "The server didn't accept the request. Check for an app update.";
+const COULDNT_PLAY = "couldn't play this title";
+const KEY_NEXT = '▼ / CH+ Next';
+const KEY_PREVIOUS = 'CH- Back';
+/** Under the words of a title that does not play: its name and the keys. */
+const foot = (page: Page) => page.locator('[data-channel-foot]');
+/** Whether the words and their button stand clear of what is under them. */
+const clearOfFoot = async (page: Page): Promise<boolean> => {
+  const button = (await page.getByRole('button').boundingBox())!;
+  const under = (await foot(page).boundingBox())!;
+  return button.y + button.height < under.y;
+};
 /** A dot of a picture. */
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPgPAAGfAZ0bWnGvAAAAAElFTkSuQmCC', 'base64');
 
@@ -331,7 +342,7 @@ test('10.C18: six channels in a row are skipped and no more: then the words, fro
   const s = server();
   await zap(context, page, baseURL!, s);
   await opened(page, 1);
-  s.master.status = 404;
+  s.master.status = 500;
   const titles = [await channel(page)];
   for (let n = 2; n <= 7; n++) {
     await fail(page);
@@ -339,22 +350,30 @@ test('10.C18: six channels in a row are skipped and no more: then the words, fro
     titles.push(await channel(page));
   }
   expect(new Set(titles).size).toBe(7);
-  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+  await expect(page.getByText(COULDNT_PLAY)).toHaveCount(0);
   await fail(page);
-  await expect(page.getByText(COULDNT_LOAD)).toBeVisible();
-  await expect(page.getByText(NOT_ACCEPTED)).toBeVisible();
+  await expect(page.getByText(COULDNT_PLAY)).toBeVisible();
+  await expect(page.getByText('The server ran into a problem.')).toBeVisible();
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
   await expectFocused(page, 'try again');
   expect(await playerState(page)).toBe('PAUSED');
   await nothingMore(page);
   await opened(page, 7);
   expect(await channel(page)).toBe(titles[6]);
   expect(s.minted()).toBe(1);
+  // Which title it is, and both ways on.
+  await expect(foot(page)).toContainText(titles[6]);
+  await expect(foot(page)).toContainText(String(2000 + Number(titles[6].split(' ')[1])));
+  await expect(foot(page)).toContainText(KEY_NEXT);
+  await expect(foot(page)).toContainText(KEY_PREVIOUS);
+  expect(await inView(foot(page))).toBe(true);
+  expect(await clearOfFoot(page)).toBe(true);
 
   // The person moves on: the next channel does not play either, and is not
   // skipped: the run has not ended.
   await press(page, 'down');
   await opened(page, 8);
-  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+  await expect(page.getByText(COULDNT_PLAY)).toHaveCount(0);
   await fail(page);
   await expectFocused(page, 'try again');
   await nothingMore(page);
@@ -376,24 +395,49 @@ test('10.C18: six channels in a row are skipped and no more: then the words, fro
   await opened(page, 11);
   await fail(page);
   await opened(page, 12);
-  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+  await expect(page.getByText(COULDNT_PLAY)).toHaveCount(0);
 
   await back(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/notices');
 });
 
-test('10.C18: one channel that fails, with nowhere to go, is said, never left tuning', async ({ context, page, baseURL }) => {
+test('10.C18: the words over a channel name only the keys that lead somewhere', async ({ context, page, baseURL }) => {
+  const s = server(8);
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  s.master.status = 500;
+  for (let n = 2; n <= 7; n++) {
+    await fail(page);
+    await opened(page, n);
+  }
+  // Back to the first channel, which then does not play: the run has not ended.
+  for (let n = 8; n <= 13; n++) {
+    await channelDown(page);
+    await opened(page, n);
+  }
+  expect(await channel(page)).toBe('Film 1');
+  await fail(page);
+  await expectFocused(page, 'try again');
+  await expect(foot(page)).toContainText(KEY_NEXT);
+  await expect(foot(page)).not.toContainText(KEY_PREVIOUS);
+});
+
+test('10.C18: one channel that fails, with nowhere to go, is said by the player\'s words, never left tuning', async ({ context, page, baseURL }) => {
   const s = server(1);
   const net = await zap(context, page, baseURL!, s);
   await opened(page, 1);
-  s.master.status = 404;
+  s.master.status = 500;
   await fail(page);
-  await expect(page.getByText(COULDNT_LOAD)).toBeVisible();
-  await expect(page.getByText(NOT_ACCEPTED)).toBeVisible();
+  await expect(page.getByText(COULDNT_PLAY)).toBeVisible();
+  await expect(page.getByText('The server ran into a problem.')).toBeVisible();
   await expect(page.getByText('TUNING…')).toHaveCount(0);
   await expectFocused(page, 'try again');
   expect(await inView(page.getByRole('button', { name: 'try again' }))).toBe(true);
-  // There is no channel to move on to.
+  // The title, and no key: there is no channel to move on to.
+  await expect(foot(page)).toContainText('Film 1');
+  await expect(foot(page)).toContainText('2001');
+  await expect(foot(page)).not.toContainText(KEY_NEXT);
+  await expect(foot(page)).not.toContainText(KEY_PREVIOUS);
   await press(page, 'down');
   await channelDown(page);
   await nothingMore(page);
@@ -410,8 +454,66 @@ test('10.C18: one channel that fails, with nowhere to go, is said, never left tu
   await press(page, 'ok');
   await opened(page, 3);
   await plays(page);
-  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+  await expect(page.getByText(COULDNT_PLAY)).toHaveCount(0);
   await expect(page.getByText('TUNING…')).toHaveCount(0);
+});
+
+for (const status of [404, 410]) {
+  test(`10.C18: a title whose master is gone (${status}) says so, with back and no try again`, async ({ context, page, baseURL }) => {
+    const s = server(1);
+    const net = await zap(context, page, baseURL!, s);
+    await opened(page, 1);
+    s.master.status = status;
+    await fail(page);
+    await expect(page.getByText("this title isn't in the library anymore")).toBeVisible();
+    await expect(page.getByText(/The server|app update|couldn't/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'try again' })).toHaveCount(0);
+    await expectFocused(page, 'back');
+    await expect(foot(page)).toContainText('Film 1');
+    // Nothing failed: the drawing of nothing there, not the broken line.
+    await expect(page.locator('[data-empty="error"]')).toHaveCount(0);
+    // The network's return asks nothing: no new try mends it.
+    await net.set(true);
+    await net.set(false);
+    await nothingMore(page);
+    await opened(page, 1);
+    await press(page, 'ok');
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/notices');
+  });
+}
+
+test('10.C18: what a channel that fails says goes by what its master answered', async ({ context, page, baseURL }) => {
+  const s = server(1);
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  const cases: [number, string, string | null, string][] = [
+    [429, COULDNT_PLAY, 'The server is busy.', 'try again'],
+    [409, COULDNT_PLAY, NOT_ACCEPTED, 'try again'],
+    [503, COULDNT_PLAY, 'The server ran into a problem.', 'try again'],
+    [400, COULDNT_PLAY, NOT_ACCEPTED, 'back'],
+  ];
+  for (const [i, [status, words, sentence, button]] of cases.entries()) {
+    s.master.status = status;
+    await fail(page);
+    await expect(page.getByText(words)).toBeVisible();
+    await expect(page.getByText(sentence!)).toBeVisible();
+    await expectFocused(page, button);
+    if (button === 'try again') {
+      await press(page, 'ok');
+      await opened(page, i + 2);
+    }
+  }
+});
+
+test('10.C18: an account that may not see the title is told so, with back', async ({ context, page, baseURL }) => {
+  const s = server(1);
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  s.master.status = 403;
+  await fail(page);
+  await expect(page.getByText("you don't have access to this")).toBeVisible();
+  await expectFocused(page, 'back');
+  expect(s.minted()).toBe(1);
 });
 
 test('10.C18: a master the server forbids (403) skips the channel: no new token', async ({ context, page, baseURL }) => {
@@ -1038,6 +1140,25 @@ test('10.C18: 2018: the words of a refused token look the same without what Chro
   expect(await drawn(page)).toEqual(before);
 });
 
+test('10.C18: 2018: the words of a title that does not play, its name and its keys, look the same without what Chromium 56 doesn\'t know', async ({ context, page, baseURL }) => {
+  const s = server(8);
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  s.master.status = 500;
+  for (let n = 2; n <= 7; n++) {
+    await fail(page);
+    await opened(page, n);
+  }
+  await fail(page);
+  await expectFocused(page, 'try again');
+  await page.clock.runFor(1000);
+  await settled(page);
+  const before = await drawn(page);
+  expect(await asChromium56InPlace(page), 'the stylesheets were read').toBeGreaterThan(0);
+  await settled(page);
+  expect(await drawn(page)).toEqual(before);
+});
+
 /** Zap in the browser's player (hls.js), which the stand-in for AVPlay does
  *  not take the place of. */
 async function browserZap(context: BrowserContext, page: Page, baseURL: string, s: Server) {
@@ -1122,10 +1243,10 @@ test("10.C18: the browser's player: a channel whose master is gone is skipped, s
   await expect
     .poll(async () => {
       await page.clock.runFor(5_000);
-      return page.getByText(COULDNT_LOAD).count();
+      return page.getByText("this title isn't in the library anymore").count();
     }, { timeout: 20_000 })
     .toBe(1);
-  await expectFocused(page, 'try again');
+  await expectFocused(page, 'back');
   for (let i = 0; i < 5; i++) await page.clock.runFor(5_000);
   await nothingMore(page);
   expect(channels()).toBe(7);
