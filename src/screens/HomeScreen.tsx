@@ -32,7 +32,7 @@ import { Play, Info, Image as ImageIcon } from 'lucide-react';
 import type { ContinueWatchingItem, Item } from '@/api/types';
 import { api } from '@/api/instance';
 import { resolveSeriesPlay } from '@/api/seriesPlay';
-import { useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusFirst, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate } from '@/router';
 import { Frame } from '@/components/Frame';
@@ -418,6 +418,12 @@ export default function HomeScreen(): JSX.Element {
     };
   }, [data?.continueWatching]);
 
+  // With rows and no hero, the first item takes the focus where nothing has it.
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (data?.heroPool.length === 0 && focusedElement() === null && contentRef.current) focusFirst(contentRef.current);
+  }, [data]);
+
   if (!data && !error) {
     return (
       <Frame current="home" grows>
@@ -469,7 +475,7 @@ export default function HomeScreen(): JSX.Element {
     <Frame current="home" grows>
       {/* The page scrolls as a whole, the rail and the TopBar with it: the
           focus engine's scrollIntoView walks DOWN past the visible region. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-12 pt-6" data-page-content="">
+      <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto px-8 pb-12 pt-6" data-page-content="">
         {hero ? (
           <Hero
             item={hero}

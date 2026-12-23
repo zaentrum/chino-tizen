@@ -205,6 +205,62 @@ test("home that couldn't load has the focus", async ({ context, page, baseURL })
   await expect(onSomething(page)).toHaveCount(1);
 });
 
+/** Home with top rated titles and nothing else: rows, and no hero. */
+const NO_HERO: Answers = {
+  '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+  '/api/v1/items': (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    return { body: { items: q.get('rating_min') === '8' ? films(3) : [] } };
+  },
+};
+
+test('home with rows and no hero: the first item has the focus', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, NO_HERO);
+  await page.goto('/');
+  await expectFocused(page, /^Film 1/);
+});
+
+for (const [what, answers, shown] of [
+  ['rows and no hero', NO_HERO, /top rated/],
+  ['a hero', { ...NO_HERO, '/api/v1/items': { body: { items: films(3) } } }, /More Info/],
+] as const) {
+  test(`home with ${what} leaves the focus where the person put it while it loaded`, async ({ context, page, baseURL }) => {
+    const read = held<void>();
+    await serve(context, page, baseURL!, {
+      ...answers,
+      '/api/v1/me/continue-watching': async () => {
+        await read.promise;
+        return { body: { items: [] } };
+      },
+    });
+    await page.goto('/');
+    await expect(page.getByText('Loading library…')).toBeVisible();
+    await expect(onSomething(page)).toHaveCount(1);
+    await press(page, 'down');
+    await expectFocused(page, /^Search/);
+    read.resolve();
+    await expect(page.getByText(shown).first()).toBeVisible();
+    await still(page);
+    await expectFocused(page, /^Search/);
+  });
+}
+
+test('browse has the focus while it loads, and the first title takes it', async ({ context, page, baseURL }) => {
+  const read = held<void>();
+  await serve(context, page, baseURL!, {
+    '/api/v1/items': async () => {
+      await read.promise;
+      return { body: { items: films(3) } };
+    },
+  });
+  await page.goto('/browse/movie');
+  await expect(page.getByText('Loading movies…')).toBeVisible();
+  await expect(onSomething(page)).toHaveCount(1);
+  await expect(onSomething(page)).toHaveCSS('outline-style', 'none');
+  read.resolve();
+  await expectFocused(page, /^Film 1/);
+});
+
 /* ───────────────────────────────  settings  ───────────────────────────────── */
 
 test('settings open with the focus on their first setting, which OK switches', async ({ context, page, baseURL }) => {

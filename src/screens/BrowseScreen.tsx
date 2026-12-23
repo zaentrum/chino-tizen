@@ -36,6 +36,7 @@ import type { Item } from '@/api/types';
 import { api } from '@/api/instance';
 import { Frame } from '@/components/Frame';
 import FocusableCard from '@/components/FocusableCard';
+import { FocusHold } from '@/components/FocusHold';
 import Spinner from '@/components/Spinner';
 import { focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
@@ -232,7 +233,9 @@ export default function BrowseScreen(): JSX.Element {
         />
 
         {status === 'loading' ? (
-          <Spinner label={`Loading ${noun}…`} fullscreen={false} />
+          <FocusHold>
+            <Spinner label={`Loading ${noun}…`} fullscreen={false} />
+          </FocusHold>
         ) : status === 'error' ? (
           <BrowseMessage
             headline="Couldn’t load the library"
