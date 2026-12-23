@@ -52,15 +52,24 @@ export function scrollAround(el: Element, block: Block): void {
   }
 }
 
-/** Runs `change`, then scrolls the page by as much as `el` moved, so that it
- *  is where it was on the screen. Where the change took `el` away, nothing. */
+/** Runs `change`, then scrolls by as much as `el` moved, so that it is where
+ *  it was on the screen: first each box around it that scrolls up and down by
+ *  itself (a screen's own column; not a row that clips sideways), then the
+ *  page. Where the change took `el` away, nothing. */
 export function keepPlace(el: Element, change: () => void): void {
   const was = el.getBoundingClientRect().top;
   change();
   if (!el.isConnected) return;
-  const by = el.getBoundingClientRect().top - was;
+  const moved = (): number => el.getBoundingClientRect().top - was;
   const doc = el.ownerDocument;
-  if (by) (doc.scrollingElement ?? doc.documentElement).scrollTop += by;
+  const page = doc.scrollingElement ?? doc.documentElement;
+  for (let box = el.parentElement; box && box !== page && moved(); box = box.parentElement) {
+    if (box.scrollHeight <= box.clientHeight) continue;
+    const { overflowX, overflowY } = doc.defaultView!.getComputedStyle(box);
+    if (overflowX !== 'hidden' && (overflowY === 'auto' || overflowY === 'scroll')) box.scrollTop += moved();
+  }
+  const by = moved();
+  if (by) page.scrollTop += by;
 }
 
 let options: boolean | null = null;

@@ -99,6 +99,45 @@ test('keepPlace: what arrives above a thing is scrolled past, so the thing stays
   assert.equal(s.el.getBoundingClientRect().top, 400);
 });
 
+/** A thing in a list that scrolls by itself (a screen's own column, as
+ *  browse's), in a page that doesn't; `insert` moves it down. `across` is the
+ *  list's overflow-x. */
+function inList(across: string) {
+  let above = 0;
+  const page = { scrollTop: 0, parentElement: null };
+  const list = {
+    scrollTop: 100,
+    scrollHeight: 2000,
+    clientHeight: 800,
+    overflowX: across,
+    overflowY: 'auto',
+    parentElement: page,
+  };
+  const doc = { scrollingElement: page, defaultView: { getComputedStyle: (box: typeof list) => box } };
+  const el = {
+    isConnected: true,
+    ownerDocument: doc,
+    parentElement: list,
+    getBoundingClientRect: () => ({ top: 400 + above - (list.scrollTop - 100) - page.scrollTop }),
+  };
+  const insert = (height: number) => {
+    above += height;
+  };
+  return { el: el as unknown as Element, list, page, insert };
+}
+
+test('keepPlace: in a list that scrolls by itself, the list is scrolled', () => {
+  const s = inList('auto');
+  keepPlace(s.el, () => s.insert(90));
+  assert.deepEqual([s.list.scrollTop, s.page.scrollTop], [190, 0]);
+});
+
+test('keepPlace: a row that clips sideways is not scrolled up or down', () => {
+  const s = inList('hidden');
+  keepPlace(s.el, () => s.insert(90));
+  assert.equal(s.list.scrollTop, 100);
+});
+
 test('keepPlace: what arrives below, or a thing that is gone, scrolls nothing', () => {
   const below = onPage(400);
   keepPlace(below.el, () => undefined);
