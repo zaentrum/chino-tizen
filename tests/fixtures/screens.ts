@@ -102,6 +102,15 @@ const LIBRARY: Answers = {
   },
 };
 
+/** Zap with its stream token, and masters that never answer: a channel that
+ *  is tuning. One that fails would be skipped, so the screen would not stand
+ *  still. */
+const ZAP: Answers = {
+  ...LIBRARY,
+  '/api/v1/me/stream-token': { body: { stream_token: 'stream-1' } },
+  ...Object.fromEntries(rated(8).map((f) => [`/api/v1/items/${f.id}/play/master.m3u8`, () => new Promise<undefined>(() => undefined)])),
+};
+
 /** From a key of the keyboard's letters to done, under them, and OK on it. */
 async function done(page: Page): Promise<void> {
   const under = /^(space|delete|done)$/;
@@ -176,7 +185,7 @@ export const SCREENS: Screen[] = [
   { name: 'settings', answers: LIBRARY, path: '/settings', drawn: sees(/sign out/i) },
   { name: 'deleting the account', answers: LIBRARY, path: '/settings/delete-account', drawn: sees(/delete/i) },
   { name: 'privacy', answers: LIBRARY, path: '/privacy', drawn: sees('Privacy policy for the chino apps') },
-  { name: 'zap', answers: LIBRARY, path: '/zap', drawn: sees(/^Film \d$/) },
+  { name: 'zap', answers: ZAP, path: '/zap', drawn: sees(/^Film \d$/) },
   { name: 'adding a server', answers: {}, path: '/', start: 'no server', drawn: sees('connect to a server') },
   {
     name: 'the sign-in code',
