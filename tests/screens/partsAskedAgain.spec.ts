@@ -890,6 +890,70 @@ test('a series: "Start over" that goes with the focus on it hands it to Play, th
   await expectFocused(page, 'Play S01E01');
 });
 
+/* ───────────────────  a series: after a mark (6.C28, 16.C30)  ──────────── */
+
+const WATCHED_AT = '2026-12-01T10:00:00Z';
+/** Show A's episodes, those numbered in `watched` marked as watched. */
+const watchedEpisodes = (watched: number[]) => ({
+  body: {
+    seasons: [
+      {
+        season: 1,
+        episodes: EPISODES.body.seasons[0].episodes.map((e) => ({
+          ...e,
+          watched_at: watched.includes(e.episode_number) ? WATCHED_AT : null,
+        })),
+      },
+    ],
+  },
+});
+
+test('a series: after the show is marked, the choice from before does not stay though the new one misses an ask', async ({ context, page, baseURL }) => {
+  let marked = false;
+  const answers: Answers = {
+    ...SERIES_RESUMED,
+    '/api/v1/series/show-a/episodes': () => watchedEpisodes(marked ? [1, 2, 3, 4] : []),
+    '/api/v1/me/items/show-a/watched': () => {
+      marked = true;
+      return { status: 204 };
+    },
+  };
+  const net = await open(context, page, baseURL!, '/detail/show-a', answers, { cw: [CONTINUE, 'through'] });
+  await expectFocused(page, 'Resume S01E03');
+  await rightTo(page, 'Mark as watched');
+  net.parts.cw.set('lost');
+  await press(page, 'ok', 'ok'); // Today
+  await expect(page.getByText('Play S01E01', { exact: true })).toBeVisible();
+  await press(page, 'left', 'left');
+  await expectFocused(page, 'Play S01E01');
+  await press(page, 'ok');
+  await expect.poll(() => address(page), { timeout: 5000 }).toBe('/player/show-a-e1?startover=1');
+});
+
+test('a series: after an episode is marked, the choice from before does not stay though the new one misses an ask', async ({ context, page, baseURL }) => {
+  const answers: Answers = { ...IN_E3, '/api/v1/me/items/show-a-e3/watched': { status: 204 } };
+  const net = await open(context, page, baseURL!, '/detail/show-a', answers, { cw: [CONTINUE, 'through'] });
+  await expectFocused(page, 'Resume S01E03');
+  await downTo(page, /Episode 3/);
+  await press(page, 'right');
+  await expectFocused(page, 'Mark episode as watched');
+  net.parts.cw.set('lost');
+  await press(page, 'ok', 'ok'); // Today
+  await expect(page.getByText('Play S01E04', { exact: true })).toBeAttached();
+  await expect(page.getByText('Resume S01E03', { exact: true })).toHaveCount(0);
+});
+
+test('a series: a watched episode chosen without an answer is asked again', async ({ context, page, baseURL }) => {
+  const answers: Answers = { ...SERIES_RESUMED, '/api/v1/series/show-a/episodes': watchedEpisodes([1, 2, 3, 4]) };
+  const net = await open(context, page, baseURL!, '/detail/show-a', answers, { cw: [CONTINUE, 'lost'] });
+  await expectFocused(page, 'Play S01E01');
+  await net.drop();
+  net.parts.cw.set('through');
+  await net.back();
+  // The third is being watched again: its row is what says so.
+  await expectFocused(page, 'Resume S01E03');
+});
+
 /* ─────────────────────  a series without its episode list  ──────────────── */
 
 /** The viewer is in the middle of episode 3, beyond what the feed lists. */
@@ -897,7 +961,21 @@ const BEYOND: Answers = {
   ...TITLES,
   '/api/v1/series/show-a/next-episode': AFTER_E3,
   '/api/v1/items/show-a-e3/progress': { body: { position_sec: 600 } },
+  '/api/v1/items/show-a-e3': { body: { id: 'show-a-e3', type: 'episode', title: 'Episode 3', watched_at: null } },
 };
+
+test('a series without its list: a watched episode’s saved position does not bring it back', async ({ context, page, baseURL }) => {
+  const answers: Answers = {
+    ...BEYOND,
+    '/api/v1/items/show-a-e3': { body: { id: 'show-a-e3', type: 'episode', title: 'Episode 3', watched_at: WATCHED_AT } },
+  };
+  const net = await open(context, page, baseURL!, '/detail/show-a', answers, { list: [SHOW_EPISODES, 'lost'] });
+  await expectFocused(page, 'Play');
+  await page.waitForTimeout(300);
+  net.parts.list.set('held');
+  await press(page, 'ok');
+  await expect.poll(() => address(page), { timeout: 5000 }).toBe('/player/show-a-e4');
+});
 
 test('a series whose episode list got no answer: Play goes on where the saved position is', async ({ context, page, baseURL }) => {
   const net = await open(context, page, baseURL!, '/detail/show-a', BEYOND, { list: [SHOW_EPISODES, 'lost'] });

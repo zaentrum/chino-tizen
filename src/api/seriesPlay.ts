@@ -59,10 +59,15 @@ export async function resolveSeriesPlay(
     return null;
   }
   // Without the list, the next episode the server names may pass over the one
-  // the viewer is in the middle of: that one's saved position says so.
+  // the viewer is in the middle of: that one's saved position says so. A
+  // watched one keeps its position too (a show's mark leaves them), so it goes
+  // on only where the server says it isn't watched.
   if (episodes.length === 0 && pick.resumeSec === 0 && next?.anchor && next.anchor !== pick.episodeId) {
-    const at = await api.getProgress(next.anchor).catch(or(0));
-    if (at > RESUME_FLOOR_SEC) pick = { episodeId: next.anchor, resumeSec: at };
+    const [at, anchor] = await Promise.all([
+      api.getProgress(next.anchor).catch(or(0)),
+      api.getItem(next.anchor).catch(or(null)),
+    ]);
+    if (at > RESUME_FLOOR_SEC && anchor && !anchor.watched) pick = { episodeId: next.anchor, resumeSec: at };
   }
   const episode =
     episodes.find((e) => e.id === pick.episodeId) ??
@@ -73,7 +78,7 @@ export async function resolveSeriesPlay(
   // mark leaves them).
   const listed = episodes.find((e) => e.id === pick.episodeId);
   if (pick.resumeSec === 0 && listed?.watched_at != null) {
-    return { episodeId: pick.episodeId, episode, resumeSec: 0, fromStart: true };
+    return { episodeId: pick.episodeId, episode, resumeSec: 0, fromStart: true, misses, ...(lost === undefined ? {} : { lost }) };
   }
   // "Resume" only when the player will resume: the episode's own saved
   // position, by the player's floor and finished rules.

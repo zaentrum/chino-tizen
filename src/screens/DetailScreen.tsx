@@ -151,6 +151,10 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const titleLeft = useRef(0);
   // seriesTarget, as a Play that waited reads it.
   const targetRef = useRef<SeriesPlayTarget | null>(null);
+  // Counts the marks that changed what is watched, and what that count was as
+  // the standing choice was asked.
+  const marksRef = useRef(0);
+  const targetMarks = useRef(0);
 
   // BACK pops the route (matches every other screen).
   useRemoteKey(TVKey.BACK, () => back());
@@ -295,10 +299,13 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
 
   // The series' episode as the button names it and Play opens it. A choice made
   // of less than the standing one does not replace it, nor does none at all.
-  const takeTarget = useCallback((t: SeriesPlayTarget | null) => {
+  // One asked before a mark is out of date, and any asked after it replaces it.
+  const takeTarget = useCallback((t: SeriesPlayTarget | null, marks: number) => {
     const standing = targetRef.current;
-    if (standing && (!t || t.misses > standing.misses)) return;
+    const outOfDate = marks > targetMarks.current;
+    if (standing && (!t || (!outOfDate && t.misses > standing.misses))) return;
     targetRef.current = t;
+    targetMarks.current = marks;
     drawInPlace(() => setSeriesTarget(t));
   }, []);
 
@@ -308,12 +315,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     if (!item || item.id !== id || item.type !== 'series' || !seasonsLoaded) return undefined;
     let cancelled = false;
     // A choice made without an answer is a guess: named, and asked again.
-    const choose = () =>
-      resolveSeriesPlay(item.id, allEpisodes(seasons)).then((t) => {
-        if (!cancelled) takeTarget(t);
+    const choose = () => {
+      const marks = marksRef.current;
+      return resolveSeriesPlay(item.id, allEpisodes(seasons)).then((t) => {
+        if (!cancelled) takeTarget(t, marks);
         if (t && t.lost !== undefined) throw t.lost;
         return t;
       });
+    };
     parts.drop('target');
     // With the episode list still to come, its arrival chooses anew: a choice
     // of its own to ask again would fetch the list a second time.
@@ -371,10 +380,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       }
       setResolvingPlay(true);
       const long = new Promise<void>((done) => window.setTimeout(done, EPISODE_WAIT_MS));
+      const marks = marksRef.current;
       const asked = unlisted
         ? resolveSeriesPlay(item.id)
             .then((t) => {
-              if (here()) takeTarget(t);
+              if (here()) takeTarget(t, marks);
             })
             .catch(() => undefined)
         : parts.soon('target');
@@ -447,6 +457,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       setWatched(makeWatched);
       return;
     }
+    marksRef.current += 1;
     // Optimistically flip the loaded episode's watched_at so the row's green
     // check updates instantly (web/androidtv parity).
     setSeasons((prev) =>
@@ -474,6 +485,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const readEpisodes = useCallback(
     (showId: string) => {
       if (shownId.current !== showId) return;
+      marksRef.current += 1;
       parts.want('episodes', () => api.seriesEpisodes(showId), (got) => drawInPlace(() => setSeasons(got)));
     },
     [parts],
