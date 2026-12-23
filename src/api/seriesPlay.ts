@@ -6,7 +6,7 @@ import type { Item } from './types';
 import { api } from './instance';
 import { isLost } from '@/lib/lostParts';
 import { pickSeriesEpisode } from '@/lib/seriesPlay';
-import { resumeStartSec } from '@/lib/progress';
+import { RESUME_FLOOR_SEC, resumeStartSec } from '@/lib/progress';
 
 export interface SeriesPlayTarget {
   episodeId: string;
@@ -20,6 +20,8 @@ export interface SeriesPlayTarget {
   /** Something the choice is made of got no answer (@/lib/lostParts), so it
    *  may be another once asked again: what the first such ask threw. */
   lost?: unknown;
+  /** How many of its asks brought nothing, lost or refused. */
+  misses: number;
 }
 
 /**
@@ -33,9 +35,11 @@ export async function resolveSeriesPlay(
   knownEpisodes?: readonly Item[],
 ): Promise<SeriesPlayTarget | null> {
   let lost: unknown;
+  let misses = 0;
   const or =
     <T,>(otherwise: T) =>
     (error: unknown): T => {
+      misses += 1;
       if (lost === undefined && isLost(error)) lost = error;
       return otherwise;
     };
@@ -49,10 +53,16 @@ export async function resolveSeriesPlay(
     api.continueWatching().catch(or([] as never[])),
     api.nextEpisode(seriesId).catch(or(null)),
   ]);
-  const pick = pickSeriesEpisode({ seriesId, episodes, continueWatching, next });
+  let pick = pickSeriesEpisode({ seriesId, episodes, continueWatching, next });
   if (!pick) {
     if (lost !== undefined) throw lost;
     return null;
+  }
+  // Without the list, the next episode the server names may pass over the one
+  // the viewer is in the middle of: that one's saved position says so.
+  if (episodes.length === 0 && pick.resumeSec === 0 && next?.anchor && next.anchor !== pick.episodeId) {
+    const at = await api.getProgress(next.anchor).catch(or(0));
+    if (at > RESUME_FLOOR_SEC) pick = { episodeId: next.anchor, resumeSec: at };
   }
   const episode =
     episodes.find((e) => e.id === pick.episodeId) ??
@@ -70,5 +80,5 @@ export async function resolveSeriesPlay(
   const savedSec =
     pick.resumeSec > 0 ? pick.resumeSec : await api.getProgress(pick.episodeId).catch(or(0));
   const resumeSec = resumeStartSec({ savedSec, durationSec: (episode?.duration_ms ?? 0) / 1000 });
-  return { episodeId: pick.episodeId, episode, resumeSec, ...(lost === undefined ? {} : { lost }) };
+  return { episodeId: pick.episodeId, episode, resumeSec, misses, ...(lost === undefined ? {} : { lost }) };
 }

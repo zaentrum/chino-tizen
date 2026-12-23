@@ -59,9 +59,9 @@ import { zoneName } from '@/lib/watchedDay';
 import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 
-/** How long a press on Play waits for a saved position that got no answer
- *  before it starts as it does without one. */
-const POSITION_WAIT_MS = 2000;
+/** How long a press on a series' Play waits for what got no answer before it
+ *  starts what the button names. */
+const EPISODE_WAIT_MS = 2000;
 
 /* ──────────────────────────────  helpers  ──────────────────────────────────*/
 
@@ -293,6 +293,15 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     };
   }, [id, reloads]);
 
+  // The series' episode as the button names it and Play opens it. A choice made
+  // of less than the standing one does not replace it, nor does none at all.
+  const takeTarget = useCallback((t: SeriesPlayTarget | null) => {
+    const standing = targetRef.current;
+    if (standing && (!t || t.misses > standing.misses)) return;
+    targetRef.current = t;
+    drawInPlace(() => setSeriesTarget(t));
+  }, []);
+
   // Resolve the series' episode once its list is in, and again when an
   // episode's watched state is flipped below (seasons change).
   useEffect(() => {
@@ -301,10 +310,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     // A choice made without an answer is a guess: named, and asked again.
     const choose = () =>
       resolveSeriesPlay(item.id, allEpisodes(seasons)).then((t) => {
-        if (!cancelled) {
-          targetRef.current = t;
-          drawInPlace(() => setSeriesTarget(t));
-        }
+        if (!cancelled) takeTarget(t);
         if (t && t.lost !== undefined) throw t.lost;
         return t;
       });
@@ -354,16 +360,25 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
           .catch(() => undefined)
           .finally(() => setResolvingPlay(false));
       };
-      // What says where to start got no answer: asked now, and waited for,
-      // but not for long.
-      const part = series ? 'target' : 'position';
-      if (!resume || !parts.has(part)) {
+      // A series' episode may rest on an ask that got no answer: asked again
+      // now, and waited for, but not for long. Without the list it is chosen
+      // anew, the list asked with it. (A movie's player reads its position
+      // itself.)
+      const unlisted = series && parts.has('episodes');
+      if (!resume || !series || !(unlisted || parts.has('target'))) {
         start();
         return;
       }
       setResolvingPlay(true);
-      const long = new Promise<void>((done) => window.setTimeout(done, POSITION_WAIT_MS));
-      void Promise.race([parts.soon(part), long]).then(() => {
+      const long = new Promise<void>((done) => window.setTimeout(done, EPISODE_WAIT_MS));
+      const asked = unlisted
+        ? resolveSeriesPlay(item.id)
+            .then((t) => {
+              if (here()) takeTarget(t);
+            })
+            .catch(() => undefined)
+        : parts.soon('target');
+      void Promise.race([asked, long]).then(() => {
         if (!here()) return;
         setResolvingPlay(false);
         start();
@@ -527,6 +542,16 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     }
   }, [asking]);
 
+  // A series resumes (or plays) its episode: the saved position of what Play
+  // names.
+  const playResumeSec = item?.type === 'series' ? seriesTarget?.resumeSec ?? 0 : resumeSec;
+  const canResume = playResumeSec > 30;
+  // "Start over" goes again where a later answer has no saved position: with
+  // the focus on it, Play takes the focus then.
+  useEffect(() => {
+    if (!canResume && item && focusedElement() === null) focusKey(PLAY_KEY);
+  }, [canResume]);
+
   // While the title is read, and where it can't be, the screen itself holds
   // the focus: it has nothing else to give it to.
   if (loading || error || !item) {
@@ -544,9 +569,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   }
 
   const isSeries = item.type === 'series';
-  // A series resumes (or plays) its episode, and the button names it.
-  const playResumeSec = isSeries ? seriesTarget?.resumeSec ?? 0 : resumeSec;
-  const canResume = playResumeSec > 30;
+  // The button names a series' episode.
   const targetCode = isSeries ? episodeCode(seriesTarget?.episode) : null;
   const playLabel = resolvingPlay
     ? 'Loading…'
