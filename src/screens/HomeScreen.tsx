@@ -36,6 +36,7 @@ import { useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate } from '@/router';
 import { Frame } from '@/components/Frame';
+import { FocusHold } from '@/components/FocusHold';
 import { MediaRow } from '@/components/MediaRow';
 import { Spinner } from '@/components/Spinner';
 import { HOME_ROWS, hiddenInUse, rowShown } from '@/lib/homeRows';
@@ -65,6 +66,9 @@ interface GenreRail {
 interface HomeData {
   /** One of the main asks failed: a shelf that stands empty may be that. */
   failed: boolean;
+  /** Of what "your library is empty" is made of, what the server has not
+   *  answered: lost, or refused. */
+  unsaid: LibraryPart[];
   /** The hero stood there as home was first drawn: only that one takes the
    *  focus by itself. */
   heroAtFirst: boolean;
@@ -78,6 +82,11 @@ interface HomeData {
   topRated: Item[];
   genreRails: GenreRail[];
 }
+
+/** The asks "your library is empty" is made of: the recent rows, and
+ *  continue watching (with next up). */
+type LibraryPart = 'movies' | 'shows' | 'continue';
+const LIBRARY_PARTS: LibraryPart[] = ['movies', 'shows', 'continue'];
 
 /** A row's name as 4.9 words it: the one settings' switch has. */
 function rowName(id: string): string {
@@ -174,23 +183,32 @@ export default function HomeScreen(): JSX.Element {
     // The slim list endpoint omits the description (and the genres), so the
     // hero overview would render blank. Fan out parallel getItem(id) detail
     // fetches and copy each item's description and genres back onto the hero
-    // entry (mirror androidtv); keep the original on failure.
+    // entry (mirror androidtv). One that got no answer is asked again, and
+    // put on its entry as it comes.
+    const details = new Map<string, Item>();
+    const detailed = (it: Item): Item => {
+      const detail = details.get(it.id);
+      if (!detail) return it;
+      return { ...it, description: detail.description ?? it.description, genres: detail.genres ?? it.genres };
+    };
+    const takeDetail = (id: string) => (detail: Item | null): void => {
+      if (!detail) return;
+      details.set(id, detail);
+      draw((d) => ({ heroPool: d.heroPool.map(detailed) }));
+    };
     const withDetails = (pool: Item[]): Promise<Item[]> =>
       Promise.all(
         pool.map((it) =>
-          api
-            .getItem(it.id)
-            .then((detail) => ({
-              ...it,
-              description: detail.description ?? it.description,
-              genres: detail.genres ?? it.genres,
-            }))
-            .catch(() => it),
+          parts
+            .first<Item | null>(`detail:${it.id}`, () => api.getItem(it.id), null, takeDetail(it.id))
+            .then((detail) => {
+              if (detail) details.set(it.id, detail);
+            }),
         ),
-      );
+      ).then(() => pool.map(detailed));
     const takeHero = (pool: Item[]): void => {
       void withDetails(pool).then((heroPool) => {
-        if (!cancelled) draw((d) => (d.heroPool.length > 0 ? {} : { heroPool }));
+        if (!cancelled) draw((d) => (d.heroPool.length > 0 ? {} : { heroPool: heroPool.map(detailed) }));
       });
     };
 
@@ -212,6 +230,9 @@ export default function HomeScreen(): JSX.Element {
       setData((d) => (d?.failed ? null : d));
       // Whether any of the asks below failed (the shelf then stands empty).
       let failed = false;
+      const unanswered = new Set<string>();
+      // One of the library's parts has come after all.
+      const said = (part: LibraryPart, d: HomeData): LibraryPart[] => d.unsaid.filter((p) => p !== part);
       // One of home's asks: `fallback` where it fails, and where it got no
       // answer `take` has it once the network is back.
       const soft = <T,>(key: string, ask: () => Promise<T>, fallback: T, take: (value: T) => void): Promise<T> =>
@@ -220,6 +241,7 @@ export default function HomeScreen(): JSX.Element {
           () =>
             ask().catch((e: unknown) => {
               failed = true;
+              unanswered.add(key);
               throw e;
             }),
           fallback,
@@ -246,7 +268,7 @@ export default function HomeScreen(): JSX.Element {
             list({ type: 'movie', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
             (items) => {
-              draw(() => ({ recentMovies: items }));
+              draw((d) => ({ recentMovies: items, unsaid: said('movies', d) }));
               takeRecent(items);
             },
           ),
@@ -255,7 +277,7 @@ export default function HomeScreen(): JSX.Element {
             list({ type: 'series', sort: 'newest', unwatched: true, limit: HOME_RAIL_SIZE }),
             [] as Item[],
             (items) => {
-              draw(() => ({ recentSeries: items }));
+              draw((d) => ({ recentSeries: items, unsaid: said('shows', d) }));
               takeRecent(items);
             },
           ),
@@ -269,7 +291,7 @@ export default function HomeScreen(): JSX.Element {
             'continue',
             () => api.continueWatching(),
             [] as ContinueWatchingItem[],
-            (items) => draw(() => ({ continueWatching: items })),
+            (items) => draw((d) => ({ continueWatching: items, unsaid: said('continue', d) })),
           ),
           // Hero pool: top-rated movies (rating>=7) so the carousel always
           // foregrounds something good. Fall back below to recent items.
@@ -324,6 +346,7 @@ export default function HomeScreen(): JSX.Element {
 
         setData({
           failed,
+          unsaid: LIBRARY_PARTS.filter((p) => unanswered.has(p)),
           heroAtFirst: heroPool.length > 0,
           streamToken,
           heroPool,
@@ -398,7 +421,9 @@ export default function HomeScreen(): JSX.Element {
   if (!data && !error) {
     return (
       <Frame current="home" grows>
-        <Spinner label="Loading library…" />
+        <FocusHold>
+          <Spinner label="Loading library…" />
+        </FocusHold>
       </Frame>
     );
   }
@@ -407,9 +432,11 @@ export default function HomeScreen(): JSX.Element {
   if (!data || (data.failed && !hasShelves(data))) {
     return (
       <Frame current="home" grows>
-        <div className="flex flex-1 items-center justify-center p-12 text-center text-muted">
-          Couldn’t load the library
-        </div>
+        <FocusHold className="flex flex-1 flex-col">
+          <div className="flex flex-1 items-center justify-center p-12 text-center text-muted">
+            Couldn’t load the library
+          </div>
+        </FocusHold>
       </Frame>
     );
   }
@@ -518,14 +545,20 @@ export default function HomeScreen(): JSX.Element {
           />
         ))}
 
-        {/* Library-empty fallback — both core rails came back empty. */}
-        {data.recentMovies.length === 0 &&
+        {/* Library-empty fallback — the core rails were answered, and empty. */}
+        {data.unsaid.length === 0 &&
+        data.recentMovies.length === 0 &&
         data.recentSeries.length === 0 &&
         cwRows.length === 0 &&
         nextUpRows.length === 0 ? (
-          <div className="flex items-center justify-center p-16 text-center text-muted">
-            Your library is empty. Add titles on your server to see them here.
-          </div>
+          // With no shelf at all there is nothing else to give the focus to.
+          hasShelves(data) ? (
+            <NothingThere />
+          ) : (
+            <FocusHold>
+              <NothingThere />
+            </FocusHold>
+          )
         ) : null}
       </div>
     </Frame>
@@ -567,7 +600,8 @@ function Hero({
   // Each button reports focus; the banner is "focused-within" if either is.
   const play = useFocusable({
     onEnter: onPlay,
-    autoFocus,
+    // Not from where the person put it while home loaded.
+    autoFocus: autoFocus ? 'if-free' : false,
     onFocus: () => onFocusWithin(true),
   });
   const moreInfo = useFocusable({
@@ -669,6 +703,16 @@ function Hero({
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/* ────────────────────────────  Nothing there  ───────────────────────────── */
+
+function NothingThere(): JSX.Element {
+  return (
+    <div className="flex items-center justify-center p-16 text-center text-muted">
+      Your library is empty. Add titles on your server to see them here.
     </div>
   );
 }
