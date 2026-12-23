@@ -1,8 +1,9 @@
 // Zap with a channel that does not play (change 10.C18, sections 10.5 and 17
-// of the specification). One that fails is skipped, at most six in a row. One
-// whose stream token the server refuses (401) gets a new one, once, and plays
-// without the viewer leaving Zap; where that one is refused too, the screen
-// says so and offers to try again. With the network lost nothing is skipped.
+// of the specification). One that fails is skipped, at most six in a row; after
+// those, or with nowhere to skip to, the screen says so and offers to try
+// again. One whose stream token the server refuses (401) gets a new one, once,
+// and plays without the viewer leaving Zap; where that one is refused too, the
+// screen says so. With the network lost, or the app hidden, nothing is skipped.
 // The page is a TV with a stand-in for AVPlay (tests/fixtures/avplay.ts),
 // which says no status, so the app asks for the channel's master to learn
 // one; the page's clock is stopped. The last tests run the browser's player
@@ -20,6 +21,7 @@ const MINT = '/api/v1/me/stream-token';
 const ISSUER = '/api/issuer/token';
 const COULDNT_LOAD = "couldn't load the movies and shows";
 const REFUSED_SIGN_IN = "The server didn't accept your sign-in.";
+const NOT_ACCEPTED = "The server didn't accept the request. Check for an app update.";
 /** A dot of a picture. */
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPgPAAGfAZ0bWnGvAAAAAElFTkSuQmCC', 'base64');
 
@@ -133,6 +135,21 @@ const plays = (page: Page, ms?: number): Promise<void> =>
 const fail = (page: Page): Promise<void> => page.evaluate(() => window.__avplay!.fail());
 const buffers = (page: Page): Promise<void> => page.evaluate(() => window.__avplay!.buffering());
 
+/** What AVPlay is doing: PLAYING, PAUSED, … */
+const playerState = (page: Page): Promise<string> =>
+  page.evaluate(() => (window as unknown as { webapis: { avplay: { getState(): string } } }).webapis.avplay.getState());
+
+/** The app is hidden, or seen again. */
+const hidden = (page: Page, is: boolean): Promise<void> =>
+  page.evaluate((now) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (now ? 'hidden' : 'visible') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, is);
+
+/** The remote's CH-. */
+const channelDown = (page: Page): Promise<boolean> =>
+  page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 428 })));
+
 /** The title of the channel on screen. */
 const channel = (page: Page): Promise<string> => page.locator('h1').innerText();
 
@@ -196,6 +213,8 @@ test('10.C18: a new token refused too is said, with try again: no token is asked
   await expect(page.getByText(REFUSED_SIGN_IN)).toBeVisible();
   await expectFocused(page, 'try again');
   expect(await inView(page.getByRole('button', { name: 'try again' }))).toBe(true);
+  // The channel does not play on under them.
+  expect(await playerState(page)).toBe('PAUSED');
   // The channel's keys do nothing under the words, and nothing goes on by itself.
   await press(page, 'down', 'up', 'left', 'right');
   await page.clock.runFor(60_000);
@@ -308,7 +327,7 @@ test('10.C18: with no token at the start no address goes out without one, and tr
   expect(tokenOf(await lastOpened(page))).toBe('stream-1');
 });
 
-test('10.C18: a channel that does not play is skipped, six in a row and no more', async ({ context, page, baseURL }) => {
+test('10.C18: six channels in a row are skipped and no more: then the words, from which the viewer moves on', async ({ context, page, baseURL }) => {
   const s = server();
   await zap(context, page, baseURL!, s);
   await opened(page, 1);
@@ -320,35 +339,489 @@ test('10.C18: a channel that does not play is skipped, six in a row and no more'
     titles.push(await channel(page));
   }
   expect(new Set(titles).size).toBe(7);
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
   await fail(page);
+  await expect(page.getByText(COULDNT_LOAD)).toBeVisible();
+  await expect(page.getByText(NOT_ACCEPTED)).toBeVisible();
+  await expectFocused(page, 'try again');
+  expect(await playerState(page)).toBe('PAUSED');
   await nothingMore(page);
   await opened(page, 7);
   expect(await channel(page)).toBe(titles[6]);
   expect(s.minted()).toBe(1);
-  expect(onZap(page)).toBe(true);
-  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
 
-  // The person moves on: the next channel, and back to the one before.
-  await press(page, 'up');
-  await expect(page.getByText('OK Watch from here')).toBeVisible();
+  // The person moves on: the next channel does not play either, and is not
+  // skipped: the run has not ended.
   await press(page, 'down');
   await opened(page, 8);
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
   await fail(page);
+  await expectFocused(page, 'try again');
   await nothingMore(page);
   await opened(page, 8);
-  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 428 })));
+
+  // Back to the one before, and once more with try again.
+  await channelDown(page);
   await opened(page, 9);
   expect(await channel(page)).toBe(titles[6]);
+  await fail(page);
+  await expectFocused(page, 'try again');
+  await press(page, 'ok');
+  await opened(page, 10);
+  expect(await channel(page)).toBe(titles[6]);
 
-  // A channel that plays ends the row: the next that fails is skipped again.
+  // A channel that plays ends the run: the next that fails is skipped again.
   await plays(page);
   await press(page, 'down');
-  await opened(page, 10);
-  await fail(page);
   await opened(page, 11);
+  await fail(page);
+  await opened(page, 12);
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
 
   await back(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/notices');
+});
+
+test('10.C18: one channel that fails, with nowhere to go, is said, never left tuning', async ({ context, page, baseURL }) => {
+  const s = server(1);
+  const net = await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  s.master.status = 404;
+  await fail(page);
+  await expect(page.getByText(COULDNT_LOAD)).toBeVisible();
+  await expect(page.getByText(NOT_ACCEPTED)).toBeVisible();
+  await expect(page.getByText('TUNING…')).toHaveCount(0);
+  await expectFocused(page, 'try again');
+  expect(await inView(page.getByRole('button', { name: 'try again' }))).toBe(true);
+  // There is no channel to move on to.
+  await press(page, 'down');
+  await channelDown(page);
+  await nothingMore(page);
+  await opened(page, 1);
+  await expectFocused(page, 'try again');
+
+  // The network coming back asks for the channel once more, as try again does.
+  await net.set(true);
+  await net.set(false);
+  await opened(page, 2);
+  s.master.status = 200;
+  await fail(page);
+  await expect(page.getByText('The server ran into a problem.')).toBeVisible();
+  await press(page, 'ok');
+  await opened(page, 3);
+  await plays(page);
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+  await expect(page.getByText('TUNING…')).toHaveCount(0);
+});
+
+test('10.C18: a master the server forbids (403) skips the channel: no new token', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const first = titleOf(await lastOpened(page));
+  s.master.status = 403;
+  await fail(page);
+  await opened(page, 2);
+  expect(titleOf(await lastOpened(page))).not.toBe(first);
+  expect(s.minted()).toBe(1);
+});
+
+test('10.C18: a token refused again ten minutes after its renewal is renewed again', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  s.refused.add('stream-1');
+  await fail(page);
+  await opened(page, 2);
+  await plays(page);
+  await page.clock.runFor(10 * 60_000 + 1000);
+  s.refused.add('stream-2');
+  await fail(page);
+  await opened(page, 3);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-3');
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+});
+
+test('10.C18: a first token got after a first ask failed is no renewal: its refusal gets another', async ({ context, page, baseURL }) => {
+  const s = server();
+  s.mint.status = 500;
+  await zap(context, page, baseURL!, s);
+  await expectFocused(page, 'try again');
+  s.mint.status = null;
+  await press(page, 'ok');
+  await opened(page, 1);
+  await plays(page);
+  s.refused.add('stream-1');
+  await fail(page);
+  await opened(page, 2);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-2');
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+});
+
+test('10.C18: the channel pauses while a new token is got', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  expect(await playerState(page)).toBe('PLAYING');
+  const token = later();
+  s.mint.held = token.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  expect(await playerState(page)).toBe('PAUSED');
+});
+
+test('10.C18: OK while a new token is got hands the channel on screen its own second, not the one the player still holds', async ({ context, page, baseURL }) => {
+  await page.addInitScript(() => {
+    Math.random = () => 0.5;
+  });
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const first = titleOf(await lastOpened(page));
+  const rolled = (await lastSeek(page)) / 1000;
+  await plays(page, 500_000);
+  const token = later();
+  s.mint.held = token.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  const before = await channel(page);
+  await press(page, 'down');
+  await expect.poll(() => channel(page)).not.toBe(before);
+  await press(page, 'ok');
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/^\/player\//);
+  const to = new URL(page.url());
+  expect(to.pathname).not.toBe(`/player/${first}`);
+  expect(to.searchParams.get('resume')).toBe(String(rolled));
+});
+
+test("10.C18: a time said while a new token is got does not move the start of the channel it brings", async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page, 320_000);
+  const token = later();
+  s.mint.held = token.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  await page.evaluate(() => window.__avplay!.time(500_000));
+  token.release({ body: { stream_token: 'stream-9' } });
+  await opened(page, 2);
+  expect(await lastSeek(page)).toBe(320_000);
+});
+
+test('10.C18: a time of the channel the player still holds does not move the start of the one on screen', async ({ context, page, baseURL }) => {
+  await page.addInitScript(() => {
+    Math.random = () => 0.5;
+  });
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const rolled = await lastSeek(page);
+  const token = later();
+  s.mint.held = token.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  const before = await channel(page);
+  await press(page, 'down');
+  await expect.poll(() => channel(page)).not.toBe(before);
+  token.release({ status: 503 });
+  await expectFocused(page, 'try again');
+  // The words are up, the player still has the channel before.
+  await page.evaluate(() => window.__avplay!.time(500_000));
+  s.mint.held = undefined;
+  await press(page, 'ok');
+  await opened(page, 2);
+  expect(await lastSeek(page)).toBe(rolled);
+});
+
+test('10.C18: a new start goes on from the furthest second told, never an earlier one', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page, 320_000);
+  await plays(page, 5_000);
+  s.refused.add('stream-1');
+  await fail(page);
+  await opened(page, 2);
+  expect(await lastSeek(page)).toBe(320_000);
+});
+
+test('10.C18: what AVPlay still says of a channel already left skips nothing', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  await page.evaluate(() => window.__avplay!.hold());
+  await press(page, 'down');
+  await opened(page, 2);
+  await press(page, 'down');
+  await opened(page, 3);
+  const title = await channel(page);
+  // The second channel's prepare fails now, and then says it is ready.
+  await page.evaluate(() => window.__avplay!.late(1, 'fail'));
+  await nothingMore(page);
+  await opened(page, 3);
+  await page.evaluate(() => window.__avplay!.late(1, 'ready'));
+  await nothingMore(page);
+  expect(await channel(page)).toBe(title);
+  await expect(page.getByText('TUNING…')).toBeVisible();
+
+  // The one on screen still answers for itself.
+  await page.evaluate(() => window.__avplay!.late(2, 'ready'));
+  await expect(page.getByText('TUNING…')).toHaveCount(0);
+});
+
+test('10.C18: two failures of one start skip one channel, with one check', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const check = later();
+  s.master.held = check.answer;
+  await fail(page);
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBeGreaterThan(0);
+  await nothingMore(page);
+  expect(s.master.heldAsks).toBe(1);
+  check.release({ status: 404 });
+  await opened(page, 2);
+  await nothingMore(page);
+  await opened(page, 2);
+});
+
+test('10.C18: a master slower than five seconds is skipped, and not before', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  s.master.held = later().answer;
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBe(1);
+  await page.clock.runFor(4_000);
+  await nothingMore(page);
+  await opened(page, 1);
+  await page.clock.runFor(2_000);
+  await opened(page, 2);
+});
+
+test('10.C18: a refusal that comes after those five seconds still gets a new token, for the channel then on screen', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const first = titleOf(await lastOpened(page));
+  const check = later();
+  s.master.held = check.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBe(1);
+  await page.clock.runFor(6_000);
+  await opened(page, 2);
+  const second = titleOf(await lastOpened(page));
+  expect(second).not.toBe(first);
+  check.release({ status: 401 });
+  await opened(page, 3);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-2');
+  expect(titleOf(await lastOpened(page))).toBe(second);
+  expect(s.minted()).toBe(2);
+});
+
+test('10.C18: a late refusal of a token no longer in use says nothing', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const slow = later();
+  s.master.held = slow.answer;
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBe(1);
+  await page.clock.runFor(6_000);
+  await opened(page, 2);
+  // The next channel's master answers at once: refused, and renewed.
+  s.master.held = undefined;
+  s.refused.add('stream-1');
+  await fail(page);
+  await opened(page, 3);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-2');
+  slow.release({ status: 401 });
+  await nothingMore(page);
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+  await opened(page, 3);
+  expect(s.minted()).toBe(2);
+});
+
+test('10.C18: a late refusal while the channel after it waits for its token leaves that one its own start', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const check = later();
+  s.master.held = check.answer;
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBe(1);
+  await page.clock.runFor(6_000);
+  await opened(page, 2);
+  const token = later();
+  s.mint.held = token.answer;
+  check.release({ status: 401 });
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  await press(page, 'down');
+  await nothingMore(page);
+  const title = await channel(page);
+  // What the player still has fails meanwhile: that is not this channel.
+  s.master.held = undefined;
+  s.master.status = 404;
+  await fail(page);
+  await nothingMore(page);
+  expect(await channel(page)).toBe(title);
+});
+
+test('10.C18: an app that is hidden skips and starts nothing; seen again, the channel on screen starts anew', async ({ context, page, baseURL }) => {
+  const s = server();
+  const net = await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page, 300_000);
+  const first = titleOf(await lastOpened(page));
+  const asked = masters(net.seen).length;
+  s.master.status = 404;
+  await hidden(page, true);
+  for (let i = 0; i < 8; i++) await fail(page);
+  // Waiting for data as the network comes back: still not started.
+  await buffers(page);
+  await net.set(true);
+  await net.set(false);
+  await page.clock.runFor(60_000);
+  await nothingMore(page);
+  await opened(page, 1);
+  expect(masters(net.seen).length).toBeLessThanOrEqual(asked + 1);
+  expect(s.minted()).toBe(1);
+
+  await hidden(page, false);
+  await opened(page, 2);
+  expect(titleOf(await lastOpened(page))).toBe(first);
+  expect(await lastSeek(page)).toBe(300_000);
+});
+
+test('10.C18: an app hidden while the channel is checked skips nothing', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const title = await channel(page);
+  const check = later();
+  s.master.held = check.answer;
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBe(1);
+  await hidden(page, true);
+  check.release({ status: 404 });
+  await nothingMore(page);
+  expect(await channel(page)).toBe(title);
+  await opened(page, 1);
+});
+
+test('10.C18: a token that comes to a hidden app starts nothing until it is seen', async ({ context, page, baseURL }) => {
+  const s = server();
+  await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const token = later();
+  s.mint.held = token.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  await hidden(page, true);
+  token.release({ body: { stream_token: 'stream-9' } });
+  await nothingMore(page);
+  await opened(page, 1);
+  await hidden(page, false);
+  await opened(page, 2);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-9');
+});
+
+test('10.C18: try again with the network lost says so, and asks as the network is back', async ({ context, page, baseURL }) => {
+  const s = server();
+  const net = await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  s.refused.add('stream-1').add('stream-2');
+  await fail(page);
+  await opened(page, 2);
+  await fail(page);
+  await expect(page.getByText(REFUSED_SIGN_IN)).toBeVisible();
+
+  await net.set(true);
+  await press(page, 'ok');
+  await expect(page.getByText("Can't reach the server.")).toBeVisible();
+  await expectFocused(page, 'try again');
+  await nothingMore(page);
+  expect(s.minted()).toBe(2);
+
+  await net.set(false);
+  await opened(page, 3);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-3');
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+});
+
+test('10.C18: a renewal that fails for the network says nothing and is asked again as it is back', async ({ context, page, baseURL }) => {
+  const s = server();
+  const net = await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page, 300_000);
+  const token = later();
+  s.mint.held = token.answer;
+  s.refused.add('stream-1');
+  await fail(page);
+  await expect.poll(() => s.mint.heldAsks).toBe(1);
+  await net.set(true);
+  token.release({ status: 503 });
+  await nothingMore(page);
+  await expect(page.getByText(COULDNT_LOAD)).toHaveCount(0);
+
+  s.mint.held = undefined;
+  await net.set(false);
+  await opened(page, 2);
+  expect(tokenOf(await lastOpened(page))).toBe('stream-2');
+  expect(await lastSeek(page)).toBe(300_000);
+});
+
+test('10.C18: a channel that plays again after waiting for data is left alone as the network comes back', async ({ context, page, baseURL }) => {
+  const s = server();
+  const net = await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  await buffers(page);
+  await plays(page);
+  await net.set(true);
+  await net.set(false);
+  await nothingMore(page);
+  await opened(page, 1);
+});
+
+test('10.C18: the answer for a Zap already left changes nothing', async ({ context, page, baseURL }) => {
+  const s = server();
+  const net = await zap(context, page, baseURL!, s);
+  await opened(page, 1);
+  await plays(page);
+  const check = later();
+  s.master.held = check.answer;
+  await fail(page);
+  await expect.poll(() => s.master.heldAsks).toBe(1);
+  await back(page);
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/notices');
+  await nothingMore(page);
+  const asked = net.seen.length;
+  check.release({ status: 404 });
+  await nothingMore(page);
+  expect(net.seen.slice(asked).map((r) => r.path)).toEqual([]);
 });
 
 test('10.C18: a mute holds through a skipped channel', async ({ context, page, baseURL }) => {
@@ -590,7 +1063,51 @@ test("10.C18: the browser's player: a master refused gets a new token for the sa
   expect(s.minted()).toBe(2);
 });
 
-test("10.C18: the browser's player: a channel whose master is gone is skipped, six in a row and no more", async ({ context, page, baseURL }) => {
+test("10.C18: the browser's player: each channel is told to play", async ({ context, page, baseURL }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __plays: number };
+    w.__plays = 0;
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      w.__plays += 1;
+      return play.call(this);
+    };
+  });
+  const told = (): Promise<number> => page.evaluate(() => (window as unknown as { __plays: number }).__plays);
+  const s = server();
+  // A master that has not come yet: the channel stays as it was started.
+  s.master.held = later().answer;
+  await browserZap(context, page, baseURL!, s);
+  await expect.poll(told).toBeGreaterThan(0);
+  const before = await told();
+  const title = await channel(page);
+  await press(page, 'down');
+  await expect.poll(() => channel(page)).not.toBe(title);
+  await expect.poll(told).toBeGreaterThan(before);
+});
+
+test("10.C18: the browser's player: a channel whose first picture is up is left alone as the network comes back", async ({ context, page, baseURL }) => {
+  const s = server();
+  s.master.held = later().answer;
+  const net = await launch(context, page, baseURL!, { answers: s.answers, path: '/notices' }, false);
+  await expect(page.getByText('notifications').first()).toBeVisible();
+  await openInApp(page, '/zap');
+  await expect.poll(() => masters(net.seen).length).toBe(1);
+  // A first picture with no 'playing', as the native HLS path says it.
+  await page.evaluate(() => {
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => true });
+    Object.defineProperty(video, 'readyState', { configurable: true, get: () => 3 });
+    video.dispatchEvent(new Event('canplay'));
+  });
+  await expect(page.getByText('TUNING…')).toHaveCount(0);
+  await net.set(true);
+  await net.set(false);
+  await nothingMore(page);
+  expect(masters(net.seen)).toHaveLength(1);
+});
+
+test("10.C18: the browser's player: a channel whose master is gone is skipped, six in a row, then the words", async ({ context, page, baseURL }) => {
   const s = server();
   s.master.status = 404;
   const seen = await browserZap(context, page, baseURL!, s);
@@ -602,6 +1119,13 @@ test("10.C18: the browser's player: a channel whose master is gone is skipped, s
       return channels();
     }, { timeout: 20_000 })
     .toBe(7);
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(5_000);
+      return page.getByText(COULDNT_LOAD).count();
+    }, { timeout: 20_000 })
+    .toBe(1);
+  await expectFocused(page, 'try again');
   for (let i = 0; i < 5; i++) await page.clock.runFor(5_000);
   await nothingMore(page);
   expect(channels()).toBe(7);

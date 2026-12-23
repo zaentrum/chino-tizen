@@ -28,6 +28,11 @@ declare global {
       fail(): void;
       /** The stream reached its end. */
       end(): void;
+      /** From now on a stream opened is not prepared: neither answer comes. */
+      hold(): void;
+      /** What AVPlay still says of the `n`th stream opened (from 0), however
+       *  many came after it: its prepare's answer and its listener's. */
+      late(n: number, what: 'ready' | 'fail'): void;
     };
   }
 }
@@ -47,6 +52,9 @@ export async function installAvplay(page: Page): Promise<void> {
       onstreamcompleted?: () => void;
     };
     let listener: Listener | null = null;
+    // Each stream opened, with what it was given to answer by.
+    const streams: { listener?: Listener; ready?: () => void; failed?: (err: string) => void }[] = [];
+    let holding = false;
     let state = 'NONE';
     let position = 0;
     let audio = 1;
@@ -59,6 +67,7 @@ export async function installAvplay(page: Page): Promise<void> {
       avplay: {
         open: (url: string) => {
           log.opened.push(url);
+          streams.push({});
           state = 'IDLE';
           // A stream opened plays its default audio until a track is picked.
           audio = 1;
@@ -69,7 +78,11 @@ export async function installAvplay(page: Page): Promise<void> {
         stop: () => {
           state = 'IDLE';
         },
-        prepareAsync: (ok: () => void) => {
+        prepareAsync: (ok: () => void, failed: (err: string) => void) => {
+          const stream = streams[streams.length - 1];
+          stream.ready = ok;
+          stream.failed = failed;
+          if (holding) return;
           state = 'READY';
           ok();
         },
@@ -92,6 +105,7 @@ export async function installAvplay(page: Page): Promise<void> {
         setDisplayRect: () => undefined,
         setListener: (l: Listener) => {
           listener = l;
+          if (streams.length) streams[streams.length - 1].listener = l;
         },
         getTotalTrackInfo: () => tracks,
         getCurrentStreamInfo: () => [{ index: audio, type: 'AUDIO' }],
@@ -111,6 +125,19 @@ export async function installAvplay(page: Page): Promise<void> {
       buffering: () => listener?.onbufferingstart?.(),
       fail: () => listener?.onerror?.('PLAYER_ERROR_CONNECTION_FAILED'),
       end: () => listener?.onstreamcompleted?.(),
+      hold: () => {
+        holding = true;
+      },
+      late: (n, what) => {
+        const stream = streams[n];
+        if (what === 'ready') {
+          stream.ready?.();
+          stream.listener?.onbufferingcomplete?.();
+        } else {
+          stream.failed?.('PLAYER_ERROR_CONNECTION_FAILED');
+          stream.listener?.onerror?.('PLAYER_ERROR_CONNECTION_FAILED');
+        }
+      },
     };
   });
 }
