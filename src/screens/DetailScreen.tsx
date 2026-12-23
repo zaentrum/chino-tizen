@@ -52,17 +52,16 @@ import { groupCredits } from '@/lib/credits';
 import { aborter, failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
 import { languageName } from '@/lib/subtitles';
+import { isLost } from '@/lib/lostParts';
 import { sectionTitleId } from '@/lib/titleSections';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
 import { zoneName } from '@/lib/watchedDay';
 import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 
-/** GET /v1/items/{id}/progress — saved resume position (seconds), for the
- *  Resume label. Unreadable → no Resume button; the player reads it again. */
-async function fetchResumeSec(itemId: string): Promise<number> {
-  return api.getProgress(itemId).catch(() => 0);
-}
+/** How long a press on Play waits for a saved position that got no answer
+ *  before it starts as it does without one. */
+const POSITION_WAIT_MS = 2000;
 
 /* ──────────────────────────────  helpers  ──────────────────────────────────*/
 
@@ -137,14 +136,21 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // optimistically on action (web + androidtv both swallow the network result
   // and let the next load reconcile).
   const [inWatchlist, setInWatchlist] = useState(false);
+  const inWatchlistRef = useRef(false);
   const [watched, setWatched] = useState(false);
   // Default-list id, resolved once so the "+" fast-path knows where to add.
   const defaultListIdRef = useRef<string | null>(null);
   // The lists have been read: until then "no default list" is not known, and
   // "+" writes nothing (it would make a second list for a viewer who has one).
   const listsKnownRef = useRef(false);
+  // This title's ask of the lists, for a "+" pressed before they are known.
+  const savedRef = useRef<{ ask: () => void; first: Promise<void>; pressed: boolean } | null>(null);
   // Guards re-entrant Play while the series episode lookup is in flight.
   const [resolvingPlay, setResolvingPlay] = useState(false);
+  // Counts the titles left, so that a Play that waits opens nothing on another.
+  const titleLeft = useRef(0);
+  // seriesTarget, as a Play that waited reads it.
+  const targetRef = useRef<SeriesPlayTarget | null>(null);
 
   // BACK pops the route (matches every other screen).
   useRemoteKey(TVKey.BACK, () => back());
@@ -192,6 +198,8 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     setSeasons([]);
     setSeasonsLoaded(false);
     setSeriesTarget(null);
+    targetRef.current = null;
+    setResolvingPlay(false);
     setSimilar([]);
 
     // Stream token authorises poster + backdrop URLs; failure just yields
@@ -208,7 +216,8 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       try {
         const [loaded, resume, sim] = await Promise.all([
           api.getItem(id, 'cast,similar,segments,trailers,extras,subtitles'),
-          fetchResumeSec(id),
+          // Unread → no Resume; the player reads it again.
+          parts.first('position', () => api.getProgress(id), 0, (sec) => drawInPlace(() => setResumeSec(sec))),
           parts.first('similar', () => api.similar(id, 12), [] as Item[], (s) => drawInPlace(() => setSimilar(s))),
         ]);
         if (ctrl.signal.aborted) return;
@@ -237,34 +246,51 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     return () => {
       ctrl.abort();
       parts.clear();
+      titleLeft.current += 1;
     };
   }, [id, reloads]);
 
   // Resolve the saved-state of the watchlist "+" — is this item in any of the
   // user's lists — and cache the default list id for the add fast-path. One
   // memberships request (chino-web's), not a read of every list, which
-  // fetched each of its items. Best-effort: a failure leaves the icon empty.
-  // Asked again with the title when the network returns (reloads).
+  // fetched each of its items. Best-effort: a failure leaves the icon empty,
+  // and an ask that got no answer is made again like the other parts.
   useEffect(() => {
-    const ctrl = aborter();
     listsKnownRef.current = false;
     defaultListIdRef.current = null;
-    void (async () => {
-      try {
-        const [lists, memberships] = await Promise.all([
-          api.listWatchlists(),
-          api.watchlistMemberships([id]).catch(() => null),
-        ]);
-        if (ctrl.signal.aborted) return;
-        const def = lists.find((l) => l.is_default) ?? lists[0] ?? null;
-        defaultListIdRef.current = def?.id ?? null;
-        listsKnownRef.current = true;
-        if (memberships) setInWatchlist((memberships[id] ?? []).length > 0);
-      } catch {
-        /* lists unavailable — leave the icon in its default empty state */
+    inWatchlistRef.current = false;
+    setInWatchlist(false);
+    const ask = () =>
+      Promise.all([
+        api.listWatchlists(),
+        // A refusal leaves that unsaid; no answer at all is asked again.
+        api.watchlistMemberships([id]).catch((e: unknown) => {
+          if (isLost(e)) throw e;
+          return null;
+        }),
+      ]);
+    let gone = false;
+    const take = (got: Awaited<ReturnType<typeof ask>> | null): void => {
+      if (!got || gone) return;
+      const [lists, memberships] = got;
+      const def = lists.find((l) => l.is_default) ?? lists[0] ?? null;
+      defaultListIdRef.current = def?.id ?? null;
+      listsKnownRef.current = true;
+      if (memberships) {
+        inWatchlistRef.current = (memberships[id] ?? []).length > 0;
+        setInWatchlist(inWatchlistRef.current);
       }
-    })();
-    return () => ctrl.abort();
+    };
+    savedRef.current = {
+      ask: () => parts.want('saved', ask, take),
+      first: parts.first<Awaited<ReturnType<typeof ask>> | null>('saved', ask, null, take).then(take),
+      pressed: false,
+    };
+    return () => {
+      gone = true;
+      savedRef.current = null;
+      parts.drop('saved');
+    };
   }, [id, reloads]);
 
   // Resolve the series' episode once its list is in, and again when an
@@ -272,13 +298,24 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   useEffect(() => {
     if (!item || item.id !== id || item.type !== 'series' || !seasonsLoaded) return undefined;
     let cancelled = false;
-    void resolveSeriesPlay(item.id, allEpisodes(seasons))
-      .then((t) => {
-        if (!cancelled) setSeriesTarget(t);
-      })
-      .catch(() => undefined);
+    // A choice made without an answer is a guess: named, and asked again.
+    const choose = () =>
+      resolveSeriesPlay(item.id, allEpisodes(seasons)).then((t) => {
+        if (!cancelled) {
+          targetRef.current = t;
+          drawInPlace(() => setSeriesTarget(t));
+        }
+        if (t && t.lost !== undefined) throw t.lost;
+        return t;
+      });
+    parts.drop('target');
+    // With the episode list still to come, its arrival chooses anew: a choice
+    // of its own to ask again would fetch the list a second time.
+    if (seasons.length === 0 && parts.has('episodes')) void choose().catch(() => undefined);
+    else void parts.first('target', choose, null, () => undefined);
     return () => {
       cancelled = true;
+      parts.drop('target');
     };
   }, [id, item, seasons, seasonsLoaded]);
 
@@ -295,49 +332,96 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         const qp = fromStart || (!resume && savedSec > 30) ? '?startover=1' : '';
         navigate(`/player/${encodeURIComponent(targetId)}${qp}`);
       };
-      if (item.type !== 'series') {
-        open(item.id, resumeSec);
+      const series = item.type === 'series';
+      const left = titleLeft.current;
+      const here = (): boolean => titleLeft.current === left;
+      const start = (): void => {
+        if (!series) {
+          open(item.id, resumeSec);
+          return;
+        }
+        const target = targetRef.current;
+        if (target) {
+          open(target.episodeId, target.resumeSec, target.fromStart);
+          return;
+        }
+        // Pressed before the episode was resolved: resolve it now.
+        setResolvingPlay(true);
+        void resolveSeriesPlay(item.id, allEpisodes(seasons))
+          .then((t) => {
+            if (t && here()) open(t.episodeId, t.resumeSec, t.fromStart);
+          })
+          .catch(() => undefined)
+          .finally(() => setResolvingPlay(false));
+      };
+      // What says where to start got no answer: asked now, and waited for,
+      // but not for long.
+      const part = series ? 'target' : 'position';
+      if (!resume || !parts.has(part)) {
+        start();
         return;
       }
-      if (seriesTarget) {
-        open(seriesTarget.episodeId, seriesTarget.resumeSec, seriesTarget.fromStart);
-        return;
-      }
-      // Pressed before the episode was resolved: resolve it now.
       setResolvingPlay(true);
-      void resolveSeriesPlay(item.id, allEpisodes(seasons))
-        .then((t) => {
-          if (t) open(t.episodeId, t.resumeSec, t.fromStart);
-        })
-        .catch(() => undefined)
-        .finally(() => setResolvingPlay(false));
+      const long = new Promise<void>((done) => window.setTimeout(done, POSITION_WAIT_MS));
+      void Promise.race([parts.soon(part), long]).then(() => {
+        if (!here()) return;
+        setResolvingPlay(false);
+        start();
+      });
     },
-    [resolvingPlay, item, resumeSec, seasons, seriesTarget],
+    [resolvingPlay, item, resumeSec, seasons],
+  );
+
+  const saveToWatchlist = useCallback(
+    (next: boolean) => {
+      if (!item) return;
+      inWatchlistRef.current = next;
+      setInWatchlist(next); // optimistic
+      const listId = defaultListIdRef.current;
+      void (async () => {
+        try {
+          // No default list yet (first-ever save) → create one, then add.
+          let target = listId;
+          if (next && !target) {
+            const created = await api.createWatchlist('Watchlist');
+            target = created.id;
+            defaultListIdRef.current = created.id;
+          }
+          if (!target) return;
+          if (next) await api.addToWatchlist(target, item.id);
+          else await api.removeFromWatchlist(target, item.id);
+        } catch {
+          /* swallow — next load reconciles, web does the same */
+        }
+      })();
+    },
+    [item],
   );
 
   const toggleWatchlist = useCallback(() => {
-    // The lists were not read: nothing is known of them, so nothing is written.
-    if (!item || !listsKnownRef.current) return;
-    const next = !inWatchlist;
-    setInWatchlist(next); // optimistic
-    const listId = defaultListIdRef.current;
+    if (listsKnownRef.current) {
+      saveToWatchlist(!inWatchlistRef.current);
+      return;
+    }
+    // Nothing is known of the lists: they are asked first, and the press then
+    // saves the title once. It takes nothing off a list, and where they don't
+    // answer it writes nothing.
+    const saved = savedRef.current;
+    if (!saved || saved.pressed) return;
+    saved.pressed = true;
     void (async () => {
-      try {
-        // No default list yet (first-ever save) → create one, then add.
-        let target = listId;
-        if (next && !target) {
-          const created = await api.createWatchlist('Watchlist');
-          target = created.id;
-          defaultListIdRef.current = created.id;
-        }
-        if (!target) return;
-        if (next) await api.addToWatchlist(target, item.id);
-        else await api.removeFromWatchlist(target, item.id);
-      } catch {
-        /* swallow — next load reconciles, web does the same */
+      await saved.first;
+      if (savedRef.current !== saved) return;
+      if (!listsKnownRef.current) {
+        if (!parts.has('saved')) saved.ask();
+        await parts.soon('saved');
+      }
+      saved.pressed = false;
+      if (savedRef.current === saved && listsKnownRef.current && !inWatchlistRef.current) {
+        saveToWatchlist(true);
       }
     })();
-  }, [item, inWatchlist]);
+  }, [saveToWatchlist, parts]);
 
   // The title, or an episode, a mark as watched is being asked a day for
   // (16.C30), and where the focus goes back to when the question ends.
@@ -541,7 +625,8 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
             <div className="!mt-5 flex flex-wrap items-center !-mb-3 !-mr-3 [&>*]:mb-3 [&>*]:mr-3">
               <PrimaryAction
                 label={playLabel}
-                onEnter={() => goPlay(canResume)}
+                // Never ?startover=1: what the button names may not be in yet.
+                onEnter={() => goPlay(true)}
               />
               {canResume ? (
                 <SecondaryAction label="Start over" onEnter={() => goPlay(false)} />
