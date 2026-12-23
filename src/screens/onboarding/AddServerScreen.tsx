@@ -10,7 +10,7 @@ import { bootstrapServer, normalize } from '@/auth/bootstrap';
 import { BootstrapError, type BootstrapErrorKind } from '@/auth/types';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { FocusButton, OnboardingSpinner, PrivacyButton } from './shared';
-import { useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { navigate } from '@/router';
 import { leaveApp } from '@/tv/tizen';
@@ -24,7 +24,11 @@ const SERVER_WORDS = {
   hint: 'The app adds https:// when you leave it out.',
   placeholder: 'media.example.com',
   connect: 'connect',
+  recent: 'recent',
 } as const;
+
+/** The address field, to give it the focus back. */
+const FIELD_KEY = 'server-address';
 
 /** Human-readable copy per failure kind. Mirrors ServerSetupViewModel.messageFor. */
 function messageFor(kind: BootstrapErrorKind): string {
@@ -56,16 +60,8 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
   const [probing, setProbing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // recents()/addRecent() are a convenience the store MAY provide (mirrors
-  // androidtv ServerConfigStore.recents). The build contract only pins
-  // get/set/clear on @/state's serverConfigStore, so we feature-detect through
-  // a structural view rather than hard-depend on those members — the screen
-  // still works if the implementation ships only get/set/clear.
-  const recentsApi = serverConfigStore as unknown as {
-    recents?: () => string[];
-    addRecent?: (url: string) => void;
-  };
-  const recents: string[] = recentsApi.recents ? recentsApi.recents() : [];
+  // The servers connected to before, as they were when the screen opened.
+  const [recents] = useState(serverConfigStore.recents);
 
   // BACK: closes the keyboard, cancels the change-server flow where it can be
   // cancelled, else leaves the app: the app shows this screen whatever the
@@ -86,12 +82,14 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
     try {
       const config = await bootstrapServer(raw);
       serverConfigStore.set(config);
-      recentsApi.addRecent?.(normalize(raw));
+      serverConfigStore.addRecent(normalize(raw));
       // Advance to device-flow sign-in.
       navigate('/');
     } catch (e) {
       const kind = e instanceof BootstrapError ? e.kind : 'UNREACHABLE';
       setError(messageFor(kind));
+      // What was pressed has lost its focus: back to the field (3.3.4).
+      focusKey(FIELD_KEY);
     } finally {
       setProbing(false);
     }
@@ -117,7 +115,7 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
 
         {recents.length > 0 ? (
           <div className="flex w-full flex-col items-start space-y-2">
-            <span className="text-sm text-muted">Recent</span>
+            <span className="text-sm text-muted">{SERVER_WORDS.recent}</span>
             {recents.map((r) => (
               <FocusButton
                 key={r}
@@ -128,7 +126,7 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
                 disabled={probing}
                 full
               >
-                {r.replace(/^https?:\/\//, '')}
+                <span className="min-w-0 truncate">{r.replace(/^https:\/\//, '')}</span>
               </FocusButton>
             ))}
           </div>
@@ -164,7 +162,7 @@ export default function AddServerScreen({ onCancel, changeServer }: AddServerScr
  *  label above, its hint under. It has the focus as the screen opens; OK opens
  *  the keyboard. */
 function UrlField({ value, onEnter }: { value: string; onEnter: () => void }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, autoFocus: true });
+  const { ref, focused } = useFocusable({ onEnter, autoFocus: true, focusKey: FIELD_KEY });
   return (
     <div className="w-full">
       <span id="server-field-label" className="mb-1 block text-base font-medium text-text">
