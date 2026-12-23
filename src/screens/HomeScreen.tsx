@@ -376,7 +376,9 @@ export default function HomeScreen(): JSX.Element {
     resolvingPlayRef.current = true;
     const toDetail = `/detail/${encodeURIComponent(it.id)}`;
     void resolveSeriesPlay(it.id)
-      .then((t) => navigate(t ? `/player/${encodeURIComponent(t.episodeId)}` : toDetail))
+      .then((t) =>
+        navigate(t ? `/player/${encodeURIComponent(t.episodeId)}${t.fromStart ? '?startover=1' : ''}` : toDetail),
+      )
       .catch(() => navigate(toDetail))
       .finally(() => {
         resolvingPlayRef.current = false;

@@ -288,11 +288,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const goPlay = useCallback(
     (resume: boolean) => {
       if (resolvingPlay || !item) return;
-      const open = (targetId: string, savedSec: number) => {
+      const open = (targetId: string, savedSec: number, fromStart = false) => {
         // The player auto-resumes by default; force a clean start with
         // ?startover=1, matching chino-web's goPlayer. resume=true keeps the
         // saved position.
-        const qp = !resume && savedSec > 30 ? '?startover=1' : '';
+        const qp = fromStart || (!resume && savedSec > 30) ? '?startover=1' : '';
         navigate(`/player/${encodeURIComponent(targetId)}${qp}`);
       };
       if (item.type !== 'series') {
@@ -300,14 +300,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         return;
       }
       if (seriesTarget) {
-        open(seriesTarget.episodeId, seriesTarget.resumeSec);
+        open(seriesTarget.episodeId, seriesTarget.resumeSec, seriesTarget.fromStart);
         return;
       }
       // Pressed before the episode was resolved: resolve it now.
       setResolvingPlay(true);
       void resolveSeriesPlay(item.id, allEpisodes(seasons))
         .then((t) => {
-          if (t) open(t.episodeId, t.resumeSec);
+          if (t) open(t.episodeId, t.resumeSec, t.fromStart);
         })
         .catch(() => undefined)
         .finally(() => setResolvingPlay(false));
@@ -370,13 +370,15 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // and isn't drawn. Answers for a title left meanwhile are dropped.
   const shownId = useRef(id);
   shownId.current = id;
-  // Only the latest read is drawn: an older answer that comes late is not.
-  const reads = useRef(0);
-  const readEpisodes = useCallback(async (showId: string) => {
-    const read = ++reads.current;
-    const got = await api.seriesEpisodes(showId).catch(() => null);
-    if (got && read === reads.current && shownId.current === showId) setSeasons(got);
-  }, []);
+  // A part like the first read of them: one that gets no answer is asked again
+  // when the network returns, and only the latest ask's answer is drawn.
+  const readEpisodes = useCallback(
+    (showId: string) => {
+      if (shownId.current !== showId) return;
+      parts.want('episodes', () => api.seriesEpisodes(showId), (got) => drawInPlace(() => setSeasons(got)));
+    },
+    [parts],
+  );
   const markShowToday = useCallback(
     async (showId: string) => {
       try {
@@ -386,7 +388,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
       }
       if (shownId.current !== showId) return;
       setWatched(true);
-      await readEpisodes(showId);
+      readEpisodes(showId);
     },
     [readEpisodes],
   );
@@ -640,7 +642,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
                 }
                 flipWatched(asking.id, asking.episode, true);
                 setAsking(null);
-                if (isSeries && !asking.episode) void readEpisodes(asking.id);
+                if (isSeries && !asking.episode) readEpisodes(asking.id);
                 return 'done';
               },
               cancel: () => setAsking(null),

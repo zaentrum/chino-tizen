@@ -17,6 +17,8 @@ type State = {
   /** A mark's answer, or the next read of the episodes, waits for this. */
   markWaits?: Promise<void>;
   readWaits?: Promise<void>;
+  /** The episodes can't be read: 503. */
+  readsFail?: boolean;
 };
 
 function server(state: State): Answers {
@@ -32,7 +34,7 @@ function server(state: State): Answers {
       const wait = state.readWaits;
       state.readWaits = undefined;
       await wait;
-      return answer;
+      return state.readsFail ? { status: 503 } : answer;
     },
     [`/api/v1/me/items/${SHOW.id}/watched`]: async (route) => {
       state.sent.push(route.request().method());
@@ -163,4 +165,46 @@ test('6.C28: a late answer of an older episode read does not win', async ({ cont
   await late();
   await expect(unchecked(page)).toHaveCount(2);
   await expect(checked(page)).toHaveCount(0);
+});
+
+test('6.C28: episodes that couldn’t be read after a show’s mark are read when the network returns', async ({ context, page, baseURL }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => !(window as { __netDown?: boolean }).__netDown });
+  });
+  const state: State = { marked: false, down: false, sent: [] };
+  await open(page, context, baseURL!, state);
+  state.readsFail = true;
+  const failed = answered(page, 'GET', '/episodes');
+  await press(page, 'right', 'right', 'ok', 'ok');
+  await failed();
+  await expect(unchecked(page)).toHaveCount(2);
+
+  state.readsFail = false;
+  for (const down of [true, false]) {
+    await page.evaluate((now) => {
+      (window as { __netDown?: boolean }).__netDown = now;
+      window.dispatchEvent(new Event(now ? 'offline' : 'online'));
+    }, down);
+  }
+  await expect(checked(page)).toHaveCount(2);
+});
+
+test('6.C28: a marked show plays S01E01 from its start, whatever position is saved', async ({ context, page, baseURL }) => {
+  const state: State = { marked: true, down: false, sent: [] };
+  await stopClock(page);
+  await serve(context, page, baseURL!, {
+    ...server(state),
+    // What the server has for a show marked whole: the episode after the last
+    // one played is next up, and the positions saved are still there.
+    '/api/v1/me/continue-watching': {
+      body: { items: [{ id: 'teapot-2', type: 'episode', title: 'Part 2', parent_id: SHOW.id, position_sec: 0, duration_sec: 0, up_next: true }] },
+    },
+    '/api/v1/items/teapot-1/progress': { body: { position_sec: 600 } },
+    '/api/v1/items/teapot-2/progress': { body: { position_sec: 600 } },
+  });
+  await page.goto(`/detail/${SHOW.id}`);
+  await expectFocused(page, 'Play S01E01');
+  await expect(page.getByText('Start over')).toHaveCount(0);
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/player\/teapot-1\?startover=1$/);
 });
