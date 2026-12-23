@@ -370,9 +370,12 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // and isn't drawn. Answers for a title left meanwhile are dropped.
   const shownId = useRef(id);
   shownId.current = id;
+  // Only the latest read is drawn: an older answer that comes late is not.
+  const reads = useRef(0);
   const readEpisodes = useCallback(async (showId: string) => {
+    const read = ++reads.current;
     const got = await api.seriesEpisodes(showId).catch(() => null);
-    if (got && shownId.current === showId) setSeasons(got);
+    if (got && read === reads.current && shownId.current === showId) setSeasons(got);
   }, []);
   const markShowToday = useCallback(
     async (showId: string) => {

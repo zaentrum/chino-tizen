@@ -10,16 +10,33 @@ const SHOW = { id: 'show-teapots', type: 'series', title: 'Quibbleton Teapots' }
 
 /** A show of two episodes. A mark the server takes is the show's and the
  *  episodes'; with `down` it answers 502 and writes nothing. */
-function server(state: { marked: boolean; down: boolean; sent: string[] }): Answers {
+type State = {
+  marked: boolean;
+  down: boolean;
+  sent: string[];
+  /** A mark's answer, or the next read of the episodes, waits for this. */
+  markWaits?: Promise<void>;
+  readWaits?: Promise<void>;
+};
+
+function server(state: State): Answers {
   const stamp = () => (state.marked ? '2026-12-01T10:00:00Z' : null);
   const episodes = () =>
     [1, 2].map((n) => ({ id: `teapot-${n}`, type: 'episode', title: `Part ${n}`, season_number: 1, episode_number: n, watched_at: stamp() }));
   return {
     ...title(SHOW, {}),
     [`/api/v1/items/${SHOW.id}`]: () => ({ body: { ...SHOW, watched_at: stamp() } }),
-    [`/api/v1/series/${SHOW.id}/episodes`]: () => ({ body: { seasons: [{ season: 1, episodes: episodes() }] } }),
-    [`/api/v1/me/items/${SHOW.id}/watched`]: (route) => {
+    // As the server had them when asked, however late the answer.
+    [`/api/v1/series/${SHOW.id}/episodes`]: async () => {
+      const answer = { body: { seasons: [{ season: 1, episodes: episodes() }] } };
+      const wait = state.readWaits;
+      state.readWaits = undefined;
+      await wait;
+      return answer;
+    },
+    [`/api/v1/me/items/${SHOW.id}/watched`]: async (route) => {
       state.sent.push(route.request().method());
+      await state.markWaits;
       if (state.down) return { status: 502 };
       state.marked = route.request().method() === 'POST';
       return { status: 204 };
@@ -72,12 +89,43 @@ test('6.C28: a show marked for a chosen day shows on its episode rows', async ({
   await expect(checked(page)).toHaveCount(2);
 });
 
+/** A promise and what keeps it. */
+function gate() {
+  let open = () => {};
+  const waits = new Promise<void>((resolve) => (open = resolve));
+  return { waits, open };
+}
+
+/** The response of the next request like this, read to its end and drawn. */
+function answered(page: Page, method: string, path: string) {
+  const response = page.waitForResponse((r) => r.request().method() === method && r.url().endsWith(path));
+  return async () => {
+    await (await response).finished();
+    // Two turns of the page's task queue, for what React does with it: the
+    // clock is stopped, so no timer or frame.
+    for (let turn = 0; turn < 2; turn++) {
+      await page.evaluate(
+        () =>
+          new Promise((done) => {
+            const channel = new MessageChannel();
+            channel.port1.onmessage = done;
+            channel.port2.postMessage(null);
+          }),
+      );
+    }
+  };
+}
+
 test('6.C28: a show’s mark or unmark that answers 502 leaves it as it was', async ({ context, page, baseURL }) => {
-  const state = { marked: false, down: true, sent: [] as string[] };
+  const state: State = { marked: false, down: true, sent: [] };
   await open(page, context, baseURL!, state);
+  const mark = gate();
+  state.markWaits = mark.waits;
+  const refused = answered(page, 'POST', '/watched');
   await press(page, 'right', 'right', 'ok', 'ok');
-  await expect.poll(() => state.sent.length).toBe(1);
-  await page.waitForLoadState('networkidle');
+  await expectFocused(page, 'Mark as watched');
+  mark.open();
+  await refused();
   await expect(unmarked(page)).toBeVisible();
   await expect(marked(page)).toHaveCount(0);
   await expect(unchecked(page)).toHaveCount(2);
@@ -85,9 +133,34 @@ test('6.C28: a show’s mark or unmark that answers 502 leaves it as it was', as
   state.down = false;
   await press(page, 'ok', 'ok');
   await expect(checked(page)).toHaveCount(2);
+
   state.down = true;
+  const unmark = gate();
+  state.markWaits = unmark.waits;
+  const stillMarked = answered(page, 'DELETE', '/watched');
   await press(page, 'ok'); // take the mark off
-  await expect.poll(() => state.sent.length).toBe(3);
+  await expect(unmarked(page)).toBeVisible();
+  unmark.open();
+  await stillMarked();
   await expect(marked(page)).toBeVisible();
   await expect(checked(page)).toHaveCount(2);
+});
+
+test('6.C28: a late answer of an older episode read does not win', async ({ context, page, baseURL }) => {
+  const state: State = { marked: false, down: false, sent: [] };
+  const reads = await open(page, context, baseURL!, state);
+  const older = gate();
+  state.readWaits = older.waits;
+  const before = reads();
+  await press(page, 'right', 'right', 'ok', 'ok'); // mark: its read waits
+  await expect.poll(reads).toBeGreaterThan(before);
+  await expect(marked(page)).toBeVisible();
+  const newer = answered(page, 'GET', '/episodes');
+  await press(page, 'ok'); // take the mark off: its read answers at once
+  await newer();
+  const late = answered(page, 'GET', '/episodes');
+  older.open();
+  await late();
+  await expect(unchecked(page)).toHaveCount(2);
+  await expect(checked(page)).toHaveCount(0);
 });
