@@ -197,6 +197,12 @@ test('the policy shows its title, its address and the whole text; DOWN scrolls i
   const top = await policy(page).getByRole('heading', { level: 1, name: 'Privacy' }).evaluate((el) => el.getBoundingClientRect().top);
   const height = page.viewportSize()!.height;
   expect(height - ends!.scrollerBottom).toBeGreaterThanOrEqual(top);
+  // The last line can show a step before the end: DOWN on to the end.
+  for (let i = 0, was = -1; i < 40 && (await scrolled(page)) !== was; i++) {
+    was = await scrolled(page);
+    await press(page, 'down');
+    await still(page);
+  }
   // DOWN at the end does nothing more.
   const at = await scrolled(page);
   await press(page, 'down');
