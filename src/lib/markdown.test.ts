@@ -109,7 +109,7 @@ test('the copy of the page: its first heading and its date are pinned, so that a
   assert.equal(first.kind, 'heading');
   assert.equal(first.kind === 'heading' && first.level, 1);
   assert.equal(first.kind === 'heading' && plainText(first.inlines), 'Privacy policy for the chino apps');
-  assert.match(page, /Last changed: 20 December 2026\./);
+  assert.match(page, /Last changed: 25 December 2026\./);
   // The copy's last section is the contact.
   const last = all.filter((b) => b.kind === 'heading').pop();
   assert.equal(last?.kind === 'heading' && plainText(last.inlines), 'Contact');
@@ -121,7 +121,12 @@ test('the copy of the page: its first heading and its date are pinned, so that a
 
 // Change this constant together with the copy, on purpose: any other change
 // of the copy fails here.
-const COPY_SHA256 = 'c1bcd7f81f884cad4b655562b579255226213637eb964b77dfcedc9d8bdcfee6';
+const COPY_SHA256 = 'd5d1ef27df134e553e098a93295c9df62f1a48c59838185020fac2c17a01bdcc';
+
+test('T.C5: the copy of the page names no font service: the apps carry their typefaces', () => {
+  const page = readFileSync(join(import.meta.dirname, '..', 'content', 'privacy.md'), 'utf8');
+  assert.doesNotMatch(page, /google fonts|font service/i);
+});
 
 test('the copy of the page is pinned whole: a digest of its bytes', () => {
   const bytes = readFileSync(join(import.meta.dirname, '..', 'content', 'privacy.md'));
