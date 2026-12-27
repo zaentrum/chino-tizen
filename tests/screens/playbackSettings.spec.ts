@@ -1,0 +1,253 @@
+// Audio, subtitles, auto-skip intros, auto-play next and the countdown, kept
+// with the account (16.C34): settings by the remote's keys, two accounts on
+// the TV, and what a title plays by. The fake server keeps each account's
+// values by the bearer a request carries. The rules themselves - what is sent
+// and kept when - are tested in src/lib/accountSettings.test.ts.
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { ACCOUNT, serve, type Answer, type Answers, type TestAccount } from '../fixtures/fakeServer';
+import { avplayLog, installAvplay } from '../fixtures/avplay';
+import { SCREENS } from '../fixtures/screens';
+import { expectFocused, focused, press } from '../fixtures/remote';
+
+const BEN: TestAccount = { sub: 'ben', name: 'Ben', accessToken: 'token-ben', refreshToken: 'refresh-ben' };
+const NONE = {
+  audio_language: null as string | null,
+  subtitle_language: null as string | null,
+  auto_skip_intro: null as boolean | null,
+  auto_play_next: null as boolean | null,
+  countdown_seconds: null as number | null,
+};
+type Values = typeof NONE;
+
+/** A chino-api that keeps the settings by bearer. */
+function keeping(kept: Record<string, Partial<Values>> = {}) {
+  const asked: string[] = [];
+  const refuse = new Set<string>();
+  const state = { flag: true };
+  const of = (route: Route) => (route.request().headers().authorization ?? '').replace('Bearer ', '');
+  const answers: Answers = {
+    '/api/config': () => ({ body: { features: state.flag ? { playback_settings: true } : {} } }),
+    '/api/v1/subtitles/languages': { body: { languages: ['en', 'de'] } },
+    '/api/v1/me/settings': (route): Answer => {
+      const who = of(route);
+      const request = route.request();
+      asked.push(`${who} ${request.method()}${request.postData() ? ` ${request.postData()}` : ''}`);
+      if (request.method() === 'PATCH') {
+        const patch = request.postDataJSON() as Partial<Values>;
+        const field = Object.keys(patch)[0];
+        if (refuse.has(field)) return { status: 400, body: { error: `${field}_invalid` } };
+        kept[who] = { ...kept[who], ...patch };
+      }
+      return { body: { ...NONE, ...kept[who] } };
+    },
+  };
+  return { answers, asked, refuse, kept, state, patches: () => asked.filter((a) => a.includes(' PATCH ')) };
+}
+
+const pill = (page: Page, name: string, nth = 0) => page.getByText(name, { exact: true }).nth(nth);
+const chosen = /(^| )bg-accent( |$)/;
+const toggle = (page: Page, name: string) => page.getByRole('switch', { name, exact: true });
+const countdown = (page: Page, value: string) => page.getByText(value, { exact: true });
+
+/** Presses `key` until the focus is on what is called `name`. */
+async function reach(page: Page, name: string, key: 'left' | 'up' | 'down'): Promise<void> {
+  for (let i = 0; i < 20 && (await focused(page)) !== name; i++) await press(page, key);
+  await expectFocused(page, name);
+}
+
+async function openSettings(page: Page): Promise<void> {
+  await page.goto('/settings');
+  await expectFocused(page, 'Auto-skip intros & recaps');
+}
+
+test('the account’s values show, a language the buttons lack among them, and a press sends its field alone', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'ko', countdown_seconds: 9, auto_play_next: false } });
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(pill(page, 'Korean')).toHaveClass(chosen);
+  await expect(countdown(page, '9s')).toBeVisible();
+  await expect(toggle(page, 'Auto-play next episode')).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'true');
+  expect(s.patches()).toEqual([]);
+
+  await press(page, 'ok');
+  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(s.patches).toEqual([`${ACCOUNT.accessToken} PATCH {"auto_skip_intro":false}`]);
+});
+
+test('a first value is shown and not sent; Original and Off are sent as their words', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(countdown(page, '3s')).toBeVisible();
+  await expect(pill(page, 'Original')).toHaveClass(chosen);
+  // The TV's language, which the server offers.
+  await expect(pill(page, 'English', 1)).toHaveClass(chosen);
+  expect(s.patches()).toEqual([]);
+  // DOWN past the switches and the countdown into the audio buttons, then to
+  // the first of them; the same for the subtitles.
+  for (let i = 0; i < 4; i++) await press(page, 'down');
+  await reach(page, 'Original', 'left');
+  await press(page, 'ok');
+  // The buttons may take two lines: DOWN until the focus is in the subtitles.
+  const group = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.closest('section')?.querySelector('h2')?.textContent);
+  for (let i = 0; i < 3 && (await group()) !== 'Subtitles'; i++) await press(page, 'down');
+  await reach(page, 'Off', 'left');
+  await press(page, 'ok');
+  await expect.poll(s.patches).toEqual([
+    `${ACCOUNT.accessToken} PATCH {"audio_language":"original"}`,
+    `${ACCOUNT.accessToken} PATCH {"subtitle_language":"off"}`,
+  ]);
+});
+
+test('a refused value goes back and says so', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  s.refuse.add('auto_skip_intro');
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect.poll(() => s.asked.length).toBeGreaterThan(0);
+  await press(page, 'ok');
+  await expect(page.getByRole('alert')).toHaveText("Couldn't save the setting.");
+  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('another account chosen brings its own values, with its own bearer', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 }, [BEN.accessToken]: { countdown_seconds: 5 } });
+  await serve(context, page, baseURL!, s.answers, [BEN]);
+  await openSettings(page);
+  await expect(countdown(page, '9s')).toBeVisible();
+  await page.getByText('Switch account', { exact: true }).scrollIntoViewIfNeeded();
+  await reach(page, 'Switch account', 'down');
+  await press(page, 'ok', 'down', 'ok');
+  await expect(countdown(page, '5s')).toBeVisible();
+  await expect.poll(() => s.asked.filter((a) => a.startsWith(BEN.accessToken))).toEqual([`${BEN.accessToken} GET`]);
+  expect(s.patches()).toEqual([]);
+});
+
+test('a change made elsewhere shows as the app comes back to the front', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(countdown(page, '3s')).toBeVisible();
+  s.kept[ACCOUNT.accessToken] = { countdown_seconds: 12 };
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(countdown(page, '12s')).toBeVisible();
+});
+
+test('a server updated while the app runs is heard as the app comes back', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
+  s.state.flag = false;
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(countdown(page, '10s')).toBeVisible();
+  expect(s.asked).toEqual([]);
+  s.state.flag = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(countdown(page, '9s')).toBeVisible();
+});
+
+test('a server without the flag: the TV’s settings as before, nothing sent, nothing said', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  s.state.flag = false;
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(countdown(page, '10s')).toBeVisible();
+  await press(page, 'ok');
+  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'false');
+  expect(s.asked).toEqual([]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('chino.settings')!).autoSkipIntro)).toBe(false);
+});
+
+/* ── what a title plays by ── */
+
+const film = SCREENS.find((s) => s.name === 'a film')!;
+const ITEM = '/api/v1/items/demo-sintel';
+
+/** A film in English and German, German the language it was made in; the
+ *  server refuses the stream tokens in `refused`. */
+function playable(s: ReturnType<typeof keeping>, refused = new Set<string>()): Answers {
+  let minted = 0;
+  return {
+    ...film.answers,
+    ...s.answers,
+    '/api/v1/me/stream-token': () => ({ body: { stream_token: `stream-${++minted}` } }),
+    [`${ITEM}/progress`]: { body: { position_sec: 0 } },
+    [`${ITEM}/subtitles`]: {
+      body: {
+        subtitles: [
+          { id: 'sub-en', lang: 'en', label: 'English', format: 'webvtt' },
+          { id: 'sub-de', lang: 'de', label: 'Deutsch', format: 'webvtt' },
+        ],
+      },
+    },
+    [`${ITEM}/play/info`]: {
+      body: {
+        duration_ms: 888000,
+        mode: 'packaged',
+        audio_tracks: [
+          { language: 'eng', default: true, group: 'a', channels: 2 },
+          { language: 'deu', original: true, group: 'a', channels: 2 },
+        ],
+        subtitle_tracks: [],
+      },
+    },
+    [`${ITEM}/play/master.m3u8`]: (route) =>
+      refused.has(new URL(route.request().url()).searchParams.get('stream') ?? '')
+        ? { status: 401 }
+        : { raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' },
+    '/api/v1/play/subs/sub-en.vtt': { raw: Buffer.from('WEBVTT\n'), contentType: 'text/vtt' },
+    '/api/v1/play/subs/sub-de.vtt': { raw: Buffer.from('WEBVTT\n'), contentType: 'text/vtt' },
+  };
+}
+
+/** The audio tracks AVPlay was told to play, and the subtitle files asked. */
+const audioPicked = async (page: Page) => (await avplayLog(page)).selected.filter(([type]) => type === 'AUDIO').map(([, i]) => i);
+const opened = (page: Page, n: number) => expect.poll(async () => (await avplayLog(page)).opened.length).toBe(n);
+const ready = (page: Page) =>
+  page.evaluate(() => {
+    window.__avplay!.ready();
+    window.__avplay!.time(1000);
+  });
+
+async function play(page: Page): Promise<void> {
+  await installAvplay(page);
+  await page.goto('/');
+  // The account's values are there before a title is started.
+  await page.waitForFunction(() => localStorage.getItem('chino.playbackSettings.account.viewer')?.includes('"known":{"'));
+  await page.evaluate(() => {
+    history.pushState({ depth: 1 }, '', '/player/demo-sintel');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await opened(page, 1);
+  await ready(page);
+}
+
+test('Original plays the track the play info marks, and the subtitles go by it', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { subtitle_language: 'en' } });
+  const seen = await serve(context, page, baseURL!, playable(s));
+  await play(page);
+  await expect.poll(() => audioPicked(page)).toContain(2);
+  // German audio, English subtitles: they come on.
+  await expect.poll(() => seen.map((r) => r.path).filter((p) => p.includes('/play/subs/')).map((p) => p.split('?')[0])).toEqual(['/api/v1/play/subs/sub-en.vtt']);
+});
+
+test('a playing title keeps its audio and subtitles when another answer comes, through a restart too', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'de', subtitle_language: 'en' } });
+  const refused = new Set<string>();
+  const seen = await serve(context, page, baseURL!, playable(s, refused));
+  await play(page);
+  await expect.poll(() => audioPicked(page)).toContain(2);
+  s.kept[ACCOUNT.accessToken] = { audio_language: 'en', subtitle_language: 'de' };
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('chino.playbackSettings.account.viewer'))).toContain('"subtitle_language":"de"');
+  const before = (await audioPicked(page)).length;
+  // A new mount of the player, with a new pass.
+  refused.add(new URL((await avplayLog(page)).opened[0]).searchParams.get('stream')!);
+  await page.evaluate(() => window.__avplay!.fail());
+  await opened(page, 2);
+  await ready(page);
+  await expect.poll(async () => (await audioPicked(page)).length).toBeGreaterThan(before);
+  expect(new Set(await audioPicked(page))).toEqual(new Set([2]));
+  expect(seen.map((r) => r.path).filter((p) => p.includes('/play/subs/sub-de'))).toEqual([]);
+});

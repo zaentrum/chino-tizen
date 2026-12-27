@@ -20,7 +20,10 @@
 //      scrub bar's pictures are asked for. The page is then a TV with a
 //      stand-in for AVPlay, which these builds, without a TV's codecs, stand
 //      in for;
-//   6. no error reached the page on the way.
+//   6. on a server that keeps the settings with the account, settings show
+//      the account's values, and a switch pressed is sent with its field
+//      alone;
+//   7. no error reached the page on the way.
 // A picture of each step is written into the folder given with --out.
 //
 // Usage: node tests/old-engine/check.mjs <chrome or content_shell> --expect <what it reports> [--out <dir>]
@@ -121,11 +124,20 @@ const AVPLAY = `(function () {
 let tv = false;
 /** Every path of chino-api the app asked for. */
 const asked = [];
+/** The account's settings, on a server that keeps them, and each change sent. */
+const settings = { audio_language: null, subtitle_language: null, auto_skip_intro: null, auto_play_next: null, countdown_seconds: 9 };
+const patched = [];
 
 async function answer(req, res) {
   const url = new URL(req.url ?? '/', 'http://app');
   if (url.pathname.startsWith('/api/')) {
     asked.push(url.pathname);
+    if (req.method === 'PATCH' && url.pathname === '/api/v1/me/settings') {
+      let sent = '';
+      for await (const chunk of req) sent += chunk;
+      patched.push(sent);
+      Object.assign(settings, JSON.parse(sent));
+    }
     const body = API[url.pathname];
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body ?? { error: 'not_found' }));
@@ -418,6 +430,19 @@ async function main() {
     const pictures = '/api/v1/items/film-1/play/trickplay/thumbnails.vtt';
     for (let i = 0; i < 100 && asked.indexOf(pictures) < 0; i++) await pause(100);
     step("the scrub bar's pictures are asked for", asked.indexOf(pictures) >= 0);
+
+    // 6. A server that keeps the settings with the account.
+    API['/api/config'] = { features: { playback_settings: true } };
+    API['/api/v1/me/settings'] = settings;
+    API['/api/v1/subtitles/languages'] = { languages: ['en'] };
+    await send('Page.navigate', { url: `${origin}/settings` });
+    const shown = !!(await until(`Array.prototype.slice.call(document.querySelectorAll('div')).some(function (el) { return el.textContent === '9s'; })`));
+    await picture('7-settings');
+    step("settings show the account's countdown", shown);
+    step('the focus is on the first switch', !!(await focusedIs('Auto-skip intros & recaps')), await evaluate(FOCUSED));
+    await press('ok');
+    for (let i = 0; i < 100 && patched.length === 0; i++) await pause(100);
+    step('a switch pressed is sent with its field alone', patched.join(' ') === '{"auto_skip_intro":false}', patched.join(' '));
   } catch (err) {
     step('the check ran', false, err instanceof Error ? err.message : String(err));
   } finally {

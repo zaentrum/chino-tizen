@@ -103,7 +103,9 @@ desktop Chromium that Samsung's TVs of 2018 to 2021 carry (56, 63, 69 and
 76, `tests/old-engine/engines.json`): one opens `dist/`, the remote's keys
 move the focus into the rail and down it, and open search, whose keyboard
 types a letter that finds titles; then a title's screen is opened and moved
-down, and the player on that title, with a stand-in for AVPlay.
+down, and the player on that title, with a stand-in for AVPlay; last, settings
+on a server that keeps them with the account show a value of the account's,
+and a switch pressed is sent.
 `tests/old-engine/check.mjs` drives it over
 the engine's own DevTools protocol with Node alone. The engines are Linux
 x86-64 builds, fetched by revision; Chromium 56's browser stops on start on
