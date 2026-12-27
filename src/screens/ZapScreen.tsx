@@ -15,16 +15,30 @@
 // Surfing must NOT touch progress / watched / continue-watching — only an OK
 // "Watch from here" expand promotes a channel into the real player at the
 // playhead the teaser reached.
+//
+// A channel that does not play is skipped, at most six in a row; after those,
+// or with nowhere to skip to, the screen says what the player would say of the
+// title, which one it is and the keys that lead on.
+// AVPlay says no status, so the channel's master is asked: on 401 the stream
+// token was refused, and a new one is got, once, for the same channel. With the
+// network lost, or the app hidden, nothing is skipped: the channel is loaded
+// again as the network is back, or the app is seen again.
 
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, BookmarkCheck, Volume2, VolumeX } from 'lucide-react';
 import { api } from '@/api/instance';
 import type { Item } from '@/api/types';
-import { createPlayer, detectCaps, type ChinoPlayer } from '@/player';
+import { authStore } from '@/auth/session';
+import { EmptyState } from '@/components/EmptyState';
+import { mayRenewPass, playPass, SignInRefusedError } from '@/lib/playPass';
+import { answerWithin, boundedFetch, CANT_REACH_SERVER } from '@/lib/requests';
+import { channelWords, MAX_DEAD_CHANNELS_IN_A_ROW, zapPassSource, zapSentence } from '@/lib/zapChannel';
+import { ZAP_WORDS } from '@/lib/zapWords';
+import { createPlayer, detectCaps, HlsEngine, type ChinoPlayer } from '@/player';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, navigate } from '@/router';
-import { useReloadOnReturn } from '@/state/network';
+import { appNetwork, useOnReturn, useReloadOnReturn } from '@/state/network';
 
 /* ─────────────────────────────  Tunables  ──────────────────────────────── */
 
@@ -32,10 +46,8 @@ import { useReloadOnReturn } from '@/state/network';
  *  feel). Mirrors androidtv OVERLAY_LINGER_MS. */
 const OVERLAY_LINGER_MS = 60_000;
 
-/** Auto-skip unplayable channels (e.g. a 404 master.m3u8 / no packaged asset),
- *  but stop after this many in a row so a bad pool can't spin forever. Mirrors
- *  androidtv MAX_DEAD_CHANNELS_IN_A_ROW. */
-const MAX_DEAD_CHANNELS_IN_A_ROW = 6;
+/** How long the check of a failed channel's master waits for its answer. */
+const MASTER_CHECK_MS = 5_000;
 
 /** Caps we advertise to the preview pipeline. We probe real device caps via
  *  detectCaps() (canPlayType on web, conservative on-device), but the server
@@ -121,6 +133,30 @@ function applyMute(container: HTMLElement | null, muted: boolean): void {
   }
 }
 
+/** What the screen says over a channel. `retry` is what try again does: a new
+ *  token is asked for, or the channel loaded once more (from which the person
+ *  may also move on). `again`: the network's return does it too. `back`: trying
+ *  again cannot help, so the button is back. `gone`: nothing is there. */
+interface Failure {
+  words: string;
+  sentence: string | null;
+  retry: 'token' | 'channel';
+  again: boolean;
+  back?: boolean;
+  gone?: boolean;
+}
+
+/** A failure to get a stream token, in Zap's couldn't-load (figure 10.10). */
+const tokenFailure = (sentence: string, again: boolean): Failure => ({
+  words: ZAP_WORDS.couldntLoad,
+  sentence,
+  retry: 'token',
+  again,
+});
+
+/** Whether the app is hidden: nothing is skipped or started then. */
+const appHidden = (): boolean => document.visibilityState === 'hidden';
+
 /* ──────────────────────────────  Screen  ───────────────────────────────── */
 
 export default function ZapScreen(): JSX.Element {
@@ -137,9 +173,31 @@ export default function ZapScreen(): JSX.Element {
   const cursorRef = useRef(-1);
   // Bounded dead-channel guard so a run of unplayable items can't loop forever.
   const deadCountRef = useRef(0);
-  // Stream token (minted once) used in every master/artwork URL.
+  // Stream token used in every master/artwork URL, asked for anew where the
+  // server refuses it.
   const tokenRef = useRef('');
   const capsRef = useRef('');
+  // The account this visit is for: a new token is asked for it and no other.
+  const [account] = useState(() => authStore.getActiveAccount()?.sub);
+  const leftRef = useRef(false);
+  // The channel on screen and the second a new start of it goes on from.
+  const atRef = useRef<{ entry: ZapEntry; sec: number } | null>(null);
+  // The loads so far, and the address of the last while its failure has not
+  // been looked into.
+  const loadsRef = useRef(0);
+  const urlRef = useRef('');
+  // The source loaded waits for data: true from a load to its first picture.
+  const stalledRef = useRef(false);
+  // A channel did not play while the network was lost: loaded again on return.
+  const lostRef = useRef(false);
+  // The entry whose source the player holds: not the one on screen while a
+  // token is on its way, or the app is hidden.
+  const heldRef = useRef<ZapEntry | null>(null);
+  const renewingRef = useRef(false);
+  // A renewal failed with the network lost: the new token is still to be got.
+  const owedRef = useRef(false);
+  // When a refused token was last got anew (performance.now).
+  const renewedAtRef = useRef<number | null>(null);
 
   const [phase, setPhase] = useState<'loading' | 'empty' | 'active'>('loading');
   // The feed was asked for and did not come: "empty" is then not known.
@@ -147,6 +205,15 @@ export default function ZapScreen(): JSX.Element {
   const [active, setActive] = useState<ZapEntry | null>(null);
   const [overlayVisible, setOverlayVisible] = useState(true);
   const [muted, setMuted] = useState(false);
+  // For a load made outside a render: the latest choice.
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  // The token the artwork on screen is asked with.
+  const [artToken, setArtToken] = useState('');
+  const [failure, setFailure] = useState<Failure | null>(null);
+  // For what comes back outside a render.
+  const failureRef = useRef(failure);
+  failureRef.current = failure;
   // Cold-start artwork gate: the item's backdrop fills the screen UNDER the
   // player until the decoder renders its first frame. Reset on every channel
   // change so the next channel shows its own backdrop while it spins up.
@@ -161,20 +228,90 @@ export default function ZapScreen(): JSX.Element {
       caps: capsRef.current,
     });
 
-  // ── Promote a history entry to the active channel: swap the player source
-  // (reuse, never recreate) and emit the cold-start artwork. ──
-  const showEntry = (entry: ZapEntry): void => {
-    setActive(entry);
+  const keepToken = (token: string): void => {
+    tokenRef.current = token;
+    setArtToken(token);
+  };
+
+  // ── Swap the player source to a channel (reuse, never recreate), from `sec`
+  // of its title. ──
+  const load = (entry: ZapEntry, sec: number = entry.seekSec): void => {
+    atRef.current = { entry, sec };
+    loadsRef.current += 1;
+    urlRef.current = '';
+    stalledRef.current = true;
+    lostRef.current = false;
+    setFailure(null);
     setFirstFrame(false);
-    setPhase('active');
-    void refreshSaved(entry.item.id);
     const player = playerRef.current;
-    if (!player) return;
+    // With a token on its way, what it brings loads the channel then on screen;
+    // in a hidden app nothing starts until it is seen again.
+    if (!player || renewingRef.current || appHidden()) return;
+    // No address goes out with an empty token.
+    if (!tokenRef.current) {
+      void renew();
+      return;
+    }
     const url = masterUrlFor(entry.item);
+    urlRef.current = url;
+    heldRef.current = entry;
+    const nth = loadsRef.current;
     // load() seeks to startSec once the engine is ready — the client-side seek
     // that makes packaged items land mid-scene (server `?t=` is ignored there).
-    void player.load(url, { startSec: entry.seekSec > 0 ? entry.seekSec : undefined });
-    applyMute(stageRef.current, muted);
+    void player.load(url, { startSec: sec > 0 ? sec : undefined }).then(() => {
+      // AVPlay plays once it is prepared, the hls.js engine when told.
+      if (player instanceof HlsEngine && loadsRef.current === nth && !leftRef.current) player.play();
+    });
+    applyMute(stageRef.current, mutedRef.current);
+  };
+
+  // ── Words over the channel, which pauses under them. ──
+  const say = (what: Failure): void => {
+    playerRef.current?.pause();
+    setFailure(what);
+  };
+
+  // ── Promote a history entry to the active channel and emit the cold-start
+  // artwork. ──
+  const showEntry = (entry: ZapEntry): void => {
+    setActive(entry);
+    setPhase('active');
+    void refreshSaved(entry.item.id);
+    load(entry);
+  };
+
+  // ── A new stream token, the sign-in renewed first where the server holds it
+  // run out; then the channel on screen starts with it. ──
+  const renew = async (): Promise<void> => {
+    if (renewingRef.current) return;
+    renewingRef.current = true;
+    owedRef.current = false;
+    setFailure(null);
+    setFirstFrame(false);
+    playerRef.current?.pause();
+    const source = zapPassSource(account, {
+      active: () => authStore.getActiveAccount()?.sub,
+      renew: (sub) => authStore.renew(sub),
+      mint: () => api.streamToken(false),
+      left: () => leftRef.current,
+    });
+    let token: string;
+    try {
+      token = await playPass(source);
+    } catch (e) {
+      renewingRef.current = false;
+      if (leftRef.current) return;
+      if (!appNetwork().connected()) owedRef.current = true;
+      else say(tokenFailure(zapSentence(e), !(e instanceof SignInRefusedError)));
+      return;
+    }
+    renewingRef.current = false;
+    if (leftRef.current) return;
+    // In the place of a refused one it is a renewal; a visit's first is not.
+    if (tokenRef.current) renewedAtRef.current = performance.now();
+    keepToken(token);
+    const at = atRef.current;
+    if (at) load(at.entry, at.sec);
   };
 
   // ── Advance to the next not-yet-shown candidate (DOWN / CH+ at the head). ──
@@ -192,8 +329,7 @@ export default function ZapScreen(): JSX.Element {
     showEntry(entry);
   };
 
-  const zapNext = (): void => {
-    if (phase !== 'active') return;
+  const forward = (): void => {
     setOverlayVisible(false);
     const history = historyRef.current;
     if (cursorRef.current < history.length - 1) {
@@ -203,6 +339,114 @@ export default function ZapScreen(): JSX.Element {
       advanceToNext();
     }
   };
+
+  const zapNext = (): void => {
+    if (phase !== 'active') return;
+    forward();
+  };
+
+  // ── The server refused the token in use (401): a new one, once; refused
+  // again right after one, it takes none. ──
+  const tokenRefused = (token: string): void => {
+    if (leftRef.current || appHidden() || renewingRef.current) return;
+    // Of a token no longer in use, or said already.
+    if (token !== tokenRef.current || failureRef.current?.retry === 'token') return;
+    if (mayRenewPass(renewedAtRef.current, performance.now())) void renew();
+    else say(tokenFailure(ZAP_WORDS.signInRefused, false));
+  };
+  const tokenRefusedRef = useRef(tokenRefused);
+  tokenRefusedRef.current = tokenRefused;
+
+  const canGoOn = (): boolean => cursorRef.current < historyRef.current.length - 1 || feedRef.current.length > 0;
+
+  // ── A channel that does not play: skipped, at most so many in a row. With
+  // nowhere to go, or at the end of a run, the screen says why. ──
+  const skip = (status: number | null): void => {
+    if (deadCountRef.current >= MAX_DEAD_CHANNELS_IN_A_ROW || !canGoOn()) {
+      const { words, sentence, final, gone } = channelWords(status);
+      say({ words, sentence, retry: 'channel', again: !final, back: final, gone });
+      return;
+    }
+    deadCountRef.current += 1;
+    forward();
+  };
+
+  // ── A channel that did not play: its master says why. ──
+  const channelFailed = async (): Promise<void> => {
+    const url = urlRef.current;
+    if (!url) return; // looked into already
+    urlRef.current = '';
+    const nth = loadsRef.current;
+    if (!appNetwork().connected()) {
+      lostRef.current = true;
+      return;
+    }
+    const token = tokenRef.current;
+    const answer = boundedFetch(url).then((r) => r.status);
+    const status = await answerWithin(MASTER_CHECK_MS, () => answer);
+    // A refusal that comes late still refuses the token in use.
+    if (status === null) {
+      void answer.then(
+        (late) => {
+          if (late === 401) tokenRefusedRef.current(token);
+        },
+        () => undefined,
+      );
+    }
+    // Left, or loaded anew meanwhile: the answer is about what is gone.
+    if (leftRef.current || loadsRef.current !== nth) return;
+    if (!appNetwork().connected()) {
+      lostRef.current = true;
+      return;
+    }
+    if (appHidden()) return;
+    if (status === 401) tokenRefused(token);
+    else skip(status);
+  };
+  // The player's listeners register once: they call the latest of this.
+  const channelFailedRef = useRef(channelFailed);
+  channelFailedRef.current = channelFailed;
+
+  const retry = (what: Failure['retry']): void => {
+    const at = atRef.current;
+    if (what === 'token') void renew();
+    else if (at) load(at.entry, at.sec);
+  };
+
+  /** The person's. With the network lost it says so, and is done as the
+   *  network is back. */
+  const tryAgain = (): void => {
+    if (!failure) return;
+    if (!appNetwork().connected()) setFailure({ ...failure, sentence: CANT_REACH_SERVER, again: true });
+    else retry(failure.retry);
+  };
+
+  // The network, or the sign-in, is back: what did not play for lack of it is
+  // loaded again, and so is a channel that still waits for data.
+  useOnReturn(() => {
+    const at = atRef.current;
+    if (!at) return;
+    if (failure) {
+      if (failure.again) retry(failure.retry);
+    } else if (owedRef.current) void renew();
+    else if (lostRef.current || stalledRef.current) load(at.entry, at.sec);
+  });
+
+  // Seen again after the app was hidden: the channel on screen starts anew.
+  const seenRef = useRef<() => void>(() => undefined);
+  seenRef.current = () => {
+    const at = atRef.current;
+    if (!at || failure) return;
+    if (owedRef.current) void renew();
+    else load(at.entry, at.sec);
+  };
+  useEffect(() => {
+    const changed = (): void => {
+      if (!appHidden()) seenRef.current();
+    };
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
 
   const zapPrev = (): void => {
     if (phase !== 'active' || cursorRef.current <= 0) return;
@@ -216,8 +460,9 @@ export default function ZapScreen(): JSX.Element {
   const expand = (): void => {
     const entry = active;
     if (!entry) return;
-    const pos = playerRef.current?.currentTime() ?? 0;
-    const resumeSec = pos > 0 ? Math.floor(pos) : entry.seekSec;
+    // The player's time only where it holds the channel on screen.
+    const pos = heldRef.current === entry ? Math.floor(playerRef.current?.currentTime() ?? 0) : 0;
+    const resumeSec = pos > 0 ? pos : atRef.current?.sec ?? entry.seekSec;
     navigate(`/player/${encodeURIComponent(entry.item.id)}?resume=${resumeSec}`);
   };
 
@@ -264,29 +509,40 @@ export default function ZapScreen(): JSX.Element {
     capsRef.current = detectCaps();
     const player = createPlayer(stage);
     playerRef.current = player;
+    leftRef.current = false;
 
     // First decoded frame → drop the cold-start backdrop so live video shows
     // through. Reset the dead-channel guard on any successful first frame.
     const offFrame = player.on('firstframe', () => {
       setFirstFrame(true);
+      stalledRef.current = false;
       deadCountRef.current = 0;
     });
     const offPlaying = player.on('playing', () => {
+      stalledRef.current = false;
       deadCountRef.current = 0;
     });
-    // Dead channel (404 master / no playable asset) → auto-skip to the next,
-    // bounded so an unplayable run can't loop forever.
-    const offError = player.on('error', () => {
-      if (deadCountRef.current < MAX_DEAD_CHANNELS_IN_A_ROW) {
-        deadCountRef.current += 1;
-        setOverlayVisible(false);
-        zapNext();
-      }
+    const offBuffering = player.on('buffering', () => {
+      stalledRef.current = true;
     });
+    // How far the scene got, for a new start of it. Never back: an engine
+    // says 0 as it lets a source go.
+    const offTime = player.on('timeupdate', () => {
+      const at = atRef.current;
+      // Of the channel on screen only, and not while a token is on its way.
+      if (!at || renewingRef.current || heldRef.current !== at.entry) return;
+      const sec = Math.floor(player.currentTime());
+      if (sec > at.sec) at.sec = sec;
+    });
+    // A channel that can't play, or whose stream token was refused.
+    const offError = player.on('error', () => void channelFailedRef.current());
 
     return () => {
+      leftRef.current = true;
       offFrame();
       offPlaying();
+      offBuffering();
+      offTime();
       offError();
       player.destroy();
       playerRef.current = null;
@@ -309,7 +565,7 @@ export default function ZapScreen(): JSX.Element {
         const token = await api.streamToken().catch(() => '');
         const pool = await api.zapFeed(30);
         if (cancelled) return;
-        tokenRef.current = token;
+        keepToken(token);
         feedRef.current = pool;
         if (pool.length === 0) {
           setPhase('empty');
@@ -357,6 +613,17 @@ export default function ZapScreen(): JSX.Element {
       TVKey.ENTER,
     ],
     (e) => {
+      // The words over the channel have the remote: OK is their button's. From
+      // a channel that does not play the person may still move on.
+      if (failure) {
+        const key = e.keyCode || e.which;
+        if (failure.retry !== 'channel') return;
+        if ((key === TVKey.DOWN || key === TVKey.CHANNEL_UP) && canGoOn()) zapNext();
+        else if (key === TVKey.CHANNEL_DOWN) zapPrev();
+        else return;
+        e.preventDefault();
+        return;
+      }
       switch (e.keyCode || e.which) {
         // Next channel — DPAD-down (doom-scroll) or CH+.
         case TVKey.DOWN:
@@ -401,7 +668,7 @@ export default function ZapScreen(): JSX.Element {
   // Cold-start artwork: backdrop preferred, poster fallback (portrait items).
   const artwork =
     item && (item.backdrop_url || item.poster_url)
-      ? api.posterUrl(item, tokenRef.current || undefined)
+      ? api.posterUrl(item, artToken || undefined)
       : '';
 
   return (
@@ -426,6 +693,9 @@ export default function ZapScreen(): JSX.Element {
           >
             {artwork ? (
               <img
+                // One picture each: a picture hidden for failing does not
+                // hide the next one.
+                key={artwork}
                 src={artwork}
                 alt=""
                 className="h-full w-full object-cover"
@@ -439,7 +709,7 @@ export default function ZapScreen(): JSX.Element {
           </div>
 
           {/* Cold-start hint so the user knows tuning is happening. */}
-          {!firstFrame ? (
+          {!firstFrame && !failure ? (
             <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 animate-pulse text-sm tracking-widest text-muted">
               TUNING…
             </div>
@@ -454,11 +724,61 @@ export default function ZapScreen(): JSX.Element {
           </div>
         </>
       ) : null}
+
+      {failure ? (
+        <div
+          className={`absolute inset-0 z-30 flex flex-col items-center justify-center bg-bg ${
+            failure.retry === 'channel' ? 'pb-32' : ''
+          }`}
+        >
+          <EmptyState
+            error={!failure.gone}
+            words={failure.words}
+            line={failure.sentence}
+            action={
+              failure.back
+                ? { label: ZAP_WORDS.back, onEnter: () => back(), autoFocus: true }
+                : { label: ZAP_WORDS.tryAgain, onEnter: tryAgain, autoFocus: true }
+            }
+          />
+          {failure.retry === 'channel' && item ? (
+            <ChannelFoot item={item} next={canGoOn()} previous={cursorRef.current > 0} />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /* ─────────────────────────  Overlay sub-views  ──────────────────────────── */
+
+/** An episode's code, "S01E03"; null for a film. */
+const episodeCode = (item: Item): string | null =>
+  item.season_number != null && item.episode_number != null
+    ? `S${String(item.season_number).padStart(2, '0')}E${String(item.episode_number).padStart(2, '0')}`
+    : null;
+
+/** Under the words of a title that does not play: which one it is, and the
+ *  keys that move on from it, those that lead somewhere. */
+function ChannelFoot({ item, next, previous }: { item: Item; next: boolean; previous: boolean }): JSX.Element {
+  const code = episodeCode(item);
+  return (
+    <div data-channel-foot className="absolute inset-x-0 bottom-0 px-14 pb-14">
+      {/* In the face of the info's title, which is a heading. */}
+      <p className="truncate font-mono text-5xl font-bold text-white">{item.title}</p>
+      <div className="mt-3 flex items-center text-xl">
+        {code ? <span className="mr-3 font-medium tracking-wide text-accent">{code}</span> : null}
+        {item.year != null ? <span className="text-text">{item.year}</span> : null}
+      </div>
+      {next || previous ? (
+        <div className="mt-4 flex items-center text-base text-muted">
+          {next ? <span className="mr-6">{ZAP_WORDS.keyNext}</span> : null}
+          {previous ? <span>{ZAP_WORDS.keyPrevious}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function ChannelInfo({
   item,
@@ -469,12 +789,7 @@ function ChannelInfo({
   muted: boolean;
   saved: boolean;
 }): JSX.Element {
-  const episodeBadge =
-    item.season_number != null && item.episode_number != null
-      ? `S${String(item.season_number).padStart(2, '0')}E${String(
-          item.episode_number,
-        ).padStart(2, '0')}`
-      : null;
+  const episodeBadge = episodeCode(item);
 
   return (
     <div className="flex flex-col space-y-3">
