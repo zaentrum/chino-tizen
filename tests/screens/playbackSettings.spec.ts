@@ -6,6 +6,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { ACCOUNT, serve, type Answer, type Answers, type TestAccount } from '../fixtures/fakeServer';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
+import { launch } from '../fixtures/network';
 import { SCREENS } from '../fixtures/screens';
 import { expectFocused, focused, press } from '../fixtures/remote';
 
@@ -23,16 +24,20 @@ type Values = typeof NONE;
 function keeping(kept: Record<string, Partial<Values>> = {}) {
   const asked: string[] = [];
   const refuse = new Set<string>();
-  const state = { flag: true };
+  // `patch`: the status every PATCH gets instead of an answer; `held`: what a
+  // PATCH waits for before it is answered.
+  const state: { flag: boolean; patch?: number; held?: Promise<void> } = { flag: true };
   const of = (route: Route) => (route.request().headers().authorization ?? '').replace('Bearer ', '');
   const answers: Answers = {
     '/api/config': () => ({ body: { features: state.flag ? { playback_settings: true } : {} } }),
     '/api/v1/subtitles/languages': { body: { languages: ['en', 'de'] } },
-    '/api/v1/me/settings': (route): Answer => {
+    '/api/v1/me/settings': async (route): Promise<Answer> => {
       const who = of(route);
       const request = route.request();
       asked.push(`${who} ${request.method()}${request.postData() ? ` ${request.postData()}` : ''}`);
       if (request.method() === 'PATCH') {
+        await state.held;
+        if (state.patch) return { status: state.patch, body: { error: 'no' } };
         const patch = request.postDataJSON() as Partial<Values>;
         const field = Object.keys(patch)[0];
         if (refuse.has(field)) return { status: 400, body: { error: `${field}_invalid` } };
@@ -159,6 +164,135 @@ test('a server without the flag: the TV’s settings as before, nothing sent, no
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('chino.settings')!).autoSkipIntro)).toBe(false);
 });
 
+test('a language in another spelling marks its button, with none added', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'ger', subtitle_language: 'eng' } });
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(pill(page, 'Deutsch')).toHaveClass(chosen);
+  await expect(pill(page, 'English', 1)).toHaveClass(chosen);
+  await expect(page.getByText('German', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('English', { exact: true })).toHaveCount(2);
+});
+
+/** DOWN to Switch account. */
+async function toSwitch(page: Page): Promise<void> {
+  await page.getByText('Switch account', { exact: true }).scrollIntoViewIfNeeded();
+  await reach(page, 'Switch account', 'down');
+}
+
+test('a change still waiting for its turn goes with its own account’s bearer after another is chosen', async ({ context, page, baseURL }) => {
+  const s = keeping({ [BEN.accessToken]: { countdown_seconds: 5 } });
+  let answer!: () => void;
+  s.state.held = new Promise<void>((go) => (answer = go));
+  await serve(context, page, baseURL!, s.answers, [BEN]);
+  await openSettings(page);
+  await expect.poll(() => s.asked.length).toBeGreaterThan(0);
+  await press(page, 'ok');
+  await expect.poll(() => s.patches().length).toBe(1);
+  await press(page, 'down', 'down');
+  await expectFocused(page, 'Auto-play next episode');
+  await press(page, 'ok');
+  await toSwitch(page);
+  await press(page, 'ok', 'down', 'ok');
+  await expect(countdown(page, '5s')).toBeVisible();
+  answer();
+  await expect.poll(s.patches).toEqual([
+    `${ACCOUNT.accessToken} PATCH {"auto_skip_intro":false}`,
+    `${ACCOUNT.accessToken} PATCH {"auto_play_next":false}`,
+  ]);
+});
+
+const copyOf = (page: Page, sub: string) => page.evaluate((key) => localStorage.getItem(key), `chino.playbackSettings.account.${sub}`);
+
+test('a sign-out takes the account’s values along', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
+  await serve(context, page, baseURL!, s.answers, [BEN]);
+  await openSettings(page);
+  await expect(countdown(page, '9s')).toBeVisible();
+  expect(await copyOf(page, ACCOUNT.sub)).not.toBeNull();
+  await toSwitch(page);
+  await press(page, 'right');
+  await expectFocused(page, 'Sign out');
+  await press(page, 'ok');
+  await expect.poll(() => copyOf(page, ACCOUNT.sub)).toBeNull();
+});
+
+/** Another screen, and settings opened from it, in the app as it runs. */
+const goTo = (page: Page, path: string) =>
+  page.evaluate((to) => {
+    history.pushState({ depth: 1 }, '', to);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+
+test('settings read the account’s values as they open', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
+  await serve(context, page, baseURL!, s.answers);
+  await page.goto('/');
+  await expect.poll(() => copyOf(page, ACCOUNT.sub)).toContain('"countdown_seconds":9');
+  s.kept[ACCOUNT.accessToken] = { countdown_seconds: 12 };
+  await goTo(page, '/settings');
+  await expect(countdown(page, '12s')).toBeVisible();
+});
+
+test('the values are read again as the network returns', async ({ context, page, baseURL }) => {
+  const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
+  const net = await launch(context, page, baseURL!, { answers: s.answers, path: '/settings' }, false, { stopped: false });
+  await expect(countdown(page, '9s')).toBeVisible();
+  await net.set(true);
+  s.kept[ACCOUNT.accessToken] = { countdown_seconds: 12 };
+  await net.set(false);
+  await expect(countdown(page, '12s')).toBeVisible();
+});
+
+test('a change the server did not take is tried again while the app stays open', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  s.state.patch = 500;
+  await page.clock.install();
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect.poll(() => s.asked.length).toBeGreaterThan(0);
+  await press(page, 'ok');
+  await expect.poll(() => s.patches().length).toBe(1);
+  s.state.patch = undefined;
+  await page.clock.runFor(31_000);
+  await expect.poll(() => s.patches().length).toBe(2);
+  await expect.poll(() => s.kept[ACCOUNT.accessToken]?.auto_skip_intro).toBe(false);
+});
+
+test('a server set back: the press stays, on the TV’s own settings', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  await serve(context, page, baseURL!, s.answers);
+  await openSettings(page);
+  await expect(countdown(page, '3s')).toBeVisible();
+  s.state.flag = false;
+  s.state.patch = 404;
+  await press(page, 'ok');
+  // The TV's countdown shows: the app has heard that the server keeps none.
+  await expect(countdown(page, '10s')).toBeVisible();
+  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'false');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('chino.settings')!).autoSkipIntro)).toBe(false);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a deleted account is told apart from one signed out: its claim on the TV’s earlier choice ends', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  s.state.flag = false;
+  await serve(context, page, baseURL!, { ...s.answers, '/api/v1/me': { status: 200, body: {} } }, [BEN]);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('test:claim')) return;
+    sessionStorage.setItem('test:claim', '1');
+    localStorage.setItem('chino.playbackSettings.before', JSON.stringify({ open: ['viewer', 'ben'], done: [], settled: {} }));
+  });
+  await page.goto('/settings/delete-account');
+  await expectFocused(page, 'Cancel');
+  await press(page, 'right');
+  await expectFocused(page, 'Delete Account');
+  await press(page, 'ok');
+  await expect
+    .poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('chino.playbackSettings.before')!) as { done: string[] }).done))
+    .toEqual([ACCOUNT.sub]);
+});
+
 /* ── what a title plays by ── */
 
 const film = SCREENS.find((s) => s.name === 'a film')!;
@@ -210,6 +344,17 @@ const ready = (page: Page) =>
     window.__avplay!.time(1000);
   });
 
+/** The stream fails on a pass the server refuses: the player starts anew, and
+ *  picks its audio again. */
+async function restart(page: Page, refused: Set<string>): Promise<void> {
+  const before = (await audioPicked(page)).length;
+  refused.add(new URL((await avplayLog(page)).opened[0]).searchParams.get('stream')!);
+  await page.evaluate(() => window.__avplay!.fail());
+  await opened(page, 2);
+  await ready(page);
+  await expect.poll(async () => (await audioPicked(page)).length).toBeGreaterThan(before);
+}
+
 async function play(page: Page): Promise<void> {
   await installAvplay(page);
   await page.goto('/');
@@ -233,21 +378,30 @@ test('Original plays the track the play info marks, and the subtitles go by it',
 });
 
 test('a playing title keeps its audio and subtitles when another answer comes, through a restart too', async ({ context, page, baseURL }) => {
-  const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'de', subtitle_language: 'en' } });
+  const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'de', subtitle_language: 'off' } });
   const refused = new Set<string>();
   const seen = await serve(context, page, baseURL!, playable(s, refused));
   await play(page);
   await expect.poll(() => audioPicked(page)).toContain(2);
-  s.kept[ACCOUNT.accessToken] = { audio_language: 'en', subtitle_language: 'de' };
+  s.kept[ACCOUNT.accessToken] = { audio_language: 'en', subtitle_language: 'en' };
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('chino.playbackSettings.account.viewer'))).toContain('"subtitle_language":"de"');
-  const before = (await audioPicked(page)).length;
-  // A new mount of the player, with a new pass.
-  refused.add(new URL((await avplayLog(page)).opened[0]).searchParams.get('stream')!);
-  await page.evaluate(() => window.__avplay!.fail());
-  await opened(page, 2);
-  await ready(page);
-  await expect.poll(async () => (await audioPicked(page)).length).toBeGreaterThan(before);
+  await expect.poll(() => copyOf(page, ACCOUNT.sub)).toContain('"subtitle_language":"en"');
+  await restart(page, refused);
   expect(new Set(await audioPicked(page))).toEqual(new Set([2]));
-  expect(seen.map((r) => r.path).filter((p) => p.includes('/play/subs/sub-de'))).toEqual([]);
+  expect(seen.map((r) => r.path).filter((p) => p.includes('/play/subs/'))).toEqual([]);
+});
+
+test('a restart whose play info fails keeps the audio that played', async ({ context, page, baseURL }) => {
+  const s = keeping();
+  const refused = new Set<string>();
+  const answers = playable(s, refused);
+  const info = answers[`${ITEM}/play/info`] as Answer;
+  let fails = false;
+  answers[`${ITEM}/play/info`] = () => (fails ? { status: 500 } : info);
+  await serve(context, page, baseURL!, answers);
+  await play(page);
+  await expect.poll(() => audioPicked(page)).toContain(2);
+  fails = true;
+  await restart(page, refused);
+  expect(new Set(await audioPicked(page))).toEqual(new Set([2]));
 });
