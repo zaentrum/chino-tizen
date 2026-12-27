@@ -97,21 +97,29 @@ export interface InfoAudioTrack {
   original?: boolean;
 }
 
+// A track that is not the programme's own sound. /play/info has no field for
+// it: it says it in the track's name ("Japanese · Commentary").
+const SIDE_TRACK = /commentar|commentaire|comentario|kommentar|descripti|described|deskription|hörfilm|impaired/i;
+
 /**
  * What "Original" wants (settings 16.4.9): the track /play/info marks as in
- * the title's original language, the file's default among several - by its
- * language, then its name or its place, so that every source the play loads
- * finds it again. Null where none is marked: the file's default plays.
+ * the title's original language - of several, one that is no commentary or
+ * audio description, and the file's default among those - by its language,
+ * then its name or its place, so that every source the play loads finds it
+ * again. Null where none is marked: the file's default plays.
  */
 export function originalAudio(info: readonly InfoAudioTrack[] | null | undefined): AudioWant | null {
   const rows = info ?? [];
   const marked = rows.filter((r) => r?.original === true);
-  const track = marked.filter((r) => r.default)[0] ?? marked[0];
+  const plain = marked.filter((r) => !SIDE_TRACK.test(`${r.name ?? ''} ${r.title ?? ''}`));
+  const pool = plain.length > 0 ? plain : marked;
+  const track = pool.filter((r) => r.default)[0] ?? pool[0];
   if (!track) return null;
   const lang = normalizeLanguage(track.language) || undefined;
   const name = (track.name || track.title || '').trim() || undefined;
-  // A place says something only where the list is the master's group.
-  const place = track.group ? rows.indexOf(track) : undefined;
+  // A place says something where the list is the master's group, and tells
+  // two marked tracks apart where the engine names none.
+  const place = track.group || marked.length > 1 ? rows.indexOf(track) : undefined;
   return lang || name || place !== undefined ? { lang, name, place } : null;
 }
 

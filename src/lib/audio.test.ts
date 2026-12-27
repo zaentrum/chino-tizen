@@ -166,6 +166,32 @@ test('"Original": the track marked as in the original language, the default amon
   });
 });
 
+test('"Original": past a commentary or an audio description that carries the mark', () => {
+  for (const side of ['Japanese · Commentary', 'Japanese · Audio Description', 'Japanese · Descriptive', 'Deutsch - Kommentar']) {
+    const rows = [
+      { language: 'jpn', name: side, original: true, default: true },
+      { language: 'jpn', name: 'Japanese', original: true },
+    ];
+    assert.deepEqual(originalAudio(rows), { lang: 'ja', name: 'Japanese', place: 1 }, side);
+  }
+  // Nothing else marked: it is the original's sound there is.
+  assert.equal(originalAudio([{ language: 'jpn', name: 'Japanese · Commentary', original: true }])?.name, 'Japanese · Commentary');
+  // An engine that names no track is told by the place.
+  assert.equal(
+    audioTrackFor(
+      [
+        { id: '1', lang: 'jpn', selected: false },
+        { id: '2', lang: 'jpn', selected: false },
+      ],
+      originalAudio([
+        { language: 'jpn', name: 'Japanese · Commentary', original: true },
+        { language: 'jpn', name: 'Japanese', original: true },
+      ]),
+    ),
+    '2',
+  );
+});
+
 test('"Original": nothing marked, or nothing to find the marked track by, leaves the default', () => {
   assert.equal(originalAudio([{ language: 'eng', default: true }, { language: 'jpn' }]), null);
   assert.equal(originalAudio([{ original: true }]), null);
