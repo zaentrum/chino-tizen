@@ -18,7 +18,8 @@
 // The choice made on the TV before is not a change a person makes: it is
 // never among what waits. It is for the accounts on the TV when a server
 // first keeps the settings, else for the first to sign in there, once each,
-// and sent only right after a read that has none of its field.
+// and sent only right after a read that has none of its field. What is set on
+// a server set back is part of that choice.
 //
 // Pure: accountSettings.test.ts runs it under node --test.
 
@@ -101,12 +102,43 @@ export function choicesBefore(stored: string | null): Choices {
   return out;
 }
 
-/** A button's name for a language the buttons lack: the language's, with the
- *  script or region the tag names ("Chinese (Hans)"). */
+// Names for where the engine has no Intl.DisplayNames (Chromium before 81):
+// scripts, regions, and the languages the track names' table lacks.
+const SCRIPT_NAMES: Record<string, string> = { Hans: 'Simplified', Hant: 'Traditional', Latn: 'Latin', Cyrl: 'Cyrillic', Arab: 'Arabic' };
+const REGION_NAMES: Record<string, string> = {
+  AR: 'Argentina', AT: 'Austria', AU: 'Australia', BE: 'Belgium', BR: 'Brazil', CA: 'Canada', CH: 'Switzerland', CN: 'China',
+  DE: 'Germany', ES: 'Spain', FR: 'France', GB: 'United Kingdom', HK: 'Hong Kong', IN: 'India', IT: 'Italy', JP: 'Japan',
+  MX: 'Mexico', NL: 'Netherlands', PT: 'Portugal', TW: 'Taiwan', US: 'United States', '419': 'Latin America',
+};
+const MORE_LANGUAGE_NAMES: Record<string, string> = {
+  am: 'Amharic', az: 'Azerbaijani', be: 'Belarusian', bo: 'Tibetan', gu: 'Gujarati', hy: 'Armenian', ka: 'Georgian',
+  kk: 'Kazakh', km: 'Khmer', kn: 'Kannada', lb: 'Luxembourgish', lo: 'Lao', mi: 'Maori', ml: 'Malayalam',
+  mn: 'Mongolian', mr: 'Marathi', mt: 'Maltese', my: 'Burmese', ne: 'Nepali', pa: 'Punjabi', ps: 'Pashto',
+  si: 'Sinhala', so: 'Somali', uz: 'Uzbek', yi: 'Yiddish', yue: 'Cantonese', zu: 'Zulu',
+};
+
+/** What a script or a region is called in English; "" where neither the engine
+ *  nor the table knows. */
+function partName(type: 'script' | 'region', code: string): string {
+  try {
+    const name = new Intl.DisplayNames(['en'], { type, fallback: 'none' }).of(code);
+    if (name) return name;
+  } catch {
+    /* no Intl.DisplayNames on this engine */
+  }
+  return (type === 'script' ? SCRIPT_NAMES : REGION_NAMES)[code] ?? '';
+}
+
+/** A button's name for a language the buttons lack, in English and in the
+ *  words of the web app: "Chinese (Simplified)", "Portuguese (Brazil)". */
 export function languageChoiceName(tag: string): string {
-  const rest = tag.split('-').slice(1).join(', ');
-  const name = languageName(tag) || tag;
-  return rest ? `${name} (${rest})` : name;
+  const [primary, ...rest] = tag.split('-');
+  let name = languageName(primary) || primary;
+  if (name.toLowerCase() === primary.toLowerCase()) name = MORE_LANGUAGE_NAMES[primary.toLowerCase()] ?? name;
+  const parts = rest
+    .map((part) => (part.length === 4 ? partName('script', part) : partName('region', part.toUpperCase())))
+    .filter(Boolean);
+  return parts.length ? `${name} (${parts.join(', ')})` : name;
 }
 
 /** The region of a language tag says which script of Chinese a TV reads. */
@@ -142,14 +174,19 @@ function valid(field: Field, v: unknown): boolean {
   return typeof v === 'string' && v !== '';
 }
 
-/** The five fields of an answer of GET or PATCH; null for an answer without
- *  one of them. */
+/** The five fields of an answer of GET or PATCH, each language in the one
+ *  spelling the app compares ("ger" is "de"); null for an answer without one
+ *  of them. */
 export function settingsAnswer(body: unknown): Values | null {
   const o = (body || {}) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const field of FIELDS) {
-    if (!valid(field, o[field])) return null;
-    out[field] = o[field];
+    const value = o[field];
+    if (!valid(field, value)) return null;
+    out[field] =
+      typeof value === 'string' && (field === 'audio_language' || field === 'subtitle_language')
+        ? wireLanguage(value, field) ?? value
+        : value;
   }
   return out as unknown as Values;
 }
@@ -186,8 +223,11 @@ interface Before {
   done: string[];
   /** Per account, the fields there is nothing more to send for. */
   settled: Record<string, Field[]>;
-  /** The choice as it was before account values were put on the TV. */
+  /** The choice as it was before account values were put on the TV, with
+   *  what was set on the TV since. */
   choice?: Choices;
+  /** An account has taken some of the choice over. */
+  taken?: boolean;
 }
 
 export interface Request {
@@ -408,7 +448,10 @@ export class AccountSettings {
   private settle(sub: string, field: Field | null): void {
     const before = this.before();
     if (!Array.isArray(before.open) || before.open.indexOf(sub) < 0) return;
-    if (field) before.settled[sub] = [...(before.settled[sub] ?? []), field];
+    if (field) {
+      if (this.earlier(sub)[field] !== undefined) before.taken = true;
+      before.settled[sub] = [...(before.settled[sub] ?? []), field];
+    }
     this.setJson(BEFORE_KEY, before);
     if (Object.keys(this.earlier(sub)).length === 0) this.end(sub);
   }
@@ -453,9 +496,11 @@ export class AccountSettings {
     if (deleted || (server && server.on)) {
       this.end(sub);
     } else if (Array.isArray(before.open) && before.open.indexOf(sub) >= 0) {
-      // Open again: for the accounts signed in when a server next keeps them.
-      delete before.open;
+      before.open = before.open.filter((s) => s !== sub);
       delete before.settled[sub];
+      // While nobody has taken the choice over it is open again: for the
+      // accounts signed in when a server next keeps the settings.
+      if (!before.taken) delete before.open;
       this.setJson(BEFORE_KEY, before);
     }
     this.changed();
@@ -528,6 +573,7 @@ export class AccountSettings {
       // later one, which the TV keeps too.
       const waits = this.load(sub);
       if (waits && waits.waiting[field] !== undefined) this.wait(sub, waits, field, value);
+      this.chooseOnTv(field, value);
       return false;
     }
     this.wait(sub, this.ensure(sub), field, value);
@@ -538,6 +584,18 @@ export class AccountSettings {
       await this.send(sub);
     });
     return true;
+  }
+
+  /** A choice made on the TV while the server keeps none: part of the choice
+   *  made before, where that is no longer read off the TV's settings. A first
+   *  value is none, as in what the app kept before. */
+  private chooseOnTv(field: Field, value: unknown): void {
+    const before = this.before();
+    if (!before.choice) return;
+    const first = { audio_language: 'original', subtitle_language: 'off', auto_skip_intro: true, auto_play_next: true, countdown_seconds: COUNTDOWN_BEFORE };
+    if (value === first[field]) delete before.choice[field];
+    else (before.choice as Record<string, unknown>)[field] = value;
+    this.setJson(BEFORE_KEY, before);
   }
 
   private wait(sub: string, copy: Copy, field: Field, value: unknown): void {

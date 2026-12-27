@@ -564,6 +564,87 @@ test('a sign-out from a server that keeps none uses nothing of the choice up', a
   assert.deepEqual(tv.patches(), ['ben PATCH {"auto_play_next":false}']);
 });
 
+test('once an account has taken the choice over, a sign-out on a server set back opens it to nobody new', async () => {
+  const tv = new Tv('anna', 'ben');
+  tv.device = JSON.stringify({ autoPlayNext: false });
+  const app = tv.app();
+  await read(app); // anna takes it; ben is not read
+  tv.people = ['anna', 'ben', 'cleo'];
+  app.accountsChanged();
+  tv.flag = false;
+  tv.how = 'old';
+  await read(app);
+  tv.people = ['anna', 'cleo'];
+  app.accountsChanged();
+  tv.flag = true;
+  tv.how = 'ok';
+  await read(app);
+  tv.open = 'cleo';
+  app.accountsChanged();
+  await settled();
+  await read(app);
+  assert.deepEqual(tv.patches(), ['anna PATCH {"auto_play_next":false}']);
+});
+
+test('a sign-out on a server set back leaves the claim of the others', async () => {
+  const tv = new Tv('anna', 'ben', 'cleo');
+  tv.device = JSON.stringify({ autoPlayNext: false });
+  const app = tv.app();
+  await read(app);
+  tv.flag = false;
+  tv.how = 'old';
+  await read(app);
+  tv.people = ['anna', 'cleo'];
+  app.accountsChanged();
+  tv.flag = true;
+  tv.how = 'ok';
+  tv.open = 'cleo';
+  app.accountsChanged();
+  await settled();
+  await read(app);
+  assert.deepEqual(tv.patches(), ['anna PATCH {"auto_play_next":false}', 'cleo PATCH {"auto_play_next":false}']);
+});
+
+test('what is set on a TV set back is the choice an account not read yet gets', async () => {
+  const tv = new Tv('anna', 'ben');
+  tv.device = JSON.stringify({ autoPlayNext: false, preferredAudioLang: 'de' });
+  const app = tv.app();
+  await read(app);
+  tv.flag = false;
+  tv.how = 'old';
+  app.change('countdown_seconds', 12);
+  await settled();
+  await settled();
+  // Chosen on the set-back TV, over what was kept at the rollback.
+  assert.equal(app.change('audio_language', 'fr'), false);
+  assert.equal(app.change('auto_play_next', true), false);
+  assert.equal(app.change('auto_skip_intro', false), false);
+  assert.equal(app.change('countdown_seconds', 9), false);
+  tv.flag = true;
+  tv.how = 'ok';
+  tv.asked = [];
+  tv.open = 'ben';
+  app.accountsChanged();
+  await settled();
+  await read(app);
+  // auto-play is back at its first value: no choice any more.
+  assert.deepEqual(tv.patches(), ['ben PATCH {"audio_language":"fr"}', 'ben PATCH {"auto_skip_intro":false}', 'ben PATCH {"countdown_seconds":9}']);
+});
+
+test('the account’s languages are read in one spelling', async () => {
+  const tv = new Tv('anna');
+  tv.kept.anna = { ...NONE, audio_language: 'ger', subtitle_language: 'eng' };
+  const app = tv.app();
+  await read(app);
+  assert.equal(chosen(app)!.audio_language, 'de');
+  assert.equal(chosen(app)!.subtitle_language, 'en');
+  tv.kept.anna = { ...NONE, audio_language: 'deu', subtitle_language: 'Off' };
+  await read(app);
+  assert.equal(chosen(app)!.audio_language, 'de');
+  assert.equal(chosen(app)!.subtitle_language, 'off');
+  assert.deepEqual(tv.patches(), []);
+});
+
 test('a deleted account ends only its own claim, on either server', async () => {
   const tv = new Tv('anna', 'ben');
   tv.device = JSON.stringify({ autoPlayNext: false });
@@ -612,7 +693,25 @@ test('the first subtitle language is the TV’s where the server offers it, else
 
 test('a language the buttons lack has a name', () => {
   assert.equal(languageChoiceName('ko'), 'Korean');
-  assert.equal(languageChoiceName('zh-Hans'), 'Chinese (Hans)');
+  assert.equal(languageChoiceName('zh-Hans'), 'Chinese (Simplified)');
+  assert.equal(languageChoiceName('zh-Hant'), 'Chinese (Traditional)');
+  assert.match(languageChoiceName('pt-BR'), /^Portuguese \(Brazil\)$/);
+});
+
+test('a language’s name on an engine without Intl.DisplayNames', () => {
+  const had = Intl.DisplayNames;
+  (Intl as { DisplayNames?: unknown }).DisplayNames = undefined;
+  try {
+    assert.equal(languageChoiceName('zh-Hans'), 'Chinese (Simplified)');
+    assert.equal(languageChoiceName('zh-Hant-TW'), 'Chinese (Traditional, Taiwan)');
+    assert.equal(languageChoiceName('pt-BR'), 'Portuguese (Brazil)');
+    assert.equal(languageChoiceName('es-419'), 'Spanish (Latin America)');
+    assert.equal(languageChoiceName('sr-Latn'), 'Serbian (Latin)');
+    assert.equal(languageChoiceName('km'), 'Khmer');
+    assert.equal(languageChoiceName('ka'), 'Georgian');
+  } finally {
+    (Intl as { DisplayNames?: unknown }).DisplayNames = had;
+  }
 });
 
 test('the five fields are chino-api’s', () => {
