@@ -495,7 +495,10 @@ test('home: a row refused while the renewal is not accepted comes once the sign-
   // The renewal is tried again by itself, and accepted now.
   accepted = true;
   net.parts.top.set('through');
-  await page.clock.runFor(60_000);
+  // The clock goes to that try (the first pause, @/lib/renewal) and no
+  // further: the renewal and the row take real time, and a jump past a
+  // request's 30 s would give the row up as unanswered.
+  await page.clock.runFor(5_000);
   await expect(heading(page, 'top rated')).toBeVisible();
   expect(net.parts.top.asked()).toBe(3);
 });
@@ -1227,7 +1230,8 @@ test('a title: the position refused while the renewal is not accepted comes once
   await expectFocused(page, 'Play');
   accepted = true;
   net.parts.position.set('through');
-  await page.clock.runFor(60_000);
+  // To the renewal's next try and no further, as for home's row above.
+  await page.clock.runFor(5_000);
   await expectFocused(page, 'Resume 10:00');
 });
 
