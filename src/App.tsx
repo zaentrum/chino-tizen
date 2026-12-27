@@ -17,6 +17,7 @@ import { AuthProvider, authStore, useAuth } from './auth/session';
 import { serverConfigStore } from './state/serverConfig';
 import { useNoticesPolling } from './state/notices';
 import { useContributionsReading } from './state/contributions';
+import { usePlaybackSettingsReading } from './state/playbackSettings';
 import { useRoute, matchRoute } from './router';
 import Spinner from './components/Spinner';
 import NetworkNotice from './components/NetworkNotice';
@@ -51,6 +52,8 @@ function MainApp(): JSX.Element {
   // What the server's addons add, for the account active on this server,
   // kept current the same way (@/state/contributions).
   useContributionsReading(account?.sub ?? null, authStore.getApiBase());
+  // The account's playback settings (@/state/playbackSettings).
+  usePlaybackSettingsReading(account?.sub ?? null);
   switch (name) {
     case 'browse':
       return <BrowseScreen />;

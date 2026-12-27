@@ -1,12 +1,11 @@
-// Playback / UX preferences, persisted to localStorage. Field set mirrors
-// chino-androidtv's SettingsViewModel (autoSkipIntro / autoSkipCredits /
-// autoPlayNext / preferredAudioLang) plus the two the contract adds for the
-// Tizen player: skipCountdownSec (how long the auto-skip-credits "Next episode
-// in N…" countdown runs) and preferredSubtitleLang. The player + screens read
-// the live value through useSettings(); writes go through the store's setters,
-// which fan out to every subscribed hook so a toggle in Settings updates the
-// player chrome immediately.
-import { useEffect, useState } from 'react';
+// The TV's own playback preferences, persisted to localStorage and shared by
+// everyone on the TV. Field set mirrors chino-androidtv's SettingsViewModel
+// (autoSkipIntro / autoSkipCredits / autoPlayNext / preferredAudioLang) plus
+// the two the contract adds for the Tizen player: skipCountdownSec (how long
+// the auto-skip-credits "Next episode in N…" countdown runs) and
+// preferredSubtitleLang. On a server that keeps the settings with the account
+// (16.C34) only auto-skip credits is still read from here; the screens and the
+// player go by useSettings() of @/state/playbackSettings.
 
 export interface Settings {
   /** Auto-skip a detected intro segment when the playhead enters it. */
@@ -45,9 +44,8 @@ function load(): Settings {
   }
 }
 
-// Single in-memory copy + a subscriber set. Every useSettings() hook listens;
-// any setter writes through, persists, and notifies — so the UI stays in sync
-// across the Settings screen and the player chrome without a context provider.
+// Single in-memory copy + a subscriber set: a setter writes through, persists
+// and notifies.
 let current: Settings = load();
 const listeners = new Set<() => void>();
 
@@ -59,15 +57,11 @@ function persist(): void {
   }
 }
 
-function emit(): void {
-  for (const l of listeners) l();
-}
-
 /** Patch one or more fields and notify subscribers. */
 function update(patch: Partial<Settings>): void {
   current = { ...current, ...patch };
   persist();
-  emit();
+  for (const l of listeners) l();
 }
 
 export const settingsStore = {
@@ -75,34 +69,10 @@ export const settingsStore = {
     return current;
   },
   set: update,
-  setAutoSkipIntro: (v: boolean) => update({ autoSkipIntro: v }),
-  setAutoSkipCredits: (v: boolean) => update({ autoSkipCredits: v }),
-  setAutoPlayNext: (v: boolean) => update({ autoPlayNext: v }),
-  setSkipCountdownSec: (v: number) => update({ skipCountdownSec: v }),
-  setPreferredAudioLang: (v: string | undefined) =>
-    update({ preferredAudioLang: v }),
-  setPreferredSubtitleLang: (v: string | undefined) =>
-    update({ preferredSubtitleLang: v }),
-};
-
-/**
- * Subscribe a component to the live settings. Returns the current Settings
- * snapshot plus a `set` patcher; the component re-renders whenever any setter
- * mutates the store (incl. from another screen).
- */
-export function useSettings(): {
-  settings: Settings;
-  set: (patch: Partial<Settings>) => void;
-} {
-  const [snapshot, setSnapshot] = useState<Settings>(current);
-  useEffect(() => {
-    const sub = () => setSnapshot(current);
-    listeners.add(sub);
-    // Reconcile in case the store changed between render and effect commit.
-    sub();
+  subscribe(fn: () => void): () => void {
+    listeners.add(fn);
     return () => {
-      listeners.delete(sub);
+      listeners.delete(fn);
     };
-  }, []);
-  return { settings: snapshot, set: update };
-}
+  },
+};

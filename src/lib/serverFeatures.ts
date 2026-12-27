@@ -7,9 +7,11 @@
 // sends anything else, offers nothing.
 //
 // Asked once a session for the server connected: the first answer holds
-// until the app restarts or another server is connected. Nothing of it is
-// kept on the TV. A request that fails is no answer for now - the server
-// hasn't said - and is asked again next time.
+// until the app restarts or another server is connected, or it is asked anew
+// (config(), for the account's settings, which a server may start or stop
+// keeping while the app runs). Nothing of it is kept on the TV. A request that
+// fails is no answer for now - the server hasn't said - and is asked again
+// next time.
 //
 // Pure: serverFeatures.test.ts runs it under node --test.
 
@@ -44,7 +46,7 @@ export class ServerFeatures {
   private readonly fetchConfig: (apiBase: string) => Promise<unknown>;
   // The server's answer, for the API base it was asked of.
   private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean } | null = null;
-  private asking: { apiBase: string; done: Promise<void> } | null = null;
+  private asking: { apiBase: string; done: Promise<unknown> } | null = null;
 
   constructor(apiBase: () => string | null, fetchConfig: (apiBase: string) => Promise<unknown>) {
     this.apiBase = apiBase;
@@ -86,22 +88,28 @@ export class ServerFeatures {
   learn(): Promise<void> {
     const base = this.base();
     if (base === null || this.extensions() !== null) return Promise.resolve();
-    if (this.asking && this.asking.apiBase === base) return this.asking.done;
-    const ask = { apiBase: base, done: Promise.resolve() };
-    this.asking = ask;
-    ask.done = this.ask(base).then(() => {
-      if (this.asking === ask) this.asking = null;
-    });
-    return ask.done;
+    return this.config().then(
+      () => undefined,
+      () => undefined, // No answer: asked again next time.
+    );
   }
 
-  private async ask(base: string): Promise<void> {
-    try {
-      const raw = await this.fetchConfig(base);
+  /** The server's answer to a new ask, or to the one already out; rejects
+   *  where none came. */
+  config(): Promise<unknown> {
+    const base = this.base();
+    if (base === null) return Promise.reject(new Error('no server'));
+    if (this.asking && this.asking.apiBase === base) return this.asking.done;
+    const ask = { apiBase: base, done: new Promise<unknown>((resolve) => resolve(this.fetchConfig(base))) };
+    this.asking = ask;
+    const over = () => {
+      if (this.asking === ask) this.asking = null;
+    };
+    ask.done.then((raw) => {
+      over();
       // Another server connected meanwhile: the answer is the old one's.
       if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw) };
-    } catch {
-      /* no answer: asked again next time */
-    }
+    }, over);
+    return ask.done;
   }
 }

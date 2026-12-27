@@ -62,7 +62,7 @@ import {
   resumeStartSec,
   type ProgressGuard,
 } from '@/lib/progress';
-import { audioTrackFor, trackLanguage, withPlayInfo, type AudioWant } from '@/lib/audio';
+import { audioTrackFor, originalAudio, trackLanguage, withPlayInfo, type AudioWant } from '@/lib/audio';
 import { extraHeading, playPlan } from '@/lib/playMode';
 import { chosenQuality, qualityMenu } from '@/lib/qualities';
 import { holdOffScreenSaver, type AppCommon } from '@/lib/screenSaver';
@@ -95,7 +95,7 @@ import { boundedFetch, RequestNotAcceptedError, ServerUnreachableError } from '@
 import { focusKey, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, replace } from '@/router';
-import { useSettings } from '@/state/settings';
+import { useSettings } from '@/state/playbackSettings';
 import { appNetwork, useNetworkConnected, useNetworkSaidHere } from '@/state/network';
 import { aborter } from '@/lib/requests';
 import { NETWORK_WORDS } from '@/lib/networkWords';
@@ -375,7 +375,12 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
 
 /** What the viewer chose for a play, kept for the start that goes on with it. */
 interface KeptChoices {
-  audio: AudioWant | null;
+  /** The audio wanted, null for the file's default; absent where the play
+   *  stopped before that was decided. */
+  audio?: AudioWant | null;
+  /** The audio and subtitle settings the title started with: it goes by them
+   *  to its end, whatever an answer of the server's changes meanwhile. */
+  tracks: { audio?: string; subtitle?: string };
   subtitle: SubtitleChoice;
   quality: string;
   /** The new pass in place of a refused one: the start asks for none. */
@@ -403,6 +408,14 @@ function Player({
   onRetry: (at?: number | null, choices?: KeptChoices | null) => void;
 }): JSX.Element {
   const { settings } = useSettings();
+  // Audio and subtitles as the settings were when the title started, asking
+  // nothing: a playing title keeps them (settings 16.4.9).
+  const tracksRef = useRef(
+    kept?.tracks ?? { audio: settings.preferredAudioLang, subtitle: settings.preferredSubtitleLang },
+  );
+  // Whether the audio to play is decided, so that a start that goes on with
+  // this play keeps it.
+  const audioDecidedRef = useRef(kept?.audio !== undefined);
   // What this mode asks for (@/lib/playMode). App keys the screen by the
   // title and the extra, so it is one mode for the life of a mount.
   const plan = useMemo(() => playPlan(extraId ? 'extra' : 'title'), [extraId]);
@@ -473,7 +486,7 @@ function Player({
   const subtitlesRef = useRef<PlayerSubtitle[]>([]);
   const subtitleRef = useRef<SubtitleChoice>(kept?.subtitle ?? { id: null, picked: false });
   // Settings → Subtitles' language, which the rules' choice is made with.
-  const subtitleLangRef = useRef(settings.preferredSubtitleLang);
+  const subtitleLangRef = useRef(tracksRef.current.subtitle);
   const showSubtitle = useCallback((choice: SubtitleChoice) => {
     subtitleRef.current = choice;
     setActiveSubId(choice.id);
@@ -670,13 +683,15 @@ function Player({
     };
     const player = createPlayer(stage);
     playerRef.current = player;
-    // "Original" in Settings is no preference: the source's default plays.
-    // A start that goes on with a play puts on the audio the viewer had.
-    audioWantRef.current = kept
-      ? kept.audio
-      : settings.preferredAudioLang
-        ? { lang: settings.preferredAudioLang }
-        : null;
+    // "Original" in Settings names no language: the title's original one, as
+    // /play/info marks it, else the source's default. A start that goes on
+    // with a play puts on the audio the viewer had.
+    audioWantRef.current =
+      kept && kept.audio !== undefined
+        ? kept.audio
+        : tracksRef.current.audio
+          ? { lang: tracksRef.current.audio }
+          : null;
 
     // Engine event wiring. All registered before load() so the first frame /
     // ready / error can't be missed.
@@ -718,6 +733,7 @@ function Player({
         player.pause();
       }
       firstFrameRef.current = true;
+      audioDecidedRef.current = true;
       setFirstFrame(true);
       setBuffering(false);
     });
@@ -805,6 +821,9 @@ function Player({
         setItem(loadedItem);
         setPlayInfo(info);
         playInfoRef.current = info;
+        if (kept?.audio === undefined && !tracksRef.current.audio) {
+          audioWantRef.current = originalAudio(info?.audio_tracks);
+        }
         streamTokenRef.current = token;
 
         // An extra plays from its own master; one the title does not list is
@@ -846,8 +865,8 @@ function Player({
               ? kept.subtitle
               : {
                   id: autoSubtitle(tracks, {
-                    audioLang: playingAudioLanguage(info?.audio_tracks, settings.preferredAudioLang),
-                    preferredLang: settings.preferredSubtitleLang,
+                    audioLang: playingAudioLanguage(info?.audio_tracks, audioWantRef.current?.lang),
+                    preferredLang: tracksRef.current.subtitle,
                   }),
                   picked: false,
                 },
@@ -967,9 +986,8 @@ function Player({
     // Mount-once: the player + listeners are reused across the play session.
     // itemId and extraId (so the plan) are stable for one mount (App keys the
     // screen by them, so a new one is a fresh mount with fresh refs).
-    // settings is read for the initial audio and subtitle picks only (the
-    // subtitle followAudio picks later is made with the language it had
-    // then); showSubtitle and followAudio are stable.
+    // The audio and subtitle settings are those the title started with
+    // (tracksRef); showSubtitle and followAudio are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, extraId]);
 
@@ -999,7 +1017,8 @@ function Player({
     if (leftRef.current || wentOnRef.current) return;
     wentOnRef.current = true;
     onRetry(renewed ? renewed.at : guardRef.current?.reached() ?? startedAtRef.current, {
-      audio: audioWantRef.current,
+      audio: audioDecidedRef.current || audioWantRef.current ? audioWantRef.current : undefined,
+      tracks: tracksRef.current,
       subtitle: subtitleRef.current,
       quality: qualityRef.current,
       pass: renewed?.pass,

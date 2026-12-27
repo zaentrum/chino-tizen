@@ -16,6 +16,7 @@ import { useRef, useState } from 'react';
 import { useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
 import { back, replace } from '@/router';
+import { accountDeleted } from '@/state/playbackSettings';
 import { authStore, useAuth } from '@/auth/session';
 import { serverConfigStore } from '@/state/serverConfig';
 import { FocusButton } from './onboarding/shared';
@@ -72,6 +73,7 @@ export default function DeleteAccountScreen(): JSX.Element {
           });
     if (result.kind === 'deleted') {
       // Gone on the server: sign it out here and start over.
+      accountDeleted(target.sub);
       authStore.remove(target.sub);
       replace('/');
       return;

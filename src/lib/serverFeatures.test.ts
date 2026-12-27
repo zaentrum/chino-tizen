@@ -75,6 +75,34 @@ test('19.C17: a request that fails is no answer for now, and is asked again; one
   assert.equal(f.extensions(), false);
 });
 
+test('a new ask: the server is asked again, one ask with whoever else is asking, and no answer rejects', async () => {
+  const pending: ReturnType<typeof later<unknown>>[] = [];
+  const f = new ServerFeatures(
+    () => 'https://media.example.org/api',
+    () => {
+      const p = later<unknown>();
+      pending.push(p);
+      return p.promise;
+    },
+  );
+  const first = f.config();
+  const learnt = f.learn();
+  assert.equal(pending.length, 1, 'one ask at a time');
+  pending[0].resolve({ features: {} });
+  assert.deepEqual(await first, { features: {} });
+  await learnt;
+  assert.equal(f.extensions(), false);
+  const again = f.config();
+  assert.equal(pending.length, 2, 'asked anew');
+  pending[1].resolve({ features: { extensions: true } });
+  await again;
+  assert.equal(f.extensions(), true, 'the later answer holds');
+  const lost = f.config();
+  pending[2].reject(new TypeError('Failed to fetch'));
+  await assert.rejects(lost);
+  assert.equal(f.extensions(), true);
+});
+
 test('19.C17: another server connected knows nothing of the one before, and an answer of the one before keeps nothing', async () => {
   let base: string | null = 'https://one.example.org/api';
   const pending = new Map<string, ReturnType<typeof later<unknown>>>();

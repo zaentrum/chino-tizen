@@ -5,7 +5,8 @@
 //
 // Sections (top to bottom, matching androidtv):
 //   - Binge watching: auto-skip intro/credits + auto-play-next toggles and a
-//     countdown stepper. All read/write through settingsStore via useSettings().
+//     countdown stepper. All read/write through useSettings(): the account's on
+//     a server that keeps them (@/state/playbackSettings), else the TV's.
 //   - Audio / Subtitles: preferred-language pickers. Audio's sentinel is
 //     "Original" (keep the source default → preferredAudioLang undefined);
 //     subtitles' sentinel is "Off" (preferredSubtitleLang undefined). The
@@ -36,7 +37,8 @@ import { TVKey } from '@/tv/keys';
 import { keepHere, leftHere, openFrom } from '@/tv/returning';
 import { back, navigate } from '@/router';
 import { useCoversTopBar } from '@/state/network';
-import { useSettings } from '@/state/settings';
+import { readPlaybackSettings, useSettings } from '@/state/playbackSettings';
+import { languageChoiceName } from '@/lib/accountSettings';
 import { authStore, useAuth } from '@/auth/session';
 import { serverConfigStore } from '@/state/serverConfig';
 import {
@@ -87,8 +89,15 @@ const SUB_LANGS = [{ code: 'off', name: 'Off' }, ...LANG_CHOICES];
 const AUDIO_LANGS = [{ code: 'orig', name: 'Original' }, ...LANG_CHOICES];
 
 export default function SettingsScreen(): JSX.Element {
-  const { settings, set } = useSettings();
+  const { settings, set, refused } = useSettings();
   const { account, accounts, signOut } = useAuth();
+  // The account's playback settings (16.C34), read as settings open; a change
+  // the server refused is said under its group.
+  useEffect(() => {
+    readPlaybackSettings();
+  }, []);
+  const notSaved = (...fields: string[]) =>
+    fields.some((field) => refused.indexOf(field) >= 0) ? <NotSaved /> : null;
 
   // At most one overlay is open at a time. BACK closes the open overlay first,
   // then (when none is open) routes back to the previous screen.
@@ -226,6 +235,7 @@ export default function SettingsScreen(): JSX.Element {
               max={15}
               onChange={(v) => set({ skipCountdownSec: v })}
             />
+            {notSaved('auto_skip_intro', 'auto_play_next', 'countdown_seconds')}
           </Section>
 
           <Section
@@ -233,11 +243,13 @@ export default function SettingsScreen(): JSX.Element {
             subtitle="Default audio language. Picks the closest matching track on each item. Original keeps whatever the source marks as the default track."
           >
             <LangPickerRow
+              key={account?.sub}
               options={AUDIO_LANGS}
               sentinel="orig"
               value={settings.preferredAudioLang}
               onChange={(code) => set({ preferredAudioLang: code })}
             />
+            {notSaved('audio_language')}
           </Section>
 
           <Section
@@ -245,11 +257,13 @@ export default function SettingsScreen(): JSX.Element {
             subtitle="Your subtitle language. Subtitles in it come on by default when a title's audio is in another language. Off keeps them off by default. Forced subtitles, for the lines a title's audio has in another language, come on either way."
           >
             <LangPickerRow
+              key={account?.sub}
               options={SUB_LANGS}
               sentinel="off"
               value={settings.preferredSubtitleLang}
               onChange={(code) => set({ preferredSubtitleLang: code })}
             />
+            {notSaved('subtitle_language')}
           </Section>
 
           {kind.offered === true ? (
@@ -525,6 +539,15 @@ function ActionButton({
   );
 }
 
+/** A change the server refused: the setting went back. */
+function NotSaved(): JSX.Element {
+  return (
+    <p role="alert" data-banner="" className="mx-5 my-2 border border-signal-amber bg-signal-amber/10 px-4 py-3 text-lg text-text">
+      {SAVE_FAILED}
+    </p>
+  );
+}
+
 /** Two-state ON/OFF toggle. ENTER flips the value in place. The whole row
  *  takes the focus and is the switch, ringed as the privacy row is: its box
  *  spans the row, so that UP and DOWN from any control above or below land
@@ -595,8 +618,12 @@ function StepperRow({
   max: number;
   onChange: (v: number) => void;
 }): JSX.Element {
-  const dec = useFocusable({ onEnter: () => onChange(Math.max(min, value - 1)) });
-  const inc = useFocusable({ onEnter: () => onChange(Math.min(max, value + 1)) });
+  // A press at an end changes nothing, and saves nothing.
+  const step = (to: number) => {
+    if (to >= min && to <= max) onChange(to);
+  };
+  const dec = useFocusable({ onEnter: () => step(value - 1) });
+  const inc = useFocusable({ onEnter: () => step(value + 1) });
   return (
     <div className="flex items-center space-x-6 px-5 py-4">
       <div className="flex flex-1 flex-col">
@@ -658,9 +685,16 @@ function LangPickerRow({
   onChange: (code: string | undefined) => void;
 }): JSX.Element {
   const selected = value ?? sentinel;
+  // A language the account has and the buttons lack is shown as set. It stays
+  // while settings are open: a button that goes would take the focus along.
+  const others = useRef<string[]>([]);
+  if (options.every((o) => o.code !== selected) && others.current.indexOf(selected) < 0) {
+    others.current = [...others.current, selected];
+  }
+  const shown = [...options, ...others.current.map((code) => ({ code, name: languageChoiceName(code) }))];
   return (
     <div className="flex flex-wrap !-mb-3 !-mr-3 [&>*]:mb-3 [&>*]:mr-3 px-5 py-4">
-      {options.map((opt) => {
+      {shown.map((opt) => {
         const on = selected === opt.code;
         return (
           <LangPill
