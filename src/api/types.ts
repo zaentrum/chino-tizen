@@ -231,6 +231,8 @@ export interface PlayInfoTrack {
   group?: string;
   /** The rendition's id, the folder its URI names ("a2"). */
   rendition?: string;
+  /** In the title's original language (docs/chino, subtitles 12.C10). */
+  original?: boolean;
 }
 
 /** Result of GET /items/{id}/play/info — the server's decision for this

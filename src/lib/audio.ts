@@ -91,6 +91,28 @@ export interface InfoAudioTrack {
   /** The GROUP-ID of its audio group: set where the list is the renditions
    *  of the one group the master serves, in the master's order. */
   group?: string;
+  /** The rendition the file plays by itself. */
+  default?: boolean;
+  /** In the title's original language (docs/chino, subtitles 12.C10). */
+  original?: boolean;
+}
+
+/**
+ * What "Original" wants (settings 16.4.9): the track /play/info marks as in
+ * the title's original language, the file's default among several - by its
+ * language, then its name or its place, so that every source the play loads
+ * finds it again. Null where none is marked: the file's default plays.
+ */
+export function originalAudio(info: readonly InfoAudioTrack[] | null | undefined): AudioWant | null {
+  const rows = info ?? [];
+  const marked = rows.filter((r) => r?.original === true);
+  const track = marked.filter((r) => r.default)[0] ?? marked[0];
+  if (!track) return null;
+  const lang = normalizeLanguage(track.language) || undefined;
+  const name = (track.name || track.title || '').trim() || undefined;
+  // A place says something only where the list is the master's group.
+  const place = track.group ? rows.indexOf(track) : undefined;
+  return lang || name || place !== undefined ? { lang, name, place } : null;
 }
 
 /** What a track's label is made of (audioLabels). */

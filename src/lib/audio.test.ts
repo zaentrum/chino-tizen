@@ -3,7 +3,7 @@
 // quality switch. Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { audioLabels, audioTrackFor, trackLanguage, withPlayInfo } from './audio.ts';
+import { audioLabels, audioTrackFor, originalAudio, trackLanguage, withPlayInfo } from './audio.ts';
 import { knownLanguage, playingAudioLanguage } from './subtitles.ts';
 
 const tracks = (...langs: (string | undefined)[]) =>
@@ -143,6 +143,35 @@ test('after a quality switch the pick is found again in the new list', () => {
     { id: '5', lang: 'ger', label: 'German' },
   ];
   assert.equal(audioTrackFor(reloaded, picked), '5');
+});
+
+test('"Original": the track marked as in the original language, the default among several', () => {
+  assert.deepEqual(originalAudio([{ language: 'eng', default: true }, { language: 'jpn', original: true }]), {
+    lang: 'ja',
+    name: undefined,
+    place: undefined,
+  });
+  // Two marked: the file's default. A group's list gives a place as well.
+  const group = [
+    { language: 'eng', name: 'English', group: 'a' },
+    { language: 'jpn', name: 'Commentary', group: 'a', original: true },
+    { language: 'jpn', name: 'Japanese', group: 'a', original: true, default: true },
+  ];
+  assert.deepEqual(originalAudio(group), { lang: 'ja', name: 'Japanese', place: 2 });
+  // A marked track that names no language is found by its name.
+  assert.deepEqual(originalAudio([{ title: 'Main', original: true }]), {
+    lang: undefined,
+    name: 'Main',
+    place: undefined,
+  });
+});
+
+test('"Original": nothing marked, or nothing to find the marked track by, leaves the default', () => {
+  assert.equal(originalAudio([{ language: 'eng', default: true }, { language: 'jpn' }]), null);
+  assert.equal(originalAudio([{ original: true }]), null);
+  assert.equal(originalAudio([]), null);
+  assert.equal(originalAudio(null), null);
+  assert.equal(originalAudio(undefined), null);
 });
 
 test('menu labels: the language and its layout, the stream\'s name where there is none, else "Unknown"', () => {
