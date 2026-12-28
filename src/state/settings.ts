@@ -8,8 +8,13 @@
 // @/state/playbackSettings.
 //
 // Only what was set is kept: a value nobody chose is not written down, so a
-// first value of the app stays one. A field an older build kept and this one
-// has no setting for (autoSkipCredits, 16.C4) is left where it is, unread.
+// first value of the app stays one, and what is written carries a version
+// (KEPT_VERSION). Without one it is an older build's, which wrote every setting
+// when one changed: its countdown of 10 seconds is dropped on load, and the
+// app's first value shows. A field an older build kept and this one has no
+// setting for (autoSkipCredits, 16.C4) is left where it is, unread.
+
+import { KEPT_VERSION, keptCountdown } from '@/lib/accountSettings';
 
 export interface Settings {
   /** Auto-skip a detected intro segment when the playhead enters it. */
@@ -37,7 +42,9 @@ function load(): Partial<Settings> {
   try {
     const raw = window.localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<Settings> | null) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    if (keptCountdown(parsed) === undefined) delete parsed.skipCountdownSec;
+    return parsed;
   } catch {
     return {};
   }
@@ -53,7 +60,7 @@ const listeners = new Set<() => void>();
 
 function persist(): void {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(kept));
+    window.localStorage.setItem(KEY, JSON.stringify({ ...kept, version: KEPT_VERSION }));
   } catch {
     /* storage disabled — keep the in-memory value for this session */
   }

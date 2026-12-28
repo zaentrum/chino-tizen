@@ -49,6 +49,19 @@ export const COPY_PREFIX = 'chino.playbackSettings.account.';
 /** The countdown the app had before this change, where nothing was chosen. */
 const COUNTDOWN_BEFORE = 10;
 
+/** What the app writes beside the values it keeps in `chino.settings`, as
+ *  `version`: it keeps only what was set. The builds before wrote every
+ *  setting when one changed, and no version. */
+export const KEPT_VERSION = 2;
+
+/** The countdown of `chino.settings` as somebody set it: undefined where none
+ *  is kept, and for the 10 seconds an older build wrote by itself. */
+export function keptCountdown(kept: { version?: unknown; skipCountdownSec?: unknown }): number | undefined {
+  const seconds = kept.skipCountdownSec;
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return undefined;
+  return kept.version !== KEPT_VERSION && seconds === COUNTDOWN_BEFORE ? undefined : seconds;
+}
+
 /** A language setting's value as chino-api takes it: its own word
  *  ("original" for the audio, "off" for the subtitles), else the shortest tag
  *  ("eng" is "en", "zh-hans" is "zh-Hans"); null where it names no language. */
@@ -70,13 +83,15 @@ export function wireLanguage(value: unknown, field: 'audio_language' | 'subtitle
 }
 
 /**
- * The choices a person made on the TV, from what the app kept before
- * (`chino.settings`, as stored): it wrote every setting when one changed, so a
- * value is a choice only where it differs from the first value then - no
- * language, both switches on, 10 seconds.
+ * The choices a person made on the TV, from what the app kept there
+ * (`chino.settings`, as stored). The builds before wrote every setting when one
+ * changed, so a value is a choice only where it differs from the first value
+ * then - no language, both switches on, 10 seconds. What carries a version was
+ * written only where set: there a countdown of 10 seconds is a choice too.
  */
 export function choicesBefore(stored: string | null): Choices {
   let kept: {
+    version?: unknown;
     preferredAudioLang?: unknown;
     preferredSubtitleLang?: unknown;
     autoSkipIntro?: unknown;
@@ -95,10 +110,8 @@ export function choicesBefore(stored: string | null): Choices {
   if (subtitles && subtitles !== 'off') out.subtitle_language = subtitles;
   if (kept.autoSkipIntro === false) out.auto_skip_intro = false;
   if (kept.autoPlayNext === false) out.auto_play_next = false;
-  const seconds = kept.skipCountdownSec;
-  if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds !== COUNTDOWN_BEFORE) {
-    out.countdown_seconds = Math.min(15, Math.max(1, Math.round(seconds)));
-  }
+  const seconds = keptCountdown(kept);
+  if (seconds !== undefined) out.countdown_seconds = Math.min(15, Math.max(1, Math.round(seconds)));
   return out;
 }
 
@@ -588,11 +601,12 @@ export class AccountSettings {
 
   /** A choice made on the TV while the server keeps none: part of the choice
    *  made before, where that is no longer read off the TV's settings. A first
-   *  value is none, as in what the app kept before. */
+   *  value is none, as in what the app kept before; a countdown set is a
+   *  choice whatever it is, as in what the app keeps now. */
   private chooseOnTv(field: Field, value: unknown): void {
     const before = this.before();
     if (!before.choice) return;
-    const first = { audio_language: 'original', subtitle_language: 'off', auto_skip_intro: true, auto_play_next: true, countdown_seconds: COUNTDOWN_BEFORE };
+    const first: Choices = { audio_language: 'original', subtitle_language: 'off', auto_skip_intro: true, auto_play_next: true };
     if (value === first[field]) delete before.choice[field];
     else (before.choice as Record<string, unknown>)[field] = value;
     this.setJson(BEFORE_KEY, before);

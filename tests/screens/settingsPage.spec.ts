@@ -177,7 +177,77 @@ test('16.C4: with nothing kept the countdown is 3 s, and both switches flip by t
     expect((await kept())[field]).toBe(true);
   }
   // Only what was set is kept: the countdown's first value stays the app's.
-  expect(Object.keys(await kept()).sort()).toEqual(['autoPlayNext', 'autoSkipIntro']);
+  expect(Object.keys(await kept()).sort()).toEqual(['autoPlayNext', 'autoSkipIntro', 'version']);
+});
+
+/** A server that keeps no settings until `updated()`, then keeps them with the
+ *  account; `patches` gets each change sent. */
+function laterKeeping() {
+  const patches: unknown[] = [];
+  let keeps = false;
+  const answers: Answers = {
+    '/api/config': () => ({ body: { features: keeps ? { playback_settings: true } : {} } }),
+    '/api/v1/subtitles/languages': { body: { languages: ['en'] } },
+    [SETTINGS]: (route: Route) => {
+      const request = route.request();
+      if (request.method() === 'PATCH') patches.push(request.postDataJSON());
+      return { body: { ...PLAYBACK, ...(request.method() === 'PATCH' ? (request.postDataJSON() as object) : {}) } };
+    },
+  };
+  return { answers, patches, updated: () => (keeps = true) };
+}
+
+/** What an older build kept, in `chino.settings`, before the app starts. */
+async function keptByOlderBuild(page: Page, seconds: number): Promise<void> {
+  await page.addInitScript((value) => {
+    if (sessionStorage.getItem('test:older')) return;
+    sessionStorage.setItem('test:older', '1');
+    localStorage.setItem('chino.settings', value);
+  }, JSON.stringify({ autoSkipIntro: true, autoSkipCredits: true, autoPlayNext: true, skipCountdownSec: seconds, preferredAudioLang: 'de' }));
+}
+
+const countdown = (page: Page, value: string) => page.getByRole('button', { name: `Countdown before skip or next episode, ${value}` });
+
+test('the 10 s an older build wrote by itself shows as 3 s, and only what was chosen goes to the account', async ({ context, page, baseURL }) => {
+  const s = laterKeeping();
+  await serve(context, page, baseURL!, s.answers);
+  await keptByOlderBuild(page, 10);
+  await page.goto('/settings');
+  await expect(countdown(page, '3 s')).toBeVisible();
+  s.updated();
+  await page.reload();
+  await expect.poll(() => s.patches).toEqual([{ audio_language: 'de' }]);
+  await expect(countdown(page, '3 s')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(s.patches).toEqual([{ audio_language: 'de' }]);
+});
+
+test('another value an older build kept was chosen: it shows, and goes to the account', async ({ context, page, baseURL }) => {
+  const s = laterKeeping();
+  await serve(context, page, baseURL!, s.answers);
+  await keptByOlderBuild(page, 5);
+  await page.goto('/settings');
+  await expect(countdown(page, '5 s')).toBeVisible();
+  s.updated();
+  await page.reload();
+  await expect.poll(() => s.patches).toEqual([{ audio_language: 'de' }, { countdown_seconds: 5 }]);
+});
+
+test('10 s picked here is a choice like any other: kept, and sent once the server keeps the settings', async ({ context, page, baseURL }) => {
+  const s = laterKeeping();
+  await serve(context, page, baseURL!, s.answers);
+  await page.goto('/settings');
+  await expectFocused(page, 'Viewer');
+  await reach(page, /^Countdown/);
+  await press(page, 'ok');
+  await expectFocused(page, '3 s');
+  await reach(page, '10 s');
+  await press(page, 'ok');
+  await expectFocused(page, 'Countdown before skip or next episode, 10 s');
+  s.updated();
+  await page.reload();
+  await expect.poll(() => s.patches).toEqual([{ countdown_seconds: 10 }]);
+  await expect(countdown(page, '10 s')).toBeVisible();
 });
 
 test('every control sends what it sends, and no more', async ({ context, page, baseURL }) => {

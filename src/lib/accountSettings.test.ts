@@ -9,6 +9,8 @@ import {
   COPY_PREFIX,
   FIELDS,
   choicesBefore,
+  KEPT_VERSION,
+  keptCountdown,
   firstSubtitleLanguage,
   languageChoiceName,
   wireLanguage,
@@ -163,6 +165,35 @@ test('the old first values are no choice: the app wrote them all at once', () =>
     auto_play_next: false,
     countdown_seconds: 15,
   });
+});
+
+test('a countdown kept with a version was set, 10 seconds too; without one, 10 is the older build’s own', () => {
+  assert.equal(keptCountdown({ skipCountdownSec: 10 }), undefined);
+  assert.equal(keptCountdown({ skipCountdownSec: 10, version: KEPT_VERSION }), 10);
+  assert.equal(keptCountdown({ skipCountdownSec: 5 }), 5);
+  assert.equal(keptCountdown({}), undefined);
+  assert.deepEqual(choicesBefore(JSON.stringify({ skipCountdownSec: 10, version: KEPT_VERSION })), { countdown_seconds: 10 });
+  assert.deepEqual(choicesBefore(JSON.stringify({ skipCountdownSec: 10 })), {});
+  assert.deepEqual(choicesBefore(JSON.stringify({ skipCountdownSec: 5 })), { countdown_seconds: 5 });
+});
+
+test('a countdown of 10 seconds set on a TV set back is part of the choice made before', async () => {
+  const tv = new Tv('anna', 'ben');
+  const app = tv.app();
+  await read(app);
+  tv.how = 'old';
+  tv.flag = false;
+  app.change('countdown_seconds', 12);
+  await settled();
+  assert.equal(app.change('countdown_seconds', 10), false);
+  tv.how = 'ok';
+  tv.flag = true;
+  tv.asked = [];
+  tv.open = 'ben';
+  app.accountsChanged();
+  await settled();
+  await read(app);
+  assert.deepEqual(tv.patches(), ['ben PATCH {"countdown_seconds":10}']);
 });
 
 test('a first value is never sent', async () => {
