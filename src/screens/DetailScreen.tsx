@@ -723,7 +723,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
           </div>
         </div>
 
-        <CreditsSection cast={item.cast ?? []} />
+        <CreditsSection cast={item.cast ?? []} streamToken={streamToken} />
 
         {isSeries && seasons.length > 0 ? (
           <EpisodesBlock
@@ -934,7 +934,13 @@ function FooterColumn({ header, value }: { header: string; value: string }): JSX
  * first. Every credited name is a D-pad focusable; one with a person_id opens
  * that person's page. */
 
-function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
+function CreditsSection({
+  cast,
+  streamToken,
+}: {
+  cast: CastEntry[];
+  streamToken: string;
+}): JSX.Element | null {
   const { actors, crew } = groupCredits(cast);
   if (actors.length === 0 && crew.length === 0) return null;
   return (
@@ -945,7 +951,12 @@ function CreditsSection({ cast }: { cast: CastEntry[] }): JSX.Element | null {
           {/* One rail in billing order; the focus engine scrolls it. */}
           <div className="flex space-x-4 overflow-x-hidden py-2">
             {actors.map((actor, i) => (
-              <ActorCard key={`${actor.person_id ?? actor.name}:${i}`} actor={actor} focusKey={`starring/${i}`} />
+              <ActorCard
+                key={`${actor.person_id ?? actor.name}:${i}`}
+                actor={actor}
+                streamToken={streamToken}
+                focusKey={`starring/${i}`}
+              />
             ))}
           </div>
         </div>
@@ -982,10 +993,26 @@ function personEnter(credit: CastEntry): (() => void) | undefined {
   return personId ? () => openFrom(`/person/${encodeURIComponent(personId)}`) : undefined;
 }
 
-/** An actor in the Starring rail: initials, name, and the character beneath
- *  ("Old Thom / Narrator" when they play two). */
-function ActorCard({ actor, focusKey }: { actor: CastEntry; focusKey: string }): JSX.Element {
+/** An actor in the Starring rail: the photo (initials where the catalog has
+ *  none), name, and the character beneath ("Old Thom / Narrator" when they
+ *  play two). */
+function ActorCard({
+  actor,
+  streamToken,
+  focusKey,
+}: {
+  actor: CastEntry;
+  streamToken: string;
+  focusKey: string;
+}): JSX.Element {
   const { ref, focused } = useFocusable({ onEnter: personEnter(actor), focusKey });
+  // A cast entry doesn't say whether there is a portrait: the route answers
+  // 404 without one, and the initials stay. Asked for once the token that
+  // authorises it is there.
+  const portrait =
+    actor.person_id && streamToken
+      ? api.assetUrl(`/api/v1/people/${encodeURIComponent(actor.person_id)}/profile`, streamToken)
+      : undefined;
   return (
     <div
       ref={ref}
@@ -994,7 +1021,7 @@ function ActorCard({ actor, focusKey }: { actor: CastEntry; focusKey: string }):
         focused ? 'bg-surface-2' : ''
       }`}
     >
-      <PersonAvatar name={actor.name} size={80} />
+      <PersonAvatar name={actor.name} src={portrait} size={80} />
       <span className="line-clamp-2 text-center text-base font-medium text-white">{actor.name}</span>
       {actor.character ? (
         <span className="line-clamp-2 text-center text-sm text-muted">{actor.character}</span>
