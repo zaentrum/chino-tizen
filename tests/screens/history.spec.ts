@@ -276,6 +276,18 @@ test('a month whose titles are gone shows grey rows while it is read, and none a
   await expect(heading(page, 'December 2026, 2')).toHaveAttribute('aria-expanded', 'true');
 });
 
+test('an empty history on a server without dated viewings: the rail’s Settings has the focus, and no press lands in the search', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, { '/api/v1/me/watched': { body: { items: [] } } });
+  await open(page);
+  await expect(page.getByText('nothing watched yet')).toBeVisible();
+  await expectFocused(page, 'Settings');
+  for (const key of ['down', 'right'] as const) {
+    await press(page, key);
+    await page.waitForTimeout(300);
+    await expectFocused(page, 'Settings');
+  }
+});
+
 test('a history that couldn\'t be read says why and offers to try again', async ({ context, page, baseURL }) => {
   let fails = true;
   const answers = dated([]);

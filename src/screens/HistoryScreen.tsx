@@ -217,23 +217,28 @@ export default function HistoryScreen(): JSX.Element {
   }, []);
 
   // Something has the focus at every moment: the row left, else the choice,
-  // else (the list without months) its first row.
+  // else (the list without months) its first row, and where that list is
+  // empty the rail's Settings.
   const returning = useRef(from?.key ?? null);
   useEffect(() => {
     if (returning.current && focusKey(returning.current)) returning.current = null;
     else if (!focusedElement()) {
-      if (!focusKey(`history-chip-${history.kind}`)) focusKey('history-row-listed-0');
+      if (focusKey(`history-chip-${history.kind}`) || focusKey('history-row-listed-0')) return;
+      if (history.status === 'listed') focusKey(RAIL_SETTINGS_KEY);
     }
   }, [history.status, history.kind, history.listed.length]);
 
   useRemoteKey(TVKey.BACK, () => back());
 
   // From a row, and from the choice's first, LEFT goes to the rail; RIGHT
-  // stays at the right end.
+  // stays at the right end. With an empty list there is nothing beside the
+  // rail: RIGHT stays on it, rather than reach the search above.
   useRemoteKey([TVKey.LEFT, TVKey.RIGHT], (e) => {
     const el = focusedElement();
-    if (!el?.closest('[data-settings-column]')) return;
     const toLeft = (e.keyCode || e.which) === TVKey.LEFT;
+    const bare = now.current.status === 'listed' && now.current.listed.length === 0;
+    if (bare && !toLeft && el?.closest('[data-focus-own-column]')) e.preventDefault();
+    if (!el?.closest('[data-settings-column]')) return;
     if (el.closest('[data-history-chips]') && (toLeft ? el.previousElementSibling : el.nextElementSibling)) return;
     e.preventDefault();
     if (toLeft) focusKey(RAIL_SETTINGS_KEY);
