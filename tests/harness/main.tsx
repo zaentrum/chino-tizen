@@ -63,6 +63,11 @@ function InPlace({ c, onOpen, onGone }: { c: Contribution; onOpen: (open: Conten
   );
 }
 
+// The harness's own room around what it shows, written out: the stylesheet has
+// only the classes the app's own sources use, so one used here alone is gone
+// with the last screen that had it.
+const ROOM = { padding: '2rem 3rem' };
+
 function Harness() {
   const { account } = useAuth();
   useContributionsReading(account ? account.sub : null, authStore.getApiBase());
@@ -71,7 +76,7 @@ function Harness() {
   const [gone, setGone] = useState(0);
   const c = findContribution(view.contributions, ADDON, KEY);
   return (
-    <div className="min-h-screen bg-bg px-12 py-8 text-text">
+    <div className="min-h-screen bg-bg text-text" style={ROOM}>
       {c ? (
         <InPlace
           c={c}
@@ -105,7 +110,7 @@ const ROW: ListItem = {
 function Part({ part }: { part: string }) {
   const nothing = () => undefined;
   return (
-    <div className="min-h-screen bg-bg px-12 py-8 text-text" data-part={part}>
+    <div className="min-h-screen bg-bg text-text" style={ROOM} data-part={part}>
       {part === 'question' ? <AddonQuestion action={{ ...LET_GO, danger: false }} onCancel={nothing} onConfirm={nothing} /> : null}
       {part === 'question-danger' ? <AddonQuestion action={LET_GO} onCancel={nothing} onConfirm={nothing} /> : null}
       {part === 'row-actions' ? <RowActions item={ROW} onPick={nothing} onClose={nothing} /> : null}
