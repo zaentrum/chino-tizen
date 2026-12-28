@@ -3,6 +3,7 @@
 // its count; a row for each viewing. A server without dated viewings has one
 // list in their place.
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { held } from '../fixtures/addons';
 import { serve, type Answers } from '../fixtures/fakeServer';
 import { back, expectFocused, focused, press, stopClock, type RemoteKey } from '../fixtures/remote';
 
@@ -259,6 +260,20 @@ test('a month still waiting for its first page when a title was opened is read a
   await back(page);
   await expectFocused(page, '7, Film 1, 2019');
   await expect(row(page, '30, Film 2, 2019')).toBeVisible();
+});
+
+test('a month whose titles are gone shows grey rows while it is read, and none after', async ({ context, page, baseURL }) => {
+  const rows = held<{ body: unknown }>();
+  await serve(context, page, baseURL!, {
+    '/api/v1/me/viewings/months': { body: { months: [{ month: '2026-12', count: 2 }] } },
+    '/api/v1/me/viewings': () => rows.promise,
+  });
+  await open(page);
+  await expect(heading(page, 'December 2026, 2')).toBeVisible();
+  await expect(page.locator('[data-grey]')).toHaveCount(2);
+  rows.resolve({ body: { count: 0, items: [] } });
+  await expect(page.locator('[data-grey]')).toHaveCount(0);
+  await expect(heading(page, 'December 2026, 2')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a history that couldn\'t be read says why and offers to try again', async ({ context, page, baseURL }) => {

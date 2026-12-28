@@ -328,7 +328,7 @@ export default function HistoryScreen(): JSX.Element {
                               <Button label={words.TRY_AGAIN} onPress={() => readMonth(m.month)} />
                             </Buttons>
                           </div>
-                        ) : items.length === 0 ? (
+                        ) : items.length === 0 && (!read || read.loading) ? (
                           <GreyRows count={2} />
                         ) : null}
                       </>
