@@ -42,6 +42,8 @@ const PLACES: Screen[] = [
   screenNamed('movies'),
   screenNamed('search, its keyboard'),
   screenNamed('settings'),
+  screenNamed('the account'),
+  screenNamed('watch history'),
   PLAYER,
   screenNamed('adding a server'),
   screenNamed('the sign-in code'),
@@ -89,7 +91,7 @@ async function focusableBoxes(page: Page): Promise<(Box & { what: string })[]> {
 }
 
 /** The screens with the top bar in view: the notice is a field of the bar. The rest float. */
-const IN_THE_BAR = new Set(['home', 'movies', 'settings']);
+const IN_THE_BAR = new Set(['home', 'movies', 'settings', 'the account', 'watch history']);
 
 interface Row {
   bar: Box;
@@ -140,15 +142,25 @@ async function noticeIs(page: Page, place: 'bar' | 'float'): Promise<void> {
 const LAYERS = [
   {
     name: 'the privacy screen',
-    row: 'Privacy policy',
+    open: async (page: Page) => {
+      await downTo(page, 'Privacy policy');
+      await press(page, 'ok');
+    },
     shown: (page: Page) => expect(page.getByRole('main', { name: 'Privacy' })).toBeVisible(),
     gone: (page: Page) => expect(page.getByRole('main', { name: 'Privacy' })).toHaveCount(0),
   },
   {
     name: 'the box of the account switch',
-    row: 'Switch account',
-    shown: (page: Page) => expect(page.getByText('Add account')).toBeVisible(),
-    gone: (page: Page) => expect(page.getByText('Add account')).toHaveCount(0),
+    // On the account page, which settings' first row opens.
+    open: async (page: Page) => {
+      await press(page, 'ok');
+      await expectFocused(page, 'sign out');
+      await press(page, 'right', 'right');
+      await expectFocused(page, 'switch account');
+      await press(page, 'ok');
+    },
+    shown: (page: Page) => expect(page.getByText('add account')).toBeVisible(),
+    gone: (page: Page) => expect(page.getByText('add account')).toHaveCount(0),
   },
 ] as const;
 
@@ -160,8 +172,7 @@ for (const layer of LAYERS) {
     await settled(page);
     await net.set(true);
     await noticeIs(page, 'bar');
-    await downTo(page, layer.row);
-    await press(page, 'ok');
+    await layer.open(page);
     await layer.shown(page);
     await noticeIs(page, 'float');
     await back(page);

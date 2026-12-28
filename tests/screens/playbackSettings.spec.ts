@@ -8,7 +8,7 @@ import { ACCOUNT, serve, type Answer, type Answers, type TestAccount } from '../
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { launch } from '../fixtures/network';
 import { SCREENS } from '../fixtures/screens';
-import { expectFocused, focused, press } from '../fixtures/remote';
+import { back, expectFocused, focused, press } from '../fixtures/remote';
 
 const BEN: TestAccount = { sub: 'ben', name: 'Ben', accessToken: 'token-ben', refreshToken: 'refresh-ben' };
 const NONE = {
@@ -49,34 +49,51 @@ function keeping(kept: Record<string, Partial<Values>> = {}) {
   return { answers, asked, refuse, kept, state, patches: () => asked.filter((a) => a.includes(' PATCH ')) };
 }
 
-const pill = (page: Page, name: string, nth = 0) => page.getByText(name, { exact: true }).nth(nth);
-const chosen = /(^| )bg-accent( |$)/;
+const select = (page: Page, name: string, value: string) => page.getByRole('button', { name: `${name}, ${value}`, exact: true });
+const audio = (page: Page, value: string) => select(page, 'Audio', value);
+const subtitles = (page: Page, value: string) => select(page, 'Subtitles', value);
 const toggle = (page: Page, name: string) => page.getByRole('switch', { name, exact: true });
-const countdown = (page: Page, value: string) => page.getByText(value, { exact: true });
+const countdown = (page: Page, value: string) => select(page, 'Countdown before skip or next episode', value);
 
 /** Presses `key` until the focus is on what is called `name`. */
-async function reach(page: Page, name: string, key: 'left' | 'up' | 'down'): Promise<void> {
+async function reach(page: Page, name: string, key: 'right' | 'up' | 'down'): Promise<void> {
   for (let i = 0; i < 20 && (await focused(page)) !== name; i++) await press(page, key);
   await expectFocused(page, name);
 }
 
+/** Settings, the focus on the switch Auto-skip intros. */
+
 async function openSettings(page: Page): Promise<void> {
   await page.goto('/settings');
-  await expectFocused(page, 'Auto-skip intros & recaps');
+  await expectFocused(page, 'Viewer');
+  await reach(page, 'Auto-skip intros', 'down');
+}
+
+/** Another account chosen on the account page, and back to settings. */
+async function switchTo(page: Page, name: string): Promise<void> {
+  await reach(page, 'Viewer', 'up');
+  await press(page, 'ok');
+  await expectFocused(page, 'sign out');
+  await reach(page, 'switch account', 'right');
+  await press(page, 'ok');
+  await reach(page, name, 'down');
+  await press(page, 'ok');
+  await expectFocused(page, 'switch account');
+  await back(page);
 }
 
 test('the account’s values show, a language the buttons lack among them, and a press sends its field alone', async ({ context, page, baseURL }) => {
   const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'ko', countdown_seconds: 9, auto_play_next: false } });
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(pill(page, 'Korean')).toHaveClass(chosen);
-  await expect(countdown(page, '9s')).toBeVisible();
+  await expect(audio(page, 'Korean')).toBeVisible();
+  await expect(countdown(page, '9 s')).toBeVisible();
   await expect(toggle(page, 'Auto-play next episode')).toHaveAttribute('aria-checked', 'false');
-  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'true');
+  await expect(toggle(page, 'Auto-skip intros')).toHaveAttribute('aria-checked', 'true');
   expect(s.patches()).toEqual([]);
 
   await press(page, 'ok');
-  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle(page, 'Auto-skip intros')).toHaveAttribute('aria-checked', 'false');
   await expect.poll(s.patches).toEqual([`${ACCOUNT.accessToken} PATCH {"auto_skip_intro":false}`]);
 });
 
@@ -84,20 +101,20 @@ test('a first value is shown and not sent; Original and Off are sent as their wo
   const s = keeping();
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(countdown(page, '3s')).toBeVisible();
-  await expect(pill(page, 'Original')).toHaveClass(chosen);
+  await expect(countdown(page, '3 s')).toBeVisible();
+  await expect(audio(page, 'Original')).toBeVisible();
   // The TV's language, which the server offers.
-  await expect(pill(page, 'English', 1)).toHaveClass(chosen);
+  await expect(subtitles(page, 'English')).toBeVisible();
   expect(s.patches()).toEqual([]);
-  // DOWN past the switches and the countdown into the audio buttons, then to
-  // the first of them; the same for the subtitles.
-  for (let i = 0; i < 4; i++) await press(page, 'down');
-  await reach(page, 'Original', 'left');
+  // UP to the audio select, and OK on what its list opens on.
+  await reach(page, 'Audio, Original', 'up');
   await press(page, 'ok');
-  // The buttons may take two lines: DOWN until the focus is in the subtitles.
-  const group = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.closest('section')?.querySelector('h2')?.textContent);
-  for (let i = 0; i < 3 && (await group()) !== 'Subtitles'; i++) await press(page, 'down');
-  await reach(page, 'Off', 'left');
+  await expectFocused(page, 'Original');
+  await press(page, 'ok');
+  // The same for the subtitles: off stands first in their list.
+  await reach(page, 'Subtitles, English', 'down');
+  await press(page, 'ok');
+  await reach(page, 'off', 'up');
   await press(page, 'ok');
   await expect.poll(s.patches).toEqual([
     `${ACCOUNT.accessToken} PATCH {"audio_language":"original"}`,
@@ -112,20 +129,21 @@ test('a refused value goes back and says so', async ({ context, page, baseURL })
   await openSettings(page);
   await expect.poll(() => s.asked.length).toBeGreaterThan(0);
   await press(page, 'ok');
-  await expect(page.getByRole('alert')).toHaveText("Couldn't save the setting.");
-  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('alert')).toContainText("Couldn't save the setting.");
+  await expect(toggle(page, 'Auto-skip intros')).toHaveAttribute('aria-checked', 'true');
 });
 
 test('another account chosen brings its own values, with its own bearer', async ({ context, page, baseURL }) => {
   const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 }, [BEN.accessToken]: { countdown_seconds: 5 } });
   await serve(context, page, baseURL!, s.answers, [BEN]);
   await openSettings(page);
-  await expect(countdown(page, '9s')).toBeVisible();
-  await page.getByText('Switch account', { exact: true }).scrollIntoViewIfNeeded();
-  await reach(page, 'Switch account', 'down');
-  await press(page, 'ok', 'down', 'ok');
-  await expect(countdown(page, '5s')).toBeVisible();
-  await expect.poll(() => s.asked.filter((a) => a.startsWith(BEN.accessToken))).toEqual([`${BEN.accessToken} GET`]);
+  await expect(countdown(page, '9 s')).toBeVisible();
+  await switchTo(page, 'Ben');
+  await expect(countdown(page, '5 s')).toBeVisible();
+  // Read as the account is chosen, and again as settings open: Ben's, always.
+  const bens = () => s.asked.filter((a) => a.startsWith(BEN.accessToken));
+  await expect.poll(() => bens().length).toBeGreaterThan(0);
+  expect(bens().filter((a) => a !== `${BEN.accessToken} GET`)).toEqual([]);
   expect(s.patches()).toEqual([]);
 });
 
@@ -133,10 +151,10 @@ test('a change made elsewhere shows as the app comes back to the front', async (
   const s = keeping();
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(countdown(page, '3s')).toBeVisible();
+  await expect(countdown(page, '3 s')).toBeVisible();
   s.kept[ACCOUNT.accessToken] = { countdown_seconds: 12 };
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(countdown(page, '12s')).toBeVisible();
+  await expect(countdown(page, '12 s')).toBeVisible();
 });
 
 test('a server updated while the app runs is heard as the app comes back', async ({ context, page, baseURL }) => {
@@ -144,11 +162,11 @@ test('a server updated while the app runs is heard as the app comes back', async
   s.state.flag = false;
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(countdown(page, '10s')).toBeVisible();
+  await expect(countdown(page, '3 s')).toBeVisible();
   expect(s.asked).toEqual([]);
   s.state.flag = true;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(countdown(page, '9s')).toBeVisible();
+  await expect(countdown(page, '9 s')).toBeVisible();
 });
 
 test('a server without the flag: the TV’s settings as before, nothing sent, nothing said', async ({ context, page, baseURL }) => {
@@ -156,29 +174,26 @@ test('a server without the flag: the TV’s settings as before, nothing sent, no
   s.state.flag = false;
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(countdown(page, '10s')).toBeVisible();
+  await expect(countdown(page, '3 s')).toBeVisible();
   await press(page, 'ok');
-  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle(page, 'Auto-skip intros')).toHaveAttribute('aria-checked', 'false');
   expect(s.asked).toEqual([]);
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('chino.settings')!).autoSkipIntro)).toBe(false);
 });
 
-test('a language in another spelling marks its button, with none added', async ({ context, page, baseURL }) => {
+test('a language in another spelling shows by its name, and its list marks it, listed once', async ({ context, page, baseURL }) => {
   const s = keeping({ [ACCOUNT.accessToken]: { audio_language: 'ger', subtitle_language: 'eng' } });
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(pill(page, 'Deutsch')).toHaveClass(chosen);
-  await expect(pill(page, 'English', 1)).toHaveClass(chosen);
-  await expect(page.getByText('German', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('English', { exact: true })).toHaveCount(2);
+  await expect(audio(page, 'German')).toBeVisible();
+  await expect(subtitles(page, 'English')).toBeVisible();
+  await reach(page, 'Audio, German', 'up');
+  await press(page, 'ok');
+  await expectFocused(page, 'German');
+  await expect(page.getByRole('option', { name: 'German', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('option', { selected: true })).toHaveText('German');
 });
-
-/** DOWN to Switch account. */
-async function toSwitch(page: Page): Promise<void> {
-  await page.getByText('Switch account', { exact: true }).scrollIntoViewIfNeeded();
-  await reach(page, 'Switch account', 'down');
-}
 
 test('a change still waiting for its turn goes with its own account’s bearer after another is chosen', async ({ context, page, baseURL }) => {
   const s = keeping({ [BEN.accessToken]: { countdown_seconds: 5 } });
@@ -189,12 +204,11 @@ test('a change still waiting for its turn goes with its own account’s bearer a
   await expect.poll(() => s.asked.length).toBeGreaterThan(0);
   await press(page, 'ok');
   await expect.poll(() => s.patches().length).toBe(1);
-  await press(page, 'down', 'down');
+  await press(page, 'down');
   await expectFocused(page, 'Auto-play next episode');
   await press(page, 'ok');
-  await toSwitch(page);
-  await press(page, 'ok', 'down', 'ok');
-  await expect(countdown(page, '5s')).toBeVisible();
+  await switchTo(page, 'Ben');
+  await expect(countdown(page, '5 s')).toBeVisible();
   answer();
   await expect.poll(s.patches).toEqual([
     `${ACCOUNT.accessToken} PATCH {"auto_skip_intro":false}`,
@@ -208,11 +222,11 @@ test('a sign-out takes the account’s values along', async ({ context, page, ba
   const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
   await serve(context, page, baseURL!, s.answers, [BEN]);
   await openSettings(page);
-  await expect(countdown(page, '9s')).toBeVisible();
+  await expect(countdown(page, '9 s')).toBeVisible();
   expect(await copyOf(page, ACCOUNT.sub)).not.toBeNull();
-  await toSwitch(page);
-  await press(page, 'right');
-  await expectFocused(page, 'Sign out');
+  await reach(page, 'Viewer', 'up');
+  await press(page, 'ok');
+  await expectFocused(page, 'sign out');
   await press(page, 'ok');
   await expect.poll(() => copyOf(page, ACCOUNT.sub)).toBeNull();
 });
@@ -231,17 +245,17 @@ test('settings read the account’s values as they open', async ({ context, page
   await expect.poll(() => copyOf(page, ACCOUNT.sub)).toContain('"countdown_seconds":9');
   s.kept[ACCOUNT.accessToken] = { countdown_seconds: 12 };
   await goTo(page, '/settings');
-  await expect(countdown(page, '12s')).toBeVisible();
+  await expect(countdown(page, '12 s')).toBeVisible();
 });
 
 test('the values are read again as the network returns', async ({ context, page, baseURL }) => {
   const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
   const net = await launch(context, page, baseURL!, { answers: s.answers, path: '/settings' }, false, { stopped: false });
-  await expect(countdown(page, '9s')).toBeVisible();
+  await expect(countdown(page, '9 s')).toBeVisible();
   await net.set(true);
   s.kept[ACCOUNT.accessToken] = { countdown_seconds: 12 };
   await net.set(false);
-  await expect(countdown(page, '12s')).toBeVisible();
+  await expect(countdown(page, '12 s')).toBeVisible();
 });
 
 test('a change the server did not take is tried again while the app stays open', async ({ context, page, baseURL }) => {
@@ -260,16 +274,16 @@ test('a change the server did not take is tried again while the app stays open',
 });
 
 test('a server set back: the press stays, on the TV’s own settings', async ({ context, page, baseURL }) => {
-  const s = keeping();
+  const s = keeping({ [ACCOUNT.accessToken]: { countdown_seconds: 9 } });
   await serve(context, page, baseURL!, s.answers);
   await openSettings(page);
-  await expect(countdown(page, '3s')).toBeVisible();
+  await expect(countdown(page, '9 s')).toBeVisible();
   s.state.flag = false;
   s.state.patch = 404;
   await press(page, 'ok');
   // The TV's countdown shows: the app has heard that the server keeps none.
-  await expect(countdown(page, '10s')).toBeVisible();
-  await expect(toggle(page, 'Auto-skip intros & recaps')).toHaveAttribute('aria-checked', 'false');
+  await expect(countdown(page, '3 s')).toBeVisible();
+  await expect(toggle(page, 'Auto-skip intros')).toHaveAttribute('aria-checked', 'false');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('chino.settings')!).autoSkipIntro)).toBe(false);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

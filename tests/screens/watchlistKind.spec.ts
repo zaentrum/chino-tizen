@@ -9,22 +9,21 @@ import { expectFocused, press, stopClock } from '../fixtures/remote';
 
 const SETTINGS = '/api/v1/me/settings';
 const OFFERS: Answers = { '/api/config': { body: { features: { watchlist_kinds: true } } } };
-const LINE = 'Every list shows its movies in one row and its shows in another. Your choice goes with your account, to every device you sign in on.';
 const SWITCH = 'Separate movies and shows';
 
-/** OK on the switch: the engine moves by geometry, so go DOWN to the page's end and back UP to it. */
+/** DOWN to the switch. */
 async function focusSwitch(page: Page): Promise<void> {
   const focused = () =>
     page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('aria-label') ?? '');
   await expect(page.getByRole('switch', { name: SWITCH, exact: true })).toBeVisible();
   for (let i = 0; i < 40 && (await focused()) !== SWITCH; i++) {
-    await press(page, i < 12 ? 'down' : 'up');
+    await press(page, 'down');
     await page.waitForTimeout(150);
   }
   expect(await focused()).toBe(SWITCH);
 }
 
-test('16.C25: settings have the group Watchlist with Separate movies and shows, off at first, with its line, after the audio and subtitles; OK switches it on and it is kept by the account', async ({ context, page, baseURL }) => {
+test('16.C25: settings have the group watchlist with Separate movies and shows, off at first, after binge watching; OK switches it on and it is kept by the account', async ({ context, page, baseURL }) => {
   const patches: unknown[] = [];
   let kept = false;
   const seen = await serve(context, page, baseURL!, {
@@ -41,10 +40,10 @@ test('16.C25: settings have the group Watchlist with Separate movies and shows, 
   await page.goto('/settings');
   const sw = page.getByRole('switch', { name: SWITCH, exact: true });
   await expect(sw).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByText(LINE)).toHaveCount(1);
+  await expect(page.getByText(/Every list shows its movies/)).toHaveCount(0);
   const groups = await page.getByRole('heading', { level: 2 }).allTextContents();
-  expect(groups.indexOf('Watchlist')).toBeGreaterThan(groups.indexOf('Subtitles'));
-  expect(groups.indexOf('Watchlist')).toBeLessThan(groups.indexOf('Account'));
+  expect(groups.indexOf('watchlist')).toBe(groups.indexOf('binge watching') + 1);
+  expect(groups.indexOf('watchlist')).toBeLessThan(groups.indexOf('server'));
 
   await focusSwitch(page);
   await press(page, 'ok');
@@ -80,8 +79,8 @@ test('16.C25: a save the server refuses takes the switch back and says "Couldn\'
 test('16.C25: where /api/config does not say features.watchlist_kinds, settings leave the group out', async ({ context, page, baseURL }) => {
   await serve(context, page, baseURL!, { '/api/config': { body: { features: {} } }, [SETTINGS]: { body: { watchlist_by_kind: true } } });
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Watchlist', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'account', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'watchlist', exact: true })).toHaveCount(0);
   await expect(page.getByRole('switch', { name: SWITCH })).toHaveCount(0);
 });
 

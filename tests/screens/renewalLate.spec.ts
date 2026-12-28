@@ -138,18 +138,17 @@ test("a renewal answered after the same person signed in again leaves the new si
     localStorage.setItem('chino.auth.accounts.v1', JSON.stringify(blob));
   });
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
   await expect.poll(() => renewals).toBe(1);
-  for (let i = 0; i < 30 && (await focused(page)) !== 'Switch account'; i++) {
-    const now = await focused(page);
-    await press(page, 'down');
-    await expect.poll(() => focused(page)).not.toBe(now);
-  }
-  await expectFocused(page, 'Switch account');
+  // The account's row, its page, switch account, then add account.
   await press(page, 'ok');
-  await expectFocused(page, /current/);
+  await expectFocused(page, 'sign out');
+  await press(page, 'right', 'right');
+  await expectFocused(page, 'switch account');
+  await press(page, 'ok');
+  await expectFocused(page, /^Viewer/);
   await press(page, 'down');
-  await expectFocused(page, 'Add account');
+  await expectFocused(page, 'add account');
   await press(page, 'ok');
   const signedIn = [['token-signed-in', 'refresh-signed-in']];
   await expect.poll(() => kept(page)).toEqual(signedIn);

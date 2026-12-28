@@ -102,6 +102,21 @@ const LIBRARY: Answers = {
   },
 };
 
+/** A library and what was watched in it: two films in one month. */
+const HISTORY: Answers = {
+  ...LIBRARY,
+  '/api/v1/me/viewings/months': { body: { months: [{ month: '2026-12', count: 2 }] } },
+  '/api/v1/me/viewings': {
+    body: {
+      count: 2,
+      items: [
+        { id: 'demo-sintel', type: 'movie', title: 'Film 1', year: 2019, watched_at: '2026-12-10T19:00:00Z' },
+        { id: 'film-2', type: 'movie', title: 'Film 2', year: 2019, watched_at: '2026-12-09T19:00:00Z' },
+      ],
+    },
+  },
+};
+
 /** From a key of the keyboard's letters to done, under them, and OK on it. */
 async function done(page: Page): Promise<void> {
   const under = /^(space|delete|done)$/;
@@ -173,7 +188,9 @@ export const SCREENS: Screen[] = [
   },
   { name: 'the watchlist', answers: LIBRARY, path: '/watchlist', drawn: sees('Show 1') },
   { name: 'notices', answers: LIBRARY, path: '/notices', drawn: sees('Maintenance tonight') },
-  { name: 'settings', answers: LIBRARY, path: '/settings', drawn: sees(/sign out/i) },
+  { name: 'settings', answers: LIBRARY, path: '/settings', drawn: sees('watch history') },
+  { name: 'the account', answers: LIBRARY, path: '/settings/account', drawn: sees('switch account') },
+  { name: 'watch history', answers: HISTORY, path: '/settings/history', drawn: sees('Film 1') },
   { name: 'deleting the account', answers: LIBRARY, path: '/settings/delete-account', drawn: sees(/delete/i) },
   { name: 'privacy', answers: LIBRARY, path: '/privacy', drawn: sees('Privacy policy for the chino apps') },
   { name: 'zap', answers: LIBRARY, path: '/zap', drawn: sees(/^Film \d$/) },

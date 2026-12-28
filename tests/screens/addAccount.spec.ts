@@ -1,4 +1,4 @@
-// Add account, from settings' Switch account: the sign-in code for the server
+// Add account, from the account page's switch account: the sign-in code for the server
 // connected, with the account that is open left open until another is signed
 // in. It has no change server (docs/chino, start, 3.4.3): cancel, or RETURN,
 // goes back to settings with nothing changed.
@@ -70,25 +70,27 @@ async function settings(context: BrowserContext, page: Page, baseURL: string, an
     cfg.userinfoEndpoint = `${cfg.apiBase}/issuer/userinfo`;
     localStorage.setItem('chino.serverConfig', JSON.stringify(cfg));
   });
+  // Settings open on the account's row, which opens the account page.
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expectFocused(page, ACCOUNT.name);
+  await press(page, 'ok');
+  await expectFocused(page, 'sign out');
   return signIn;
 }
 
-/** DOWN to Switch account, OK, DOWN to Add account, OK. */
+/** To switch account, OK, down to add account, OK. */
 async function addAccount(page: Page): Promise<void> {
-  for (let i = 0; i < 30 && (await focused(page)) !== 'Switch account'; i++) {
-    const now = await focused(page);
-    await press(page, 'down');
-    await expect.poll(() => focused(page)).not.toBe(now);
-  }
-  await expectFocused(page, 'Switch account');
+  await press(page, 'right', 'right');
+  await expectFocused(page, 'switch account');
   await press(page, 'ok');
-  await expectFocused(page, /current/);
+  await expectFocused(page, ACCOUNT.name);
   await press(page, 'down');
-  await expectFocused(page, 'Add account');
+  await expectFocused(page, 'add account');
   await press(page, 'ok');
 }
+
+/** The account page. */
+const accountPage = (page: Page) => page.getByRole('heading', { level: 1, name: 'account' });
 
 const code = (page: Page) => page.locator('[data-code-box]');
 
@@ -110,7 +112,7 @@ test('Add account shows the sign-in code of the server connected, with cancel fo
 });
 
 for (const way of ['cancel', 'RETURN'] as const) {
-  test(`${way} on the sign-in code of Add account goes back to settings with nothing changed and stops asking`, async ({ context, page, baseURL }) => {
+  test(`${way} on the sign-in code of Add account goes back to the account page with nothing changed and stops asking`, async ({ context, page, baseURL }) => {
     await page.addInitScript(() => {
       (window as unknown as { __exits: number }).__exits = 0;
       (window as unknown as { tizen: unknown }).tizen = {
@@ -124,9 +126,9 @@ for (const way of ['cancel', 'RETURN'] as const) {
     await expect.poll(() => signIn.polls).toBeGreaterThan(0);
     if (way === 'cancel') await press(page, 'ok');
     else await back(page);
-    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
-    await expect(page).toHaveURL(/\/settings$/);
-    await expectFocused(page, 'Switch account');
+    await expect(accountPage(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expectFocused(page, 'switch account');
     const asked = signIn.polls;
     // The code entered after the person left signs nobody in.
     signIn.enter('second');
@@ -214,7 +216,7 @@ for (const way of ['cancel', 'RETURN'] as const) {
     expect(await tokens(page)).toEqual(before);
     expect((await stored(page)).activeSub).toBe(ACCOUNT.sub);
     await stepBack(page);
-    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+    await expect(accountPage(page)).toBeVisible();
   });
 
   test(`${way} twice before the step back is taken goes back one step`, async ({ context, page, baseURL }) => {
@@ -226,8 +228,8 @@ for (const way of ['cancel', 'RETURN'] as const) {
     await leave(page);
     expect(await stepsAsked(page)).toBe(1);
     await stepBack(page);
-    await expect(page).toHaveURL(/\/settings$/);
-    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(accountPage(page)).toBeVisible();
   });
 }
 
@@ -262,7 +264,7 @@ test('cancel while the account is being read signs nobody in', async ({ context,
   signIn.enter('second');
   await expect.poll(() => asked).toBe(true);
   await back(page);
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect(accountPage(page)).toBeVisible();
   answer();
   await page.waitForTimeout(500);
   expect(await tokens(page)).toEqual(before);

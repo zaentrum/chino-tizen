@@ -98,17 +98,14 @@ async function step(page: Page, key: 'up' | 'down'): Promise<boolean> {
   return (await nameOf(page)) !== now;
 }
 
-/** To the page's last control by DOWN, then UP, one control at a time, until
- *  the focus is on `name`: the engine moves by geometry, and the switches at
- *  the right of the page are reached from the controls at its right. */
+/** DOWN, one control at a time, until the focus is on `name`. */
 async function toFocus(page: Page, name: string): Promise<void> {
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  while (await step(page, 'down'));
-  for (let i = 0; i < 40 && (await nameOf(page)) !== name; i++) await step(page, 'up');
+  await expect(page.getByRole('heading', { name: 'home rows', exact: true })).toBeVisible();
+  for (let i = 0; i < 40 && (await nameOf(page)) !== name; i++) await step(page, 'down');
   await expectFocused(page, name);
 }
 
-test('16.C28: settings have the group home with a switch for each row, on at first, each with its line; OK switches one off, it is kept by the account, and home follows without a reload', async ({ context, page, baseURL }) => {
+test('16.C28: settings have the group home rows with a switch for each row, on at first; OK switches one off, it is kept by the account, and home follows without a reload', async ({ context, page, baseURL }) => {
   const patches: Patch[] = [];
   const seen = await serve(context, page, baseURL!, { ...library(), ...keeping([], patches) });
   await page.goto('/settings');
@@ -117,13 +114,13 @@ test('16.C28: settings have the group home with a switch for each row, on at fir
     const sw = page.getByRole('switch', { name, exact: true });
     await expect(sw).toHaveAttribute('aria-checked', 'true');
   }
-  // One line for the group, none for a switch.
-  await expect(page.getByText('Choose which rows home shows. Your choice goes with your account, to every device you sign in on.')).toHaveCount(1);
+  // No line for the group, none for a switch (16.C36).
+  await expect(page.getByText(/Choose which rows home shows/)).toHaveCount(0);
   await expect(page.getByText('Shows this row on home.')).toHaveCount(0);
-  // The group stands before account and after the audio and subtitles.
+  // The group stands after language and before server (16.C1).
   const groups = await headings(page).allTextContents();
-  expect(groups.indexOf('Home')).toBeGreaterThan(groups.indexOf('Subtitles'));
-  expect(groups.indexOf('Home')).toBeLessThan(groups.indexOf('Account'));
+  expect(groups.indexOf('home rows')).toBeGreaterThan(groups.indexOf('language'));
+  expect(groups.indexOf('home rows')).toBeLessThan(groups.indexOf('server'));
 
   await toFocus(page, 'next up');
   await press(page, 'ok');
@@ -147,8 +144,8 @@ test('16.C28: where /api/config does not say features.home_rows, settings leave 
   await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
   await expect.poll(() => homeRows(page)).toEqual(ROWS);
   await openInApp(page, '/settings');
-  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'account', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'home rows', exact: true })).toHaveCount(0);
   expect(seen.some((s) => s.path === SETTINGS)).toBe(false);
 });
 
@@ -218,7 +215,7 @@ test('4.C26: with titles but no hero and every row that has titles switched off,
   await expectFocused(page, 'manage home');
   await expect(page.getByText('Your library is empty.')).toHaveCount(0);
   await press(page, 'ok');
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'home rows', exact: true })).toBeVisible();
   await expectFocused(page, 'continue watching');
 });
 
@@ -245,12 +242,9 @@ test('16.C28: the choice last known on the TV is shown while the server is asked
   await page.goto('/settings');
   await expect(page.getByRole('switch', { name: 'top rated', exact: true })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('switch', { name: 'next up', exact: true })).toHaveAttribute('aria-checked', 'true');
-  // DOWN from the top bar passes the language pills and home's switches to
-  // the account's buttons.
-  for (let i = 0; i < 20 && (await nameOf(page)) !== 'Switch account'; i++) await step(page, 'down');
-  await expectFocused(page, 'Switch account');
-  await press(page, 'right');
-  await expectFocused(page, 'Sign out');
+  // Sign out, on the account page (16.C13).
+  await openInApp(page, '/settings/account');
+  await expectFocused(page, 'sign out');
   await press(page, 'ok');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('chino.homeRowsHidden.viewer'))).toBeNull();
 });

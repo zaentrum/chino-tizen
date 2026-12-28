@@ -139,8 +139,8 @@ test('the server screen after Change server in settings (no server is saved then
   await standIn(page);
   await serve(context, page, baseURL!, {});
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
-  await downTo(page, 'Change server');
+  await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
+  await downTo(page, 'change server');
   await press(page, 'ok');
   await expect(page.getByRole('heading', { name: 'connect to a server' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
@@ -180,17 +180,22 @@ async function settingsWithHistory(context: BrowserContext, page: Page, baseURL:
   await serve(context, page, baseURL, answers);
   await page.goto('/');
   await pushHistory(page, ['/search', '/settings']);
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
+}
+
+/** From settings' first row, the account's, to its page. */
+async function openAccount(page: Page): Promise<void> {
+  await expectFocused(page, 'Viewer');
+  await press(page, 'ok');
+  await expectFocused(page, 'sign out');
 }
 
 test('the sign-in code after Sign out from settings, with several screens in the history: RETURN leaves the app at the first press', async ({ context, page, baseURL }) => {
   await standIn(page);
   await settingsWithHistory(context, page, baseURL!);
-  await downTo(page, 'Switch account');
-  await press(page, 'right');
-  await expectFocused(page, 'Sign out');
+  await openAccount(page);
   await press(page, 'ok');
-  await expect(page.getByRole('heading', { name: 'Server' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'account' })).toHaveCount(0);
   expect(await page.evaluate(() => window.history.length), 'the history holds the screens behind').toBeGreaterThan(2);
   await back(page);
   await leftTimes(page, 1);
@@ -199,10 +204,9 @@ test('the sign-in code after Sign out from settings, with several screens in the
 test('the sign-in code after the account was deleted, with several screens in the history: RETURN leaves the app at the first press', async ({ context, page, baseURL }) => {
   await standIn(page);
   await settingsWithHistory(context, page, baseURL!, { '/api/v1/me': { status: 200, body: {} } });
-  await downTo(page, 'Switch account');
+  await openAccount(page);
   await press(page, 'right');
-  await press(page, 'right');
-  await expectFocused(page, 'Delete Account');
+  await expectFocused(page, 'delete account');
   await press(page, 'ok');
   await expect(page.getByRole('heading', { name: 'Delete Account' })).toBeVisible();
   await press(page, 'right');

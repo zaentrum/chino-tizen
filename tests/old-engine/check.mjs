@@ -436,10 +436,16 @@ async function main() {
     API['/api/v1/me/settings'] = settings;
     API['/api/v1/subtitles/languages'] = { languages: ['en'] };
     await send('Page.navigate', { url: `${origin}/settings` });
-    const shown = !!(await until(`Array.prototype.slice.call(document.querySelectorAll('div')).some(function (el) { return el.textContent === '9s'; })`));
+    const shown = !!(await until(`Array.prototype.slice.call(document.querySelectorAll('div')).some(function (el) { return el.textContent === '9 s'; })`));
     await picture('7-settings');
     step("settings show the account's countdown", shown);
-    step('the focus is on the first switch', !!(await focusedIs('Auto-skip intros & recaps')), await evaluate(FOCUSED));
+    // Watch history, Audio, Subtitles, then the first switch.
+    for (let i = 0; i < 8 && (await evaluate(FOCUSED)) !== 'Auto-skip intros'; i++) {
+      const at = await evaluate(FOCUSED);
+      await press('down');
+      await until(`${FOCUSED} !== ${JSON.stringify(at)}`);
+    }
+    step('DOWN reaches the first switch', !!(await focusedIs('Auto-skip intros')), await evaluate(FOCUSED));
     await press('ok');
     for (let i = 0; i < 100 && patched.length === 0; i++) await pause(100);
     step('a switch pressed is sent with its field alone', patched.join(' ') === '{"auto_skip_intro":false}', patched.join(' '));

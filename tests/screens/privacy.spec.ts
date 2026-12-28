@@ -1,6 +1,6 @@
-// The privacy policy inside the app: from settings (a section after
-// Account, before Server) and from each screen shown before sign-in, with its
-// whole text, scrolled by the remote. The policy lies over the screen it was
+// The privacy policy inside the app: from settings (the last row of the group
+// about, 16.C8) and from each screen shown before sign-in, with its whole
+// text, scrolled by the remote. The policy lies over the screen it was
 // opened from, which stays as it was: BACK comes back to it, and the focus to
 // the control that opened it.
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
@@ -134,23 +134,21 @@ function focusInLayer(page: Page): Promise<boolean> {
   });
 }
 
-test('settings have a Privacy section with one row, Privacy policy, after Account and before Server', async ({ context, page, baseURL }) => {
+test('16.C8: settings have no group Privacy; Privacy policy is the last row of about, the last group', async ({ context, page, baseURL }) => {
   await serve(context, page, baseURL!, {});
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
   const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
-  const at = headings.indexOf('Privacy');
-  expect(at).toBeGreaterThan(0);
-  expect(headings[at - 1]).toBe('Account');
-  expect(headings[at + 1]).toBe('Server');
-  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Privacy', exact: true }) });
-  await expect(section.getByText('Privacy policy')).toHaveCount(1);
+  expect(headings.filter((h) => /privacy/i.test(h))).toEqual([]);
+  expect(headings[headings.length - 1]).toBe('about');
+  const about = page.locator('section', { has: page.getByRole('heading', { name: 'about', exact: true }) });
+  await expect(about.getByRole('button')).toHaveText(['Privacy policy']);
 });
 
 test('OK on Privacy policy opens the policy; BACK returns to settings with the focus on the row', async ({ context, page, baseURL }) => {
   await serve(context, page, baseURL!, {});
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
   await downTo(page, 'Privacy policy');
   await press(page, 'ok');
   await expect(page).toHaveURL(/\/privacy$/);
@@ -164,11 +162,11 @@ test('OK on Privacy policy opens the policy; BACK returns to settings with the f
 test('the policy shows its title, its address and the whole text; DOWN scrolls it to its end, where Contact shows', async ({ context, page, baseURL }) => {
   await serve(context, page, baseURL!, {});
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
   await downTo(page, 'Privacy policy');
   await press(page, 'ok');
   await expect(policy(page)).toBeVisible();
-  await expect(policy(page).getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
+  await expect(policy(page).getByRole('heading', { level: 1, name: 'privacy policy', exact: true })).toBeVisible();
   await expect(policy(page)).toContainText('addresshttps://zaentrum.github.io/docs/privacy/');
   await expect(policy(page).getByRole('heading', { name: 'Privacy policy for the chino apps' })).toBeVisible();
   await expect(policy(page).getByRole('cell', { name: 'Your server', exact: true })).toHaveCount(1);
@@ -259,44 +257,28 @@ test('the policy opened with no screen behind it goes back to home', async ({ co
   await expect(policy(page)).toHaveCount(0);
 });
 
-const ACCOUNT_ROW = ['Switch account', 'Sign out', 'Delete Account'];
-
 for (const size of [
   { width: 1920, height: 1080 },
   { width: 1280, height: 720 },
 ]) {
-  test(`Privacy policy is reached by DOWN from each control of Account and by UP from Change server, and leads to both, at ${size.width}x${size.height}`, async ({ context, page, baseURL }) => {
+  test(`Privacy policy is the page's last control: DOWN from change server reaches it and stays, UP goes back, at ${size.width}x${size.height}`, async ({ context, page, baseURL }) => {
     await page.setViewportSize(size);
     await serve(context, page, baseURL!, {});
     await page.goto('/settings');
-    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
-    await walkTo(page, new RegExp(`^(${ACCOUNT_ROW.join('|')})$`));
-    for (const name of ACCOUNT_ROW) {
-      // Along the row to the control, then DOWN.
-      for (let i = 0; i < 4 && (await focused(page)) !== name; i++) {
-        const from = ACCOUNT_ROW.indexOf(await focused(page));
-        await press(page, from < ACCOUNT_ROW.indexOf(name) ? 'right' : 'left');
-        await still(page);
-      }
-      await expectFocused(page, name);
-      await press(page, 'down');
-      await expectFocused(page, 'Privacy policy');
-      await press(page, 'up');
-      await expectFocused(page, new RegExp(`^(${ACCOUNT_ROW.join('|')})$`));
-    }
-    // From the row: DOWN to Change server, and UP from there back to the row.
+    await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
+    await walkTo(page, /^change server$/);
     await press(page, 'down');
     await expectFocused(page, 'Privacy policy');
     await press(page, 'down');
-    await expectFocused(page, 'Change server');
-    await press(page, 'up');
+    await still(page);
     await expectFocused(page, 'Privacy policy');
     await press(page, 'up');
-    await expectFocused(page, new RegExp(`^(${ACCOUNT_ROW.join('|')})$`));
+    await expectFocused(page, 'change server');
     // OK on the row opens the policy; BACK gives the focus back to it.
     await press(page, 'down');
     await expectFocused(page, 'Privacy policy');
     await still(page);
+    expect(await inView(page.locator('[data-focused="true"]'))).toBe(true);
     if (size.width === 1920) await expect(page).toHaveScreenshot('settings-privacy-row.png');
     await press(page, 'ok');
     await expect(policy(page)).toBeVisible();
@@ -330,7 +312,7 @@ for (const from of ['settings', 'sign-in'] as const) {
     if (from === 'settings') {
       await serve(context, page, baseURL!, {});
       await page.goto('/settings');
-      await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'server' })).toBeVisible();
       await downTo(page, 'Privacy policy');
     } else {
       sent = await signedOut(context, page, baseURL!, true);
