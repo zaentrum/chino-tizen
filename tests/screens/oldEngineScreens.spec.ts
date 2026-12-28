@@ -11,6 +11,11 @@ import { open, SCREENS, settled } from '../fixtures/screens';
 for (const screen of SCREENS) {
   test(`#10: ${screen.name} looks the same without what Chromium 56 doesn't know`, async ({ context, page, baseURL }) => {
     await open(context, page, baseURL!, screen);
+    // A font can arrive after the screen shows (the sign-in code is set in the
+    // mono one): measure once it is there, both times.
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     const before = await drawn(page);
     expect(await asChromium56InPlace(page), 'the stylesheets were read').toBeGreaterThan(0);
     await settled(page);
