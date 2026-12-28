@@ -181,11 +181,15 @@ export default function HistoryScreen(): JSX.Element {
   useEffect(() => {
     if (from) {
       keepHere({ focus: undefined });
-      // A month that was still being read when the page was left is read anew.
+      // A month that was still being read when the page was left keeps the
+      // rows it has, the next page still to be read; one with none is read
+      // anew.
       update((h) => {
         const read: Record<string, Read> = {};
         for (const month of Object.keys(h.read)) {
-          if (!h.read[month].loading) read[month] = h.read[month];
+          const was = h.read[month];
+          if (!was.loading) read[month] = was;
+          else if (was.items.length > 0) read[month] = { ...was, loading: false, more: true };
         }
         return { ...h, read };
       });

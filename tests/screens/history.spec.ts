@@ -186,6 +186,81 @@ test('a server without dated viewings: one list of what was watched, each row wi
   await expectFocused(page, 'Settings');
 });
 
+/** A December with `total` films, served a page at a time. `offsets` gets each
+ *  page's start; while `waits` gives a promise for a start, that page waits. */
+function paged(total: number, offsets: number[], waits: (offset: number) => Promise<void> | null = () => null): Answers {
+  const films = Array.from({ length: total }, (_, i) => movie(`f${i + 1}`, `Film ${i + 1}`, '2026-12-07T20:00:00Z'));
+  return {
+    '/api/v1/me/viewings/months': { body: { months: [{ month: '2026-12', count: total }] } },
+    '/api/v1/me/viewings': async (route) => {
+      const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+      offsets.push(offset);
+      await waits(offset);
+      return { body: { count: total, items: films.slice(offset, offset + 60) } };
+    },
+    ...Object.fromEntries(films.map((f) => [`/api/v1/items/${f.id}`, { body: f }])),
+  };
+}
+
+/** DOWN from the choice to the row of `Film to`, a press at a time: the year's
+ *  and the month's headings, then the films in their order. */
+async function downToFilm(page: Page, to: number): Promise<void> {
+  await expectFocused(page, 'all');
+  await press(page, 'down');
+  await expectFocused(page, /^2026 \(/);
+  await press(page, 'down');
+  await expectFocused(page, /^December 2026, /);
+  for (let n = 1; n <= to; n++) {
+    await press(page, 'down');
+    await expectFocused(page, `7, Film ${n}, 2019`);
+  }
+}
+
+test('a title opened while the month loads its next page: BACK keeps the rows read, the focus on its row, and the rest is read', async ({ context, page, baseURL }) => {
+  const offsets: number[] = [];
+  let holding = true;
+  await serve(context, page, baseURL!, paged(70, offsets, (offset) => (offset > 0 && holding ? new Promise<void>(() => undefined) : null)));
+  await open(page);
+  await downToFilm(page, 57);
+  await expect.poll(() => offsets).toEqual([0, 60]);
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/detail\/f57$/);
+  holding = false;
+  await back(page);
+  await expectFocused(page, '7, Film 57, 2019');
+  await expect(row(page, '7, Film 1, 2019')).toBeVisible();
+  // The page that never came is asked for again, from the same start.
+  await expect(row(page, '7, Film 70, 2019')).toBeVisible();
+  expect(offsets).toEqual([0, 60, 60]);
+});
+
+test('a month still waiting for its first page when a title was opened is read anew on the way back', async ({ context, page, baseURL }) => {
+  const asked: string[] = [];
+  const answers = dated(asked);
+  const month = answers['/api/v1/me/viewings'] as (route: Route) => { body: unknown };
+  let holding = true;
+  answers['/api/v1/me/viewings'] = async (route) => {
+    const answer = month(route);
+    if (holding && route.request().url().indexOf('month=2026-11') >= 0) await new Promise<void>(() => undefined);
+    return answer;
+  };
+  answers['/api/v1/items/m1'] = { body: movie('m1', 'Film 1', '2026-12-07T20:00:00Z') };
+  await serve(context, page, baseURL!, answers);
+  await open(page);
+  await expectFocused(page, 'all');
+  await expect(row(page, '7, Film 1, 2019')).toBeVisible();
+  await reach(page, 'November 2026, 1');
+  await press(page, 'ok');
+  await expect(page.locator('[data-grey]')).toHaveCount(2);
+  await reach(page, '7, Film 1, 2019', 'up');
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/detail\/m1$/);
+  holding = false;
+  await back(page);
+  await expectFocused(page, '7, Film 1, 2019');
+  await expect(row(page, '30, Film 2, 2019')).toBeVisible();
+});
+
 test('a history that couldn\'t be read says why and offers to try again', async ({ context, page, baseURL }) => {
   let fails = true;
   const answers = dated([]);
