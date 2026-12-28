@@ -29,6 +29,7 @@ import {
   monthHeading,
   monthNow,
   monthsOf,
+  oneRowPerFile,
   openingMonth,
   yearHeading,
   yearsOf,
@@ -164,8 +165,9 @@ export default function HistoryScreen(): JSX.Element {
     api.viewingMonths(kind, zone.current).then((raw) => {
       if (turn !== reading.current) return;
       if (raw === null) {
-        api.watched(PAGE).then((items) => {
+        api.watched(PAGE).then((rows) => {
           if (turn !== reading.current) return;
+          const items = oneRowPerFile(rows);
           update((h) => ({ ...h, status: 'listed', listed: items }));
           nameShows(items, turn);
         }, failed);

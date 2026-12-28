@@ -123,6 +123,10 @@ export interface Item {
   episode_number?: number;
   /** The last episode of a file that holds two or more. */
   episode_end?: number;
+  /** Of an episode in such a file: the one the file is listed under, on each
+   *  of the others, and the others on that one. */
+  coveredBy?: string | null;
+  covers?: string[] | null;
   parent_id?: string;
 
   genres?: string[];

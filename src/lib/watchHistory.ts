@@ -31,6 +31,41 @@ const MONTHS = [
 export const PAGE = 60;
 export const LOAD_AHEAD = 5;
 
+/** What says which file a row plays (chino-api; @/api/types Item). */
+interface OfFile {
+  id: string;
+  coveredBy?: string | null;
+  covers?: string[] | null;
+}
+
+/**
+ * A list of watched rows, newest first, one row per file: chino-api marks every
+ * episode of a file watched together, so the list without months holds a row
+ * for each. The file keeps the place of its first row and is shown as the one
+ * it is listed under where the list has that row, else as the row it was. As
+ * Android TV's oneRowPerFile.
+ */
+export function oneRowPerFile<E extends OfFile>(rows: readonly E[]): E[] {
+  const byId = new Map<string, E>();
+  const holderOf = new Map<string, string>();
+  for (const r of rows) byId.set(r.id, r);
+  for (const r of rows) {
+    for (const c of r.covers ?? []) if (c !== r.id) holderOf.set(c, r.id);
+  }
+  for (const r of rows) {
+    if (r.coveredBy && r.coveredBy !== r.id) holderOf.set(r.id, r.coveredBy);
+  }
+  const seen = new Set<string>();
+  const out: E[] = [];
+  for (const r of rows) {
+    const file = holderOf.get(r.id) ?? r.id;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    out.push(byId.get(file) ?? r);
+  }
+  return out;
+}
+
 /** The months of an answer, checked: what names no month is left out. */
 export function monthsOf(raw: unknown): MonthCount[] {
   const list = raw && typeof raw === 'object' ? (raw as { months?: unknown }).months : null;

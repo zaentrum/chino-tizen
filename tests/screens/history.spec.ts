@@ -288,6 +288,24 @@ test('an empty history on a server without dated viewings: the rail’s Settings
   }
 });
 
+test('the list without months: a file that holds two episodes is one row, named for both', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, {
+    '/api/v1/me/watched': {
+      body: {
+        items: [
+          { ...episode('e2', 2, 'The Second', '2026-11-05T20:00:00Z'), coveredBy: 'e1' },
+          { ...episode('e1', 1, 'The First', '2026-11-05T20:00:00Z'), covers: ['e2'], episode_end: 2 },
+          movie('m1', 'Film 1', '2026-11-04T20:00:00Z'),
+        ],
+      },
+    },
+    '/api/v1/items/show-1': { body: { id: 'show-1', type: 'series', title: 'Show 1' } },
+  });
+  await open(page);
+  await expectFocused(page, '5 Nov 2026, Show 1, S01E01–02, The First');
+  await expect(page.locator('.tv-history-entry')).toHaveCount(2);
+});
+
 test('a history that couldn\'t be read says why and offers to try again', async ({ context, page, baseURL }) => {
   let fails = true;
   const answers = dated([]);

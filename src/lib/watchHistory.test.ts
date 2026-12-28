@@ -8,6 +8,7 @@ import {
   monthHeading,
   monthNow,
   monthsOf,
+  oneRowPerFile,
   openingMonth,
   yearHeading,
   yearsOf,
@@ -47,6 +48,24 @@ test('16.C29: an episode\'s code, a file of two episodes named for both', () => 
   assert.equal(episodeCode(1, 2, 3), 'S01E02–03');
   assert.equal(episodeCode(1, 2, 2), 'S01E02');
   assert.equal(episodeCode(undefined, undefined), '');
+});
+
+test('16.C29: a watched file is one row of the list, in the place of its first', () => {
+  const ids = (rows: { id: string; coveredBy?: string; covers?: string[] }[]) => oneRowPerFile(rows).map((r) => r.id);
+  const history = [
+    { id: 'e21', coveredBy: 'e18' },
+    { id: 'm1' },
+    { id: 'e19', coveredBy: 'e18' },
+    { id: 'e18', covers: ['e19', 'e20', 'e21'] },
+    { id: 'e20', coveredBy: 'e18' },
+    { id: 'e17' },
+  ];
+  assert.deepEqual(ids(history), ['e18', 'm1', 'e17']);
+  // A covered row whose holder the list does not have stays, once.
+  assert.deepEqual(ids([{ id: 'e20', coveredBy: 'e18' }, { id: 'e19', coveredBy: 'e18' }, { id: 'm1' }]), ['e20', 'm1']);
+  // Either side alone names the file.
+  assert.deepEqual(ids([{ id: 'b' }, { id: 'a', covers: ['b'] }]), ['a']);
+  assert.deepEqual(ids([]), []);
 });
 
 test('16.C29: an answer without months, or with a wrong one, shows none of it', () => {
