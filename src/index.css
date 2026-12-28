@@ -952,6 +952,19 @@ h6 {
   line-height: 32px;
 }
 
+/* A long name ends in an ellipsis; what stands beside it keeps its place. */
+.tv-history-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tv-history-year,
+.tv-history-code,
+.tv-history-dot {
+  flex: none;
+}
+
 .tv-history-year {
   margin-left: 12px;
   color: #aeb8c2;

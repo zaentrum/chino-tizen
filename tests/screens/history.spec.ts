@@ -306,6 +306,44 @@ test('the list without months: a file that holds two episodes is one row, named 
   await expect(page.locator('.tv-history-entry')).toHaveCount(2);
 });
 
+test('a long name ends in an ellipsis inside its row, the year and the date still shown', async ({ context, page, baseURL }) => {
+  const long = 'A very long made up title that goes on and on, past the end of its row, further than the page is wide, and then some more words after that';
+  await serve(context, page, baseURL!, {
+    '/api/v1/me/watched': {
+      body: {
+        items: [
+          movie('m1', long, '2026-11-05T20:00:00Z'),
+          { ...episode('e2', 2, long, '2026-11-04T20:00:00Z') },
+        ],
+      },
+    },
+    '/api/v1/items/show-1': { body: { id: 'show-1', type: 'series', title: 'Show 1' } },
+  });
+  await open(page);
+  await expect(page.locator('.tv-history-entry')).toHaveCount(2);
+  await expect(page.locator('.tv-history-episode')).toContainText('S01E02');
+  const names = await page.locator('.tv-history-name').evaluateAll((all) =>
+    all.map((el) => {
+      const row = el.closest('.tv-history-entry')!.getBoundingClientRect();
+      const beside = el.closest('.tv-history-entry')!.querySelector('.tv-history-date')!.getBoundingClientRect();
+      return {
+        cut: el.scrollWidth > el.clientWidth,
+        ends: getComputedStyle(el).textOverflow,
+        inside: el.getBoundingClientRect().right <= beside.left && beside.right <= row.right,
+      };
+    }),
+  );
+  // The film's name and the episode's; the show's is short enough.
+  expect(names.filter((n) => n.cut)).toEqual([
+    { cut: true, ends: 'ellipsis', inside: true },
+    { cut: true, ends: 'ellipsis', inside: true },
+  ]);
+  const year = await page.locator('.tv-history-year').boundingBox();
+  const date = await page.locator('.tv-history-date').first().boundingBox();
+  expect(year!.width).toBeGreaterThan(20);
+  expect(year!.x + year!.width).toBeLessThanOrEqual(date!.x);
+});
+
 test('a history that couldn\'t be read says why and offers to try again', async ({ context, page, baseURL }) => {
   let fails = true;
   const answers = dated([]);

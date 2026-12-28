@@ -467,14 +467,14 @@ function EntryRow({
       </span>
       <span className="tv-history-words">
         <span className="tv-history-title">
-          {title}
+          <span className="tv-history-name">{title}</span>
           {!episode && item.year ? <span className="tv-history-year">{item.year}</span> : null}
         </span>
         {episode ? (
           <span className="tv-history-episode">
             {code ? <span className="tv-history-code">{code}</span> : null}
             {code ? <span aria-hidden className="tv-history-dot">·</span> : null}
-            <span>{item.title}</span>
+            <span className="tv-history-name">{item.title}</span>
           </span>
         ) : null}
       </span>
