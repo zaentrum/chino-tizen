@@ -121,6 +121,8 @@ export interface Item {
   // Episode coordinates — only set for type === 'episode'.
   season_number?: number;
   episode_number?: number;
+  /** The last episode of a file that holds two or more. */
+  episode_end?: number;
   parent_id?: string;
 
   genres?: string[];

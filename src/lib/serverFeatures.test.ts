@@ -1,7 +1,22 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ServerFeatures, extensionsOffered } from './serverFeatures.ts';
+import { ServerFeatures, extensionsOffered, feedbackOffered } from './serverFeatures.ts';
+
+test('16.C7: reports are taken only where /api/config says features.feedback true, and nothing is known before it answered', async () => {
+  assert.equal(feedbackOffered({ features: { feedback: true } }), true);
+  for (const raw of [{ features: { feedback: 'true' } }, { features: {} }, {}, null]) {
+    assert.equal(feedbackOffered(raw), false, JSON.stringify(raw));
+  }
+  let answer: unknown = { features: { feedback: true } };
+  const f = new ServerFeatures(() => 'https://media.example.org/api', async () => answer);
+  assert.equal(f.feedback(), null);
+  await f.learn();
+  assert.equal(f.feedback(), true);
+  answer = { features: {} };
+  await f.config();
+  assert.equal(f.feedback(), false);
+});
 
 // What the connected server offers (GET /api/config, its features; docs/chino,
 // addons in the apps 19.4.1, change 19.C17).

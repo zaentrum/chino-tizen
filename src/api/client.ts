@@ -348,6 +348,43 @@ export class ChinoClient {
     await this.watchedFlag(id, 'DELETE');
   }
 
+  /** GET /v1/me/viewings/months — how many viewings each month holds under
+   *  `kind`, in the zone `tz`, newest month first (16.C29): { months:
+   *  [{ month: "2026-11", count }] }. null where the server has no dated
+   *  viewings (404): its history is watched() then. */
+  async viewingMonths(kind: string, tz: string): Promise<unknown> {
+    const query = `kind=${encodeURIComponent(kind)}&tz=${encodeURIComponent(tz)}`;
+    const r = await boundedFetch(`${this.base()}/v1/me/viewings/months?${query}`, { headers: this.authHeaders() });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`chino-api ${r.status}`);
+    return r.json();
+  }
+
+  /** GET /v1/me/viewings — one month's viewings, newest first, a title once
+   *  for each, its `watched_at` in the offset of `tz`. */
+  async viewings(month: string, kind: string, tz: string, limit: number, offset: number): Promise<Item[]> {
+    const query = `month=${encodeURIComponent(month)}&kind=${encodeURIComponent(kind)}&tz=${encodeURIComponent(tz)}&limit=${limit}&offset=${offset}`;
+    const j = await this.getJSON<{ items?: Item[] | null }>(`/me/viewings?${query}`);
+    return j.items ?? [];
+  }
+
+  /** GET /v1/subtitles/languages — the server's subtitle languages, in its
+   *  order: { languages: ["de", "en"] }. None where it has no such route. */
+  async subtitleLanguages(): Promise<string[]> {
+    const r = await boundedFetch(`${this.base()}/v1/subtitles/languages`, { headers: this.authHeaders() });
+    if (r.status === 404) return [];
+    if (!r.ok) throw new Error(`chino-api ${r.status}`);
+    const j = (await r.json()) as { languages?: unknown };
+    return Array.isArray(j.languages) ? j.languages.filter((l): l is string => typeof l === 'string') : [];
+  }
+
+  /** GET /v1/me/watched — the titles watched, newest first: the history of a
+   *  server without dated viewings. */
+  async watched(limit: number): Promise<Item[]> {
+    const j = await this.getJSON<{ items?: Item[] | null }>(`/me/watched?limit=${limit}`);
+    return j.items ?? [];
+  }
+
   private async watchedFlag(id: string, method: 'POST' | 'DELETE'): Promise<void> {
     const r = await boundedFetch(`${this.base()}/v1/me/items/${encodeURIComponent(id)}/watched`, {
       method,

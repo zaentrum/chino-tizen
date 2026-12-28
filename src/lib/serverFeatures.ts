@@ -2,7 +2,8 @@
 // (GET /api/config, its `features`): for now, what the server's addons add
 // to the app (`features.extensions`, docs/chino, addons in the apps 19.4.1),
 // whether it keeps the choice of home's rows (`features.home_rows`, 16.C28)
-// and Separate movies and shows (`features.watchlist_kinds`, 16.C25).
+// and Separate movies and shows (`features.watchlist_kinds`, 16.C25), and
+// whether it takes bug reports (`features.feedback`, 16.C7).
 // Only an explicit true switches it on: a server that predates the flag, or
 // sends anything else, offers nothing.
 //
@@ -41,11 +42,20 @@ export function watchlistKindsOffered(raw: unknown): boolean {
   return (features as { watchlist_kinds?: unknown }).watchlist_kinds === true;
 }
 
+/** Whether /api/config's answer says `features.feedback: true` (16.C7): the
+ *  server takes bug reports. */
+export function feedbackOffered(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const features = (raw as { features?: unknown }).features;
+  if (!features || typeof features !== 'object') return false;
+  return (features as { feedback?: unknown }).feedback === true;
+}
+
 export class ServerFeatures {
   private readonly apiBase: () => string | null;
   private readonly fetchConfig: (apiBase: string) => Promise<unknown>;
   // The server's answer, for the API base it was asked of.
-  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean } | null = null;
+  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean; feedback: boolean } | null = null;
   private asking: { apiBase: string; done: Promise<unknown> } | null = null;
 
   constructor(apiBase: () => string | null, fetchConfig: (apiBase: string) => Promise<unknown>) {
@@ -83,6 +93,13 @@ export class ServerFeatures {
     return this.answer && base !== null && this.answer.apiBase === base ? this.answer.watchlistKinds : null;
   }
 
+  /** Whether the server takes bug reports (`features.feedback`), asking
+   *  nothing: null where it hasn't answered yet. */
+  feedback(): boolean | null {
+    const base = this.base();
+    return this.answer && base !== null && this.answer.apiBase === base ? this.answer.feedback : null;
+  }
+
   /** Asks the server, where it hasn't answered in this session; one ask at a
    *  time. Never rejects. */
   learn(): Promise<void> {
@@ -108,7 +125,7 @@ export class ServerFeatures {
     ask.done.then((raw) => {
       over();
       // Another server connected meanwhile: the answer is the old one's.
-      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw) };
+      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw), feedback: feedbackOffered(raw) };
     }, over);
     return ask.done;
   }
