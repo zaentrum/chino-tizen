@@ -23,7 +23,9 @@
 //   6. on a server that keeps the settings with the account, settings show
 //      the account's values, and a switch pressed is sent with its field
 //      alone;
-//   7. no error reached the page on the way.
+//   7. the account page opens with sign out focused, and the watch history
+//      lists a month the arrows walk down into;
+//   8. no error reached the page on the way.
 // A picture of each step is written into the folder given with --out.
 //
 // Usage: node tests/old-engine/check.mjs <chrome or content_shell> --expect <what it reports> [--out <dir>]
@@ -449,6 +451,30 @@ async function main() {
     await press('ok');
     for (let i = 0; i < 100 && patched.length === 0; i++) await pause(100);
     step('a switch pressed is sent with its field alone', patched.join(' ') === '{"auto_skip_intro":false}', patched.join(' '));
+
+    // 7. The pages behind settings' rows.
+    const title = `(function () {
+      var h = document.querySelector('h1');
+      return h ? h.textContent : '';
+    })()`;
+    await send('Page.navigate', { url: `${origin}/settings/account` });
+    const account = !!(await focusedIs('sign out'));
+    await picture('8-account');
+    step('the account page is drawn with sign out focused', account && (await evaluate(title)) === 'account', await evaluate(FOCUSED));
+    API['/api/v1/me/viewings/months'] = { months: [{ month: '2026-11', count: 1 }] };
+    API['/api/v1/me/viewings'] = { count: 1, items: [{ ...films[0], watched_at: '2026-11-05T12:00:00Z' }] };
+    await send('Page.navigate', { url: `${origin}/settings/history` });
+    step('the watch history opens with its first chip focused', !!(await focusedIs('all')), await evaluate(FOCUSED));
+    // Its year, its month, then the month's one row.
+    const row = '5, Film 1, 2001';
+    for (let i = 0; i < 4 && (await evaluate(FOCUSED)) !== row; i++) {
+      const at = await evaluate(FOCUSED);
+      await press('down');
+      await until(`${FOCUSED} !== ${JSON.stringify(at)}`, 5000);
+    }
+    const listed = !!(await focusedIs(row, 5000));
+    await picture('9-history');
+    step("DOWN reaches the month's row", listed, await evaluate(FOCUSED));
   } catch (err) {
     step('the check ran', false, err instanceof Error ? err.message : String(err));
   } finally {
