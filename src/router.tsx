@@ -13,6 +13,8 @@
 //   /person/:id      person / filmography
 //   /watchlist       lists-aware watchlist surface
 //   /settings        settings rows
+//   /settings/account         the account page: sign out, delete account
+//   /settings/history         the watch history
 //   /settings/delete-account  Delete Account (asks, then deletes)
 //   /settings/add-account     the sign-in code, beside the account that is open
 //   /privacy         the privacy policy, over the screen it was opened from
@@ -36,6 +38,8 @@ export interface RouteMatch {
     | 'person'
     | 'watchlist'
     | 'settings'
+    | 'account'
+    | 'history'
     | 'deleteAccount'
     | 'addAccount'
     | 'privacy'
@@ -60,6 +64,8 @@ const ROUTES: { name: RouteMatch['name']; re: RegExp; keys: string[] }[] = [
   { name: 'search', re: /^\/search\/?$/, keys: [] },
   { name: 'watchlist', re: /^\/watchlist\/?$/, keys: [] },
   { name: 'settings', re: /^\/settings\/?$/, keys: [] },
+  { name: 'account', re: /^\/settings\/account\/?$/, keys: [] },
+  { name: 'history', re: /^\/settings\/history\/?$/, keys: [] },
   { name: 'deleteAccount', re: /^\/settings\/delete-account\/?$/, keys: [] },
   { name: 'addAccount', re: /^\/settings\/add-account\/?$/, keys: [] },
   { name: 'privacy', re: /^\/privacy\/?$/, keys: [] },

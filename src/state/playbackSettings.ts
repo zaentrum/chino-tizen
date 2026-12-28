@@ -94,8 +94,6 @@ function current(): Settings {
   const subtitles = chosen.subtitle_language ?? firstSubtitleLanguage(tv, view.languages);
   return {
     autoSkipIntro: chosen.auto_skip_intro ?? true,
-    // Stays the TV's: the server keeps no field for it.
-    autoSkipCredits: device.autoSkipCredits,
     autoPlayNext: chosen.auto_play_next ?? true,
     skipCountdownSec: chosen.countdown_seconds ?? 3,
     preferredAudioLang: audio === 'original' ? undefined : audio,
@@ -174,8 +172,15 @@ export function useSettings(): {
   set: (patch: Partial<Settings>) => void;
   /** The fields the server refused to change. */
   refused: readonly string[];
+  /** The server's subtitle languages; null where the account's settings
+   *  don't bring them. */
+  languages: readonly string[] | null;
 } {
-  const read = () => ({ settings: current(), refused: account.view()?.refused ?? [] });
+  const read = () => ({
+    settings: current(),
+    refused: account.view()?.refused ?? [],
+    languages: account.view()?.languages ?? null,
+  });
   const [snapshot, setSnapshot] = useState(read);
   useEffect(() => {
     const sub = () => setSnapshot(read());

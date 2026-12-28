@@ -6,14 +6,29 @@ import { api } from '@/api/instance';
 import { authStore } from '@/auth/session';
 import { serverFeatures } from '@/state/contributions';
 import { HomeRowsChoice, type HomeRowsState } from '@/lib/homeRows';
+import { causeOf } from '@/lib/watchlistStates';
 
 const KEY = 'chino.homeRowsHidden.';
+
+// The row of the last change sent and why it wasn't saved (16.8), for the
+// banner under that row.
+let row: string | null = null;
+let cause: string | null = null;
+export const homeRowsFailure = (): { row: string | null; cause: string | null } => ({ row, cause });
 
 export const homeRows = new HomeRowsChoice({
   account: () => authStore.getActiveAccount()?.sub ?? null,
   server: {
     read: () => api.mySettings(),
-    write: (patch) => api.patchMySettings(patch),
+    write: (patch) => {
+      row = patch.home_rows_hidden.add[0] ?? patch.home_rows_hidden.remove[0] ?? null;
+      // An answer without the choice is one that couldn't be read.
+      cause = causeOf(new SyntaxError()).sentence;
+      return api.patchMySettings(patch).catch((error: unknown) => {
+        cause = causeOf(error).sentence;
+        throw error;
+      });
+    },
   },
   features: { offered: () => serverFeatures.homeRows(), learn: () => serverFeatures.learn() },
   device: {

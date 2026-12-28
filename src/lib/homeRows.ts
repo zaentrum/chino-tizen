@@ -23,9 +23,6 @@ export const HOME_ROWS: readonly HomeRow[] = [
   { id: 'top-rated', name: 'top rated' },
 ];
 
-/** The one line under the group's heading (16.4.8). */
-export const HOME_ROWS_LINE =
-  'Choose which rows home shows. Your choice goes with your account, to every device you sign in on.';
 /** The list home draws with: where the server doesn't keep the choice
  *  (`features.home_rows` absent), every row shows. */
 export function hiddenInUse(state: { hidden: string[]; offered: boolean | null }): string[] {

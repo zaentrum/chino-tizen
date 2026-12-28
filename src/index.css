@@ -342,3 +342,664 @@ h6 {
     transition: none;
   }
 }
+
+/* Settings, their account page, their history page and what lies over them
+   (docs/chino, chapter 16; change 16.C36), at chino-androidtv's sizes: CSS px
+   on the 1920-wide page, 2 x its dp x 3/4, never rem. For the oldest engines:
+   margins and no flex gap, no inset. A focused row is the design system's TV
+   row (the ring inside its edge, the lighter surface, a little larger); a
+   focused button stands in its ring. */
+.tv-settings {
+  box-sizing: border-box;
+  width: 1259px;
+  margin-left: 35px;
+  padding: 35px 35px 60px 0;
+}
+
+.tv-settings h1 {
+  font-size: 51px;
+  font-weight: 700;
+  line-height: 68px;
+  color: #e6e6e6;
+}
+
+/* Settings' own title is one size up from the account's and the history's. */
+.tv-settings h1.tv-settings-title {
+  font-size: 54px;
+}
+
+.tv-group {
+  margin-top: 36px;
+}
+
+.tv-group > h2 {
+  margin-bottom: 12px;
+  font-size: 33px;
+  font-weight: 700;
+  line-height: 48px;
+  color: #e6e6e6;
+}
+
+.tv-row {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  min-height: 72px;
+  padding: 0 24px;
+  color: #c9d1d9;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+  cursor: default;
+  user-select: none;
+  transition: transform 150ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+.tv-row ~ .tv-row,
+.tv-row ~ .tv-banner {
+  margin-top: 6px;
+}
+
+.tv-row-value {
+  min-height: 60px;
+}
+
+.tv-home-row + .tv-home-row {
+  margin-top: 6px;
+}
+
+/* What changing the server does, until it can be changed without it
+   (16.C14). */
+.tv-note {
+  padding: 6px 24px 0;
+  color: #aeb8c2;
+  font-size: 21px;
+  line-height: 30px;
+}
+
+.tv-row-account {
+  min-height: 96px;
+}
+
+.tv-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tv-row-chevron {
+  flex-shrink: 0;
+  width: 27px;
+  height: 27px;
+  margin-left: 24px;
+  color: #aeb8c2;
+}
+
+.tv-value {
+  margin-left: 24px;
+  color: #aeb8c2;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 21px;
+  font-weight: 400;
+  text-align: right;
+}
+
+.tv-account {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.tv-account-words {
+  min-width: 0;
+  margin-left: 24px;
+}
+
+.tv-account-name {
+  display: block;
+  color: #e6e6e6;
+}
+
+.tv-account-mail {
+  display: block;
+  color: #aeb8c2;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.tv-row[data-focused='true'],
+.tv-select[data-focused='true'],
+.tv-list-row[data-focused='true'],
+.tv-report-row[data-focused='true'],
+.tv-history-row[data-focused='true'] {
+  z-index: 1;
+  outline: none;
+  background-color: #2a3142;
+  box-shadow: inset 0 0 0 6px #00a4dc;
+  color: #e6e6e6;
+}
+
+/* A row grows 1 % to each side. */
+.tv-row[data-focused='true'],
+.tv-select[data-focused='true'],
+.tv-history-row[data-focused='true'] {
+  transform: scale(1.02);
+}
+
+/* A switch after its name (16.C35). */
+.tv-switch {
+  display: block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 66px;
+  height: 36px;
+  margin-left: 24px;
+  padding: 5px;
+  border: 1px solid #646c7a;
+}
+
+.tv-switch > span {
+  display: block;
+  width: 24px;
+  height: 24px;
+  background-color: #7b8597;
+}
+
+.tv-switch[data-on] {
+  border-color: #58a6ff;
+  background-color: #58a6ff;
+}
+
+.tv-switch[data-on] > span {
+  margin-left: 30px;
+  background-color: #0b0f19;
+}
+
+/* Read or saved: it shows what is known and takes no press. */
+.tv-row[aria-busy='true'] .tv-switch {
+  opacity: 0.5;
+}
+
+.tv-select-block {
+  margin-top: 16px;
+}
+
+.tv-group > h2 + .tv-select-block {
+  margin-top: 0;
+}
+
+.tv-row ~ .tv-select-block {
+  margin-top: 10px;
+}
+
+.tv-select-name {
+  padding: 0 24px;
+  margin-bottom: 8px;
+  color: #c9d1d9;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+}
+
+.tv-select {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  height: 72px;
+  margin: 0 23px;
+  padding: 0 23px;
+  border: 1px solid #646c7a;
+  color: #c9d1d9;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 24px;
+  cursor: default;
+  user-select: none;
+}
+
+.tv-select-short {
+  width: 240px;
+}
+
+.tv-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tv-select-chevron {
+  flex-shrink: 0;
+  width: 27px;
+  height: 27px;
+  margin-left: 24px;
+  color: #58a6ff;
+}
+
+.tv-banner {
+  box-sizing: border-box;
+  margin: 6px 24px 0;
+  padding: 15px 21px;
+  border: 1px solid #f85149;
+  background-color: #25171c;
+  color: #e6e6e6;
+  font-size: 21px;
+  line-height: 30px;
+}
+
+.tv-buttons {
+  display: flex;
+  padding: 18px 24px;
+}
+
+.tv-row ~ .tv-buttons {
+  padding-top: 24px;
+}
+
+.tv-buttons > * + * {
+  margin-left: 28px;
+}
+
+.tv-button {
+  display: flex;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  align-items: center;
+  height: 60px;
+  padding: 0 23px;
+  border: 1px solid transparent;
+  background-color: #161b26;
+  color: #c9d1d9;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 21px;
+  cursor: default;
+  user-select: none;
+  transition: transform 150ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+.tv-button-icon {
+  display: flex;
+  margin-right: 12px;
+}
+
+.tv-button-icon > svg {
+  width: 24px;
+  height: 24px;
+}
+
+.tv-button-warning {
+  border-color: #b7872f;
+  background-color: transparent;
+  color: #f2b233;
+}
+
+.tv-button[data-focused='true'] {
+  outline: 6px solid #00a4dc;
+  outline-offset: 4px;
+  background-color: #2a3142;
+  transform: scale(1.05);
+}
+
+.tv-scrim {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(3, 4, 8, 0.86);
+}
+
+.tv-list {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 540px;
+  max-height: 660px;
+  padding: 0 3px 8px;
+  border: 1px solid #1f2633;
+  background-color: #11161f;
+}
+
+.tv-list-head,
+.tv-report-head {
+  flex-shrink: 0;
+  color: #aeb8c2;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.tv-list-head {
+  padding: 14px 21px;
+}
+
+.tv-list-rows {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.tv-list-row {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  height: 56px;
+  padding: 0 24px 0 43px;
+  color: #c9d1d9;
+  font-size: 24px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.tv-list-row-two {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: 84px;
+}
+
+.tv-list-line {
+  color: #aeb8c2;
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.tv-list-row[aria-selected='true'] {
+  color: #58a6ff;
+  font-weight: 700;
+}
+
+.tv-list-row[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  background-color: #58a6ff;
+}
+
+.tv-report {
+  box-sizing: border-box;
+  width: 660px;
+  padding: 28px 3px 22px;
+  border: 1px solid #1f2633;
+  background-color: #11161f;
+}
+
+.tv-report-head,
+.tv-report-to,
+.tv-report-line {
+  padding: 0 29px;
+}
+
+.tv-report-head {
+  margin-bottom: 12px;
+}
+
+.tv-report-to {
+  color: #e6e6e6;
+  font-size: 21px;
+  line-height: 29px;
+}
+
+.tv-report-line {
+  margin-bottom: 10px;
+  color: #aeb8c2;
+  font-size: 21px;
+  line-height: 29px;
+}
+
+.tv-report-failed {
+  color: #f85149;
+}
+
+.tv-report-row {
+  position: relative;
+  box-sizing: border-box;
+  height: 57px;
+  padding: 0 26px;
+  color: #c9d1d9;
+  font-size: 24px;
+  line-height: 57px;
+  cursor: default;
+  user-select: none;
+}
+
+.tv-report-row + .tv-report-row {
+  margin-top: 5px;
+}
+
+.tv-toast {
+  position: fixed;
+  right: 0;
+  bottom: 72px;
+  left: 0;
+  z-index: 45;
+  text-align: center;
+  pointer-events: none;
+}
+
+.tv-toast > span {
+  display: inline-block;
+  padding: 17px 35px;
+  border: 1px solid #2a3142;
+  background-color: #161b26;
+  color: #e6e6e6;
+  font-size: 24px;
+  line-height: 28px;
+}
+
+/* The account page. */
+.tv-profile {
+  display: flex;
+  align-items: center;
+  margin-top: 33px;
+  padding: 0 23px;
+}
+
+.tv-profile-name {
+  color: #e6e6e6;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 36px;
+}
+
+.tv-profile-mail {
+  color: #aeb8c2;
+  font-size: 21px;
+  line-height: 28px;
+}
+
+.tv-profile-buttons {
+  margin-top: 17px;
+}
+
+/* The history page. */
+.tv-settings-wide {
+  width: 1524px;
+}
+
+.tv-history-chips {
+  display: flex;
+  margin-top: 24px;
+}
+
+.tv-history-chips > * + * {
+  margin-left: 12px;
+}
+
+.tv-history-chips > [aria-pressed='true'] {
+  background-color: #58a6ff;
+  color: #0b0f19;
+}
+
+.tv-history-chips > [aria-pressed='true'][data-focused='true'] {
+  background-color: #58a6ff;
+}
+
+.tv-history-row {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  background-color: #11161f;
+  color: #e6e6e6;
+  cursor: default;
+  user-select: none;
+}
+
+.tv-history-head {
+  min-height: 65px;
+  margin-top: 24px;
+  padding: 0 18px;
+  font-size: 30px;
+  font-weight: 600;
+}
+
+.tv-history-head[data-level='1'] {
+  min-height: 63px;
+  margin-top: 12px;
+  margin-left: 36px;
+  font-size: 27px;
+}
+
+.tv-history-mark,
+.tv-history-count {
+  color: #aeb8c2;
+  font-weight: 400;
+}
+
+.tv-history-mark {
+  margin-right: 18px;
+  font-size: 24px;
+}
+
+.tv-history-count {
+  margin-left: 18px;
+  font-size: 21px;
+}
+
+.tv-history-entry {
+  min-height: 120px;
+  margin: 12px 0 0 72px;
+  padding: 12px 18px;
+}
+
+.tv-history-listed {
+  margin-left: 0;
+}
+
+.tv-history-day {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 60px;
+  height: 60px;
+  margin-right: 21px;
+  border: 1px solid #2a3142;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 58px;
+  text-align: center;
+}
+
+.tv-history-picture {
+  flex-shrink: 0;
+  width: 64px;
+  height: 96px;
+  margin-right: 21px;
+  overflow: hidden;
+  background-color: #0b0f19;
+}
+
+.tv-history-still {
+  width: 171px;
+}
+
+.tv-history-picture > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tv-history-words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tv-history-title,
+.tv-history-episode {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tv-history-title {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+}
+
+.tv-history-year {
+  margin-left: 12px;
+  color: #aeb8c2;
+  font-size: 21px;
+  font-weight: 400;
+}
+
+.tv-history-episode {
+  color: #aeb8c2;
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.tv-history-code {
+  color: #58a6ff;
+}
+
+.tv-history-dot {
+  margin: 0 9px;
+}
+
+.tv-history-date {
+  flex-shrink: 0;
+  margin-left: 21px;
+  color: #aeb8c2;
+  font-size: 20px;
+}
+
+.tv-history-grey {
+  height: 96px;
+  margin-top: 12px;
+  background-color: #11161f;
+}
+
+.tv-history-failed {
+  padding: 12px 36px 0;
+  color: #e6e6e6;
+  font-size: 24px;
+}
+
+.tv-history-cause {
+  color: #aeb8c2;
+  font-size: 21px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-row,
+  .tv-button {
+    transition: none;
+  }
+}

@@ -24,6 +24,7 @@
 // this client never sends it.
 
 import { api } from '@/api/instance';
+import { authStore } from '@/auth/session';
 import { serverConfigStore } from '@/state/serverConfig';
 import type { FeedbackResult } from '@/api/types';
 
@@ -180,6 +181,9 @@ interface PendingRecord {
   /** Stamped at capture time. Folded into the submitted context.fingerprint. */
   fingerprint?: string;
   context: Record<string, string>;
+  /** The account it was made under: sent with no other, and gone with it.
+   *  None where nobody was signed in. */
+  account?: string;
 }
 
 function readPending(): PendingRecord[] {
@@ -206,11 +210,20 @@ function writePending(list: PendingRecord[]): void {
  *  while the process is unwinding. */
 function persistPending(record: PendingRecord): void {
   try {
-    writePending([...readPending(), record]);
+    writePending([...readPending(), { ...record, account: authStore.getActiveAccount()?.sub }]);
   } catch {
     /* never let the crash handler throw */
   }
 }
+
+// An account that leaves the TV - a sign-out, a deletion, a change of server -
+// takes the reports kept for it along, as on chino-androidtv.
+authStore.subscribe(() => {
+  const here = authStore.getAccounts().map((a) => a.sub);
+  const list = readPending();
+  const kept = list.filter((r) => !r.account || here.indexOf(r.account) >= 0);
+  if (kept.length < list.length) writePending(kept);
+});
 
 // ---------------------------------------------------------------------------
 // BugReporter — a module singleton (the app has exactly one connected server +
@@ -319,6 +332,11 @@ class BugReporter {
     if (pending.length === 0) return;
     const kept: PendingRecord[] = [];
     for (const record of pending) {
+      // Another account's waits for that account.
+      if (record.account && record.account !== authStore.getActiveAccount()?.sub) {
+        kept.push(record);
+        continue;
+      }
       const ok = await this.submit({
         kind: record.kind,
         title: record.title,
@@ -416,29 +434,15 @@ class BugReporter {
 export const bugReporter = new BugReporter();
 
 /**
- * Canned bug-report categories for the Settings "Report a problem" picker.
- * D-pad-only, so the manual path offers a pick-one list instead of free text.
- * The category doubles as the ticket title; "Something else" exists so nothing
- * is unreportable. Order + wording mirror chino-androidtv's REPORT_CATEGORIES.
+ * What can be wrong, for settings' report dialog (16.4.5): a remote picks one
+ * instead of typing. The one picked is the report's title. The words and their
+ * order are the chapter's, as chino-androidtv's REPORT_CATEGORIES.
  */
 export const REPORT_CATEGORIES: readonly string[] = [
-  "Playback won't start",
-  'Video stutters or freezes',
-  'Audio out of sync',
-  'Subtitles wrong or missing',
-  'App is slow',
-  'Something else',
+  "playback won't start",
+  'video stutters or freezes',
+  'audio out of sync',
+  'subtitles wrong or missing',
+  'the app is slow',
+  'something else',
 ];
-
-/**
- * Map a submit failure to a plain-language line for the manual panel — same
- * three buckets androidtv shows (429 rate limit / 503 reporting unconfigured /
- * everything else → connection wording). The ChinoClient throws
- * `Error('chino-api <status>')`, so we parse the status out of the message.
- */
-export function describeReportError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (/\b429\b/.test(msg)) return 'Too many reports right now — try again in a few minutes.';
-  if (/\b503\b/.test(msg)) return "Bug reporting isn't set up on this server.";
-  return "Couldn't send the report. Check your connection and try again.";
-}

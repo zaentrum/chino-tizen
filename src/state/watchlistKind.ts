@@ -6,14 +6,26 @@ import { api } from '@/api/instance';
 import { authStore } from '@/auth/session';
 import { serverFeatures } from '@/state/contributions';
 import { WatchlistKindChoice, type WatchlistKindState } from '@/lib/watchlistKind';
+import { causeOf } from '@/lib/watchlistStates';
 
 const KEY = 'chino.watchlistByKind.';
+
+// Why the last change wasn't saved (16.8), for settings' banner.
+let cause: string | null = null;
+export const watchlistKindCause = (): string | null => cause;
 
 export const watchlistKind = new WatchlistKindChoice({
   account: () => authStore.getActiveAccount()?.sub ?? null,
   server: {
     read: () => api.mySettings(),
-    write: (patch) => api.patchMySettings(patch),
+    write: (patch) => {
+      // An answer without the choice is one that couldn't be read.
+      cause = causeOf(new SyntaxError()).sentence;
+      return api.patchMySettings(patch).catch((error: unknown) => {
+        cause = causeOf(error).sentence;
+        throw error;
+      });
+    },
   },
   features: { offered: () => serverFeatures.watchlistKinds(), learn: () => serverFeatures.learn() },
   device: {

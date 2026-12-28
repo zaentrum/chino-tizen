@@ -1100,10 +1100,14 @@ function Player({
     p.seek(target);
   }, [seeks]);
 
-  /* ── Auto-skip countdown. Arms when the playhead enters an intro/credits
-     segment whose auto-skip setting is on and that the user hasn't cancelled
-     this session. Ticks down skipCountdownSec, then seeks past the segment.
-     Any DPAD press cancels via dismissedSegRef (see the key handler). ── */
+  /* ── Auto-skip countdown. Arms when the playhead enters an intro or recap
+     with auto-skip intros on, or the credits of an episode with a next one to
+     go on to (auto-play next: the TV has no up next card, so the countdown
+     takes the credits' place; else they play, 16.C4), and that the user
+     hasn't cancelled this session. Ticks down skipCountdownSec, then seeks
+     past the segment. Any DPAD press cancels via dismissedSegRef (see the key
+     handler). ── */
+  const nextFollows = !!plan.nextEpisode && item?.type === 'episode' && settings.autoPlayNext;
   useEffect(() => {
     const seg = activeSegment;
     if (!seg) {
@@ -1114,7 +1118,7 @@ function Player({
     const wantAuto =
       (kind === 'intro' && settings.autoSkipIntro) ||
       (kind === 'recap' && settings.autoSkipIntro) ||
-      (kind === 'credits' && settings.autoSkipCredits);
+      (kind === 'credits' && nextFollows);
     if (!wantAuto || dismissedSegRef.current.has(segKey(seg))) {
       setSkipCountdown(null);
       return undefined;
@@ -1140,7 +1144,7 @@ function Player({
   }, [
     activeSegment ? segKey(activeSegment) : null,
     settings.autoSkipIntro,
-    settings.autoSkipCredits,
+    nextFollows,
     settings.skipCountdownSec,
   ]);
 

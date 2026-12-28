@@ -1,7 +1,7 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADDONS, ADDONS_SENTENCE, ADDS, addonsGroup, addsOf, addsText } from './serverAdds.ts';
+import { ADDONS, ADDS, addonsGroup, addsOf, addsText } from './serverAdds.ts';
 import type { Contribution, Slot } from './contributions.ts';
 
 // Settings' group addons (docs/chino, addons in the apps, 19.10, figure
@@ -12,7 +12,6 @@ const c = (addon: string, name: string, key: string, slot: Slot): Contribution =
 
 test("19.C17: the group's words are the chapter's", () => {
   assert.equal(ADDONS, 'addons');
-  assert.equal(ADDONS_SENTENCE, 'What the people who run this server added to the app.');
   assert.deepEqual([...ADDS], ['search', "a title's page", 'pages']);
 });
 
@@ -38,7 +37,7 @@ test('19.C17: each addon is one row, in the order the list first names it, with 
     { addon: 'sample', name: 'Sample addon', adds: ['search', "a title's page", 'pages'] },
     { addon: 'other', name: 'requests', adds: ['search'] },
   ]);
-  assert.equal(addsText(['search', "a title's page", 'pages']), "search · a title's page · pages");
+  assert.equal(addsText(['search', "a title's page", 'pages']), "search, a title's page, pages");
   assert.equal(addsText(['pages']), 'pages');
 });
 

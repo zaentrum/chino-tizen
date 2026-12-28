@@ -1,7 +1,7 @@
 // Privacy — the app's privacy policy, with its whole text, drawn from the copy
 // the app carries (src/content/privacy.md) by the small reader of
-// @/lib/markdown. Opened from Settings → Privacy and from a control on each
-// sign-in screen; it lies over the screen it was opened from, which stays
+// @/lib/markdown, at chino-androidtv's sizes. Opened from settings' about and
+// from a control on each sign-in screen; it lies over the screen it was opened from, which stays
 // as it was (a sign-in code that was showing is still the same code), and
 // BACK takes it away and gives the focus back to the control that opened it.
 //
@@ -60,21 +60,21 @@ export default function PrivacyScreen(): JSX.Element {
     <main
       data-focus-layer=""
       aria-labelledby="privacy-title"
-      className="fixed left-0 top-0 z-50 flex h-full w-full flex-col bg-bg px-24 py-12 text-text"
+      className="fixed left-0 top-0 z-50 flex h-full w-full flex-col bg-bg px-[72px] py-[43px] text-text"
     >
-      <div className="flex w-full max-w-5xl flex-col">
-        <h1 id="privacy-title" className="text-4xl font-bold text-fg">
+      <div className="flex w-full max-w-[1140px] flex-col">
+        <h1 id="privacy-title" className="text-[36px] font-bold leading-[44px] text-fg">
           {PRIVACY}
         </h1>
-        <p className="mt-4 text-xl">
+        <p className="mt-[12px] text-[24px] leading-[32px]">
           <span className="text-muted">{PRIVACY_ADDRESS_NAME}</span>
-          <span className="ml-4 text-accent">{PRIVACY_ADDRESS}</span>
+          <span className="ml-[26px] text-accent">{PRIVACY_ADDRESS}</span>
         </p>
       </div>
       <div
         ref={setPage}
         style={{ outline: 'none' }}
-        className="mt-8 w-full max-w-5xl flex-1 overflow-y-auto pb-24"
+        className="mt-[30px] w-full max-w-[1140px] flex-1 overflow-y-auto pb-24"
       >
         {PAGE.map((block, i) => (
           <BlockView key={i} block={block} />
@@ -88,26 +88,26 @@ function BlockView({ block }: { block: Block }): JSX.Element {
   switch (block.kind) {
     case 'heading':
       return block.level === 1 ? (
-        <h2 className="mb-4 text-3xl font-bold text-fg">
+        <h2 className="mb-[6px] text-[30px] font-bold leading-[44px] text-fg">
           <Pieces of={block.inlines} />
         </h2>
       ) : (
-        <h3 className={`mb-3 mt-10 font-semibold text-fg ${block.level === 2 ? 'text-2xl' : 'text-xl'}`}>
+        <h3 className={`mb-[6px] mt-[24px] font-semibold leading-[40px] text-fg ${block.level === 2 ? 'text-[27px]' : 'text-[24px]'}`}>
           <Pieces of={block.inlines} />
         </h3>
       );
     case 'paragraph':
       return (
-        <p className="mb-4 text-xl leading-relaxed">
+        <p className="mb-[6px] text-[22.5px] leading-[36px]">
           <Pieces of={block.inlines} />
         </p>
       );
     case 'list':
       return (
-        <ul className="mb-4 flex flex-col space-y-3 text-xl leading-relaxed">
+        <ul className="mb-[6px] flex flex-col space-y-[5px] text-[22.5px] leading-[36px]">
           {block.items.map((item, i) => (
             <li key={i} className="flex items-start">
-              <span aria-hidden="true" className="mr-4 mt-3 h-2 w-2 shrink-0 bg-muted" />
+              <span aria-hidden="true" className="mr-[18px] mt-[15px] h-[8px] w-[8px] shrink-0 bg-muted" />
               <span className="min-w-0 flex-1">
                 <Pieces of={item} />
               </span>
@@ -117,7 +117,7 @@ function BlockView({ block }: { block: Block }): JSX.Element {
       );
     case 'table':
       return (
-        <table className="mb-4 w-full border-collapse text-left text-lg leading-relaxed">
+        <table className="mb-4 w-full border-collapse text-left text-[21px] leading-relaxed">
           <thead>
             <tr>
               {block.head.map((cell, i) => (

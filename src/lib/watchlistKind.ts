@@ -9,11 +9,9 @@
 // Pure, no browser: watchlistKind.test.ts runs it under node --test.
 import type { Cause } from './watchlistStates.ts';
 
-/** The group's heading, the switch and its line (16.4.7, 16.9). */
-export const WATCHLIST_GROUP = 'Watchlist';
+/** The group's heading and its switch (16.4.7, 16.9). */
+export const WATCHLIST_GROUP = 'watchlist';
 export const WATCHLIST_SWITCH = 'Separate movies and shows';
-export const WATCHLIST_LINE =
-  'Every list shows its movies in one row and its shows in another. Your choice goes with your account, to every device you sign in on.';
 export const WATCHLIST_SAVE_FAILED = "Couldn't save the setting.";
 
 /** The rows of a list by kind and the sentence of one that couldn't load (8.8.1, 8.11). */

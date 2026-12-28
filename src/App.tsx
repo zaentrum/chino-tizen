@@ -32,6 +32,8 @@ import SearchScreen from './screens/SearchScreen';
 import PersonScreen from './screens/PersonScreen';
 import WatchlistScreen from './screens/WatchlistScreen';
 import SettingsScreen, { useCrashDrain } from './screens/SettingsScreen';
+import AccountScreen from './screens/AccountScreen';
+import HistoryScreen from './screens/HistoryScreen';
 import DeleteAccountScreen from './screens/DeleteAccountScreen';
 import PrivacyScreen from './screens/PrivacyScreen';
 import NoticesScreen from './screens/NoticesScreen';
@@ -78,6 +80,10 @@ function MainApp(): JSX.Element {
           {name === 'privacy' ? <PrivacyScreen /> : null}
         </>
       );
+    case 'account':
+      return <AccountScreen />;
+    case 'history':
+      return <HistoryScreen />;
     case 'deleteAccount':
       return <DeleteAccountScreen />;
     case 'addAccount':

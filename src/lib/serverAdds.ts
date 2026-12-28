@@ -11,9 +11,8 @@
 
 import type { Contribution, Slot } from './contributions.ts';
 
-/** The group's heading and its sentence (19.13). */
+/** The group's heading (19.13). */
 export const ADDONS = 'addons';
-export const ADDONS_SENTENCE = 'What the people who run this server added to the app.';
 
 /** What an addon can add, in the app's own words, in the order 19.13 gives
  *  them: a group in search, a section on a title's page, its pages. */
@@ -64,7 +63,8 @@ export function addonsGroup(list: readonly Contribution[]): AddonAdds[] | null {
   return rows.map((r) => ({ addon: r.addon, name: r.name, adds: ADDS.filter((a) => r.adds.has(a)) }));
 }
 
-/** What an addon adds, as its row says it: "search · a title's page · pages". */
+/** What an addon adds, as its row's value says it: "search, a title's page,
+ *  pages" (16.C36). */
 export function addsText(adds: readonly Adds[]): string {
-  return adds.join(' · ');
+  return adds.join(', ');
 }
