@@ -2,7 +2,8 @@
 // otherwise a box with their initials (chino-web's PersonAvatar). The portrait
 // is an <img> laid over the initials, so they show while it loads and take
 // over if it fails — chino-api answers 404 for a person without a portrait.
-// Used by the person screen's header and the search "Cast & crew" chips.
+// Used by the person screen's header, the search "Cast & crew" chips and a
+// title's starring cards.
 
 import { useState } from 'react';
 
