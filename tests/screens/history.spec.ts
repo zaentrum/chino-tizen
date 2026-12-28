@@ -5,7 +5,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { held } from '../fixtures/addons';
 import { serve, type Answers } from '../fixtures/fakeServer';
-import { back, expectFocused, focused, press, stopClock, type RemoteKey } from '../fixtures/remote';
+import { back, expectFocused, focused, openInApp, press, stopClock, type RemoteKey } from '../fixtures/remote';
 
 const movie = (id: string, title: string, at: string) => ({ id, type: 'movie', title, year: 2019, watched_at: at });
 const episode = (id: string, n: number, title: string, at: string) => ({
@@ -217,6 +217,21 @@ async function downToFilm(page: Page, to: number): Promise<void> {
   }
 }
 
+test('16.C29: the next page is read as the focus nears the end of what was read, from where that ends', async ({ context, page, baseURL }) => {
+  const offsets: number[] = [];
+  await serve(context, page, baseURL!, paged(70, offsets));
+  await open(page);
+  await downToFilm(page, 55);
+  await page.waitForTimeout(300);
+  expect(offsets).toEqual([0]);
+  // The fifth row from the last one read asks for the next page.
+  await press(page, 'down');
+  await expect(row(page, '7, Film 61, 2019')).toBeVisible();
+  await expect(row(page, '7, Film 70, 2019')).toBeVisible();
+  expect(offsets).toEqual([0, 60]);
+  await expectFocused(page, '7, Film 56, 2019');
+});
+
 test('a title opened while the month loads its next page: BACK keeps the rows read, the focus on its row, and the rest is read', async ({ context, page, baseURL }) => {
   const offsets: number[] = [];
   let holding = true;
@@ -274,6 +289,63 @@ test('a month whose titles are gone shows grey rows while it is read, and none a
   rows.resolve({ body: { count: 0, items: [] } });
   await expect(page.locator('[data-grey]')).toHaveCount(0);
   await expect(heading(page, 'December 2026, 2')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('the current month opens, also where a newer one is listed', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, dated([], { '2027-01': [movie('m9', 'Film 9', '2027-01-02T20:00:00Z')], ...MONTHS }));
+  await open(page);
+  await expect(heading(page, 'December 2026, 2')).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(page, '7, Film 1, 2019')).toBeVisible();
+  await expect(heading(page, '2027 (1)')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test.describe('on a TV in another time zone', () => {
+  test.use({ timezoneId: 'Pacific/Auckland' });
+
+  test('16.C29: the months and their rows are asked for in the TV’s zone', async ({ context, page, baseURL }) => {
+    const asked: string[] = [];
+    await serve(context, page, baseURL!, dated(asked));
+    await open(page);
+    await expect(row(page, '7, Film 1, 2019')).toBeVisible();
+    expect(asked).toEqual([
+      'viewings/months?kind=all&tz=Pacific%2FAuckland',
+      'viewings?month=2026-12&kind=all&tz=Pacific%2FAuckland&limit=60&offset=0',
+    ]);
+  });
+});
+
+test('another account on the way back from a title gets its own history, not the one left', async ({ context, page, baseURL }) => {
+  const of = (title: string) => [movie('m1', title, '2026-12-07T20:00:00Z')];
+  const bens = (route: Route) => route.request().headers().authorization === 'Bearer token-ben';
+  await serve(
+    context,
+    page,
+    baseURL!,
+    {
+      '/api/v1/me/viewings/months': { body: { months: [{ month: '2026-12', count: 1 }] } },
+      '/api/v1/me/viewings': (route) => ({ body: { count: 1, items: of(bens(route) ? 'Film of Ben' : 'Film of Viewer') } }),
+      '/api/v1/items/m1': { body: of('Film of Viewer')[0] },
+    },
+    [{ sub: 'ben', name: 'Ben', accessToken: 'token-ben' }],
+  );
+  await open(page);
+  await reach(page, '7, Film of Viewer, 2019');
+  await press(page, 'ok');
+  await expect(page).toHaveURL(/\/detail\/m1$/);
+  // The account changes over the title's screen, the history still behind it.
+  await openInApp(page, '/settings/account');
+  await expectFocused(page, 'sign out');
+  await reach(page, 'switch account', 'right');
+  await press(page, 'ok');
+  await reach(page, 'Ben');
+  await press(page, 'ok');
+  await expectFocused(page, 'switch account');
+  await back(page);
+  await expect(page).toHaveURL(/\/detail\/m1$/);
+  await back(page);
+  await expect(page).toHaveURL(/\/settings\/history$/);
+  await expect(row(page, '7, Film of Ben, 2019')).toBeVisible();
+  await expect(page.getByText('Film of Viewer')).toHaveCount(0);
 });
 
 test('an empty history on a server without dated viewings: the rail’s Settings has the focus, and no press lands in the search', async ({ context, page, baseURL }) => {

@@ -2,10 +2,10 @@
 // figures 16.7 to 16.11; changes 16.C1 to C4, C6 to C8, C11, C13, C35, C36),
 // used by the remote's keys.
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { addonServer, held } from '../fixtures/addons';
 import { ACCOUNT, serve, type Answers, type TestAccount } from '../fixtures/fakeServer';
-import { back, expectFocused, focused, hold, inView, press, still, type RemoteKey } from '../fixtures/remote';
+import { back, expectFocused, focused, hold, inView, press, still, stopClock, type RemoteKey } from '../fixtures/remote';
 
 const BEN: TestAccount = { sub: 'ben', name: 'Ben', accessToken: 'token-ben' };
 const SETTINGS = '/api/v1/me/settings';
@@ -248,6 +248,15 @@ test('10 s picked here is a choice like any other: kept, and sent once the serve
   await page.reload();
   await expect.poll(() => s.patches).toEqual([{ countdown_seconds: 10 }]);
   await expect(countdown(page, '10 s')).toBeVisible();
+});
+
+test('a server without playback_settings offers its own subtitle languages, not every language', async ({ context, page, baseURL }) => {
+  await serve(context, page, baseURL!, { ...NOTHING, '/api/v1/subtitles/languages': { body: { languages: ['ja', 'ko'] } } });
+  await page.goto('/settings');
+  await expectFocused(page, 'Viewer');
+  await reach(page, /^Subtitles/);
+  await press(page, 'ok');
+  await expect(page.getByRole('option')).toHaveText(['off', 'Japanese', 'Korean']);
 });
 
 test('every control sends what it sends, and no more', async ({ context, page, baseURL }) => {
@@ -518,6 +527,91 @@ test('16.C11: a server that stopped taking reports says so in the dialog, which 
   await expect(page.getByRole('alert')).toHaveText("Bug reporting is switched off on this server, so this report can't be sent.");
   await expect(page.getByRole('dialog').getByRole('button')).toHaveCount(6);
   await expectFocused(page, "playback won't start");
+});
+
+/** The title of a report as it was posted: the `report` part of its form. */
+const titleOf = (body: string | null): string => /"title":"([^"]*)"/.exec(body ?? '')?.[1] ?? '';
+
+/** Settings with its report dialog open, the clock held: a row takes an OK
+ *  once the test runs the clock past CATEGORY_AFTER_MS. `posted` gets each
+ *  report sent; the server answers it with `answer`. */
+async function openReport(
+  context: BrowserContext,
+  page: Page,
+  baseURL: string,
+  answer: Promise<{ body: unknown }> | { body: unknown },
+): Promise<unknown[]> {
+  const posted: unknown[] = [];
+  await stopClock(page);
+  await serve(context, page, baseURL, {
+    ...everything().answers,
+    '/api/v1/feedback': (route) => {
+      posted.push(titleOf(route.request().postData()));
+      return answer;
+    },
+  });
+  await openAll(page);
+  await reach(page, 'report a bug');
+  await press(page, 'ok');
+  await expectFocused(page, "playback won't start");
+  return posted;
+}
+
+test('a double OK on report a bug sends nothing: a row takes an OK a moment later', async ({ context, page, baseURL }) => {
+  const posted = await openReport(context, page, baseURL!, { body: { id: 482, duplicate: false } });
+  await page.clock.runFor(100);
+  await press(page, 'ok');
+  await page.waitForTimeout(300);
+  expect(posted).toEqual([]);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.clock.runFor(400);
+  await press(page, 'ok');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(posted.length).toBe(1);
+});
+
+test('a second OK while a report is on its way does not send it again', async ({ context, page, baseURL }) => {
+  const answer = held<{ body: unknown }>();
+  const posted = await openReport(context, page, baseURL!, answer.promise);
+  await page.clock.runFor(500);
+  await press(page, 'ok');
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Sending the report…');
+  await press(page, 'ok');
+  await press(page, 'down', 'ok');
+  await page.waitForTimeout(300);
+  expect(posted.length).toBe(1);
+  answer.resolve({ body: { id: 482, duplicate: false } });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a waiting crash report of another account is not sent with this one’s', async ({ context, page, baseURL }) => {
+  const posted: string[] = [];
+  await serve(
+    context,
+    page,
+    baseURL!,
+    {
+      ...NOTHING,
+      '/api/v1/feedback': (route) => {
+        posted.push(titleOf(route.request().postData()));
+        return { body: { id: 482, duplicate: false } };
+      },
+    },
+    [BEN],
+  );
+  await page.addInitScript(() => {
+    const report = { kind: 'crash', description: 'x', context: {} };
+    localStorage.setItem(
+      'chino.feedback.pending.v1',
+      JSON.stringify([
+        { ...report, title: 'Ben’s', account: 'ben' },
+        { ...report, title: 'the viewer’s', account: 'viewer' },
+      ]),
+    );
+  });
+  await page.goto('/settings');
+  await expect.poll(() => kept(page).then((k) => k.reports)).toEqual(['Ben’s']);
+  expect(posted).toEqual(['the viewer’s']);
 });
 
 test('16.C13: the account page says who is signed in, sign out has the focus, delete account is the warning button', async ({ context, page, baseURL }) => {
