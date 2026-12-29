@@ -8,7 +8,7 @@ import type { Answers } from '../fixtures/fakeServer';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { launch } from '../fixtures/network';
 import { SCREENS } from '../fixtures/screens';
-import { press, stopClock } from '../fixtures/remote';
+import { expectFocused, press, stopClock } from '../fixtures/remote';
 
 const series = SCREENS.find((s) => s.name === 'a series')!;
 const ID = 'show-1-s1e1';
@@ -176,7 +176,10 @@ test('a key while the countdown stands cancels it, and skip intro still skips, p
   await skipsIn(page, 'intro', 3);
   await press(page, 'up');
   await expect(card(page)).toHaveCount(0);
-  await page.getByText('Skip Intro').waitFor();
+  await press(page, 'up');
+  await expectFocused(page, 'Skip Intro');
+  await press(page, 'ok');
+  await expect.poll(() => seeks(page)).toEqual([125_000, INTRO_END]);
 });
 
 test('cancelled, then paused and played: nothing is skipped', async ({ context, page, baseURL }) => {
