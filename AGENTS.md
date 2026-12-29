@@ -157,7 +157,8 @@ under the screen tests, whose fake server answers it.
   (`src/auth/`; only its requests' time limits and what a renewal's answer
   says are tested, from `src/lib/requests.test.ts` and
   `src/lib/renewal.test.ts`), the API client (`src/api/`), the stores
-  (`src/state/`) and the bug reporter (`src/feedback/`).
+  (`src/state/`) and the bug reporter (`src/feedback/`) beyond the paths
+  `tests/screens` takes.
 - Nothing runs on a TV or the emulator: AVPlay, the TV's decoders and its
   `webapis` are never asked.
 - The unit tests' files are not type-checked: `tsconfig.json` leaves them
