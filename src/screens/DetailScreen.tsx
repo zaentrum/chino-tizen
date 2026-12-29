@@ -51,7 +51,7 @@ import { CARD_LINE, CARD_TITLE } from '@/components/cardFaces';
 import { groupCredits } from '@/lib/credits';
 import { aborter, failedLine } from '@/lib/requests';
 import { opensExpanded, seasonTitle, seasonsInOrder } from '@/lib/seasons';
-import { languageName } from '@/lib/subtitles';
+import { subtitleLanguageNames } from '@/lib/subtitles';
 import { isLost } from '@/lib/lostParts';
 import { sectionTitleId } from '@/lib/titleSections';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
@@ -899,10 +899,9 @@ function MetaRow({
 /* ─────────────────────────  footer (subs / analyzed)  ───────────────────────*/
 
 function FooterGrid({ item }: { item: Item }): JSX.Element | null {
-  // The languages by name, as the player's menu labels them.
-  const subtitleLabel = Array.from(
-    new Set((item.subtitles ?? []).map((s) => languageName(s.lang) || s.label).filter(Boolean)),
-  ).join(', ');
+  // The languages by name, as the player's menu labels them; none the title
+  // has the foreign-language parts alone in.
+  const subtitleLabel = subtitleLanguageNames(item.subtitles ?? []).join(', ');
   const seg = item.segments;
   const analyzedLabel =
     seg && seg.count > 0
