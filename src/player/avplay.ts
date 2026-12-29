@@ -282,6 +282,17 @@ export class AvplayEngine implements ChinoPlayer {
     } catch { return 0; }
   }
 
+  videoHeight(): number {
+    try {
+      const video = (this.api?.getCurrentStreamInfo?.() ?? []).find((t) => t.type === 'VIDEO');
+      const meta = video?.extra_info ? (JSON.parse(video.extra_info) as Record<string, unknown>) : {};
+      const height = Number(meta.Height);
+      return Number.isFinite(height) && height > 0 ? Math.round(height) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   setQuality(_id: string): void {
     // A quality pick is a master-URL reload the screen drives (re-calls
     // load() with a new ?q=). AVPlay has no variant selector (Samsung:

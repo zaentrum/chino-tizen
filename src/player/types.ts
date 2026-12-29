@@ -93,6 +93,8 @@ export interface ChinoPlayer {
    *  switch yet (AVPlay, before it plays) switches as soon as it can. */
   setAudioTrack(id: string): void;
   textTracks(): PlayerTextTrack[];
+  /** The height of the frame on screen, where the engine says (0: not). */
+  videoHeight(): number;
   /** Select a subtitle track, or pass null to turn subtitles off. */
   setTextTrack(id: string | null): void;
   /** Subscribe to an engine event; returns an unsubscribe function. */

@@ -22,7 +22,7 @@ export interface EmptyStateProps {
   error?: boolean;
   line?: string | null;
   details?: string | null;
-  action?: { label: string; onEnter: () => void; focusKey?: string; autoFocus?: boolean; onFocus?: () => void };
+  action?: { label: string; onEnter: () => void; focusKey?: string; autoFocus?: boolean; once?: boolean; onFocus?: () => void };
 }
 
 export function EmptyState({ words, size = 'large', error = false, line, details, action }: EmptyStateProps): JSX.Element {
@@ -68,10 +68,11 @@ function StateButton({
   onEnter,
   focusKey,
   autoFocus,
+  once,
   onFocus,
   className,
 }: NonNullable<EmptyStateProps['action']> & { className: string }): JSX.Element {
-  const { ref, focused } = useFocusable({ onEnter, focusKey, autoFocus, onFocus });
+  const { ref, focused } = useFocusable({ onEnter, focusKey, autoFocus, once, onFocus });
   return (
     <div
       ref={ref}
