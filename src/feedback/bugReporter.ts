@@ -27,6 +27,8 @@ import { api } from '@/api/instance';
 import { authStore } from '@/auth/session';
 import { serverConfigStore } from '@/state/serverConfig';
 import type { FeedbackResult } from '@/api/types';
+import { reportVersion } from '@/lib/appVersion';
+import widget from '../../config.xml?raw';
 
 /** Bug-report kinds. 'manual' is the Settings picker; the rest are automatic.
  *  Matches chino-web's FeedbackKind union. */
@@ -113,7 +115,9 @@ export async function fingerprintFor(
 // the server stores them as-is alongside the ticket.
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = 'dev';
+/** The version settings show, built in from config.xml. A kept report carries
+ *  its own, the one it was made with. */
+const APP_VERSION = reportVersion(widget);
 
 /** Server host (no scheme/path) for the ticket context — derived from the
  *  persisted ServerConfig's apiBase, same as the Settings "Server" row. */
