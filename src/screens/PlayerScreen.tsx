@@ -68,8 +68,11 @@ import { chosenQuality, qualityMenu } from '@/lib/qualities';
 import { holdOffScreenSaver, type AppCommon } from '@/lib/screenSaver';
 import { createSeekAccumulator, type SeekAccumulator } from '@/lib/seek';
 import {
-  autoSubtitle,
   buildSubtitleTracks,
+  listedOn,
+  listedTracks,
+  pickDefaultSubtitle,
+  subtitleOn,
   playingAudioLanguage,
   subtitleForAudio,
   subtitleKind,
@@ -475,35 +478,47 @@ function Player({
   // DEFAULT audio.
   const audioWantRef = useRef<AudioWant | null>(null);
   // Subtitles: chino-api's tracks, as chino-web offers them (@/lib/subtitles),
-  // and the one on screen (null = off). Text tracks are drawn by
+  // the listed one on (null = Off) and the one on screen: that one, else the
+  // foreign-language parts in the audio's language. Text tracks are drawn by
   // <SubtitleOverlay>; PGS only where the engine draws it (hls.js).
   const [subtitles, setSubtitles] = useState<PlayerSubtitle[]>([]);
+  const [listedSubId, setListedSubId] = useState<string | null>(null);
   const [activeSubId, setActiveSubId] = useState<string | null>(null);
   // The same for the engine listeners, which register once, with who chose
-  // the one on screen (@/lib/subtitles SubtitleChoice): the rules' choice
+  // the listed one (@/lib/subtitles SubtitleChoice): the rules' choice
   // follows the language of the audio playing, the viewer's — Off as well —
   // stays for the session.
   const subtitlesRef = useRef<PlayerSubtitle[]>([]);
   const subtitleRef = useRef<SubtitleChoice>(kept?.subtitle ?? { id: null, picked: false });
   // Settings → Subtitles' language, which the rules' choice is made with.
   const subtitleLangRef = useRef(tracksRef.current.subtitle);
+  // The language of the audio that plays, and the track on screen for it.
+  const audioLangRef = useRef('');
+  const onScreenRef = useRef<string | null>(null);
   const showSubtitle = useCallback((choice: SubtitleChoice) => {
     subtitleRef.current = choice;
-    setActiveSubId(choice.id);
-    // The engine draws PGS only; a text track (or off) clears it.
+    setListedSubId(listedOn(subtitlesRef.current, choice.id));
+    const on = subtitleOn(subtitlesRef.current, choice.id, audioLangRef.current);
+    setActiveSubId(on);
+    // The engine draws PGS only; a text track (or off) clears it. The same
+    // track again is left as it is.
+    if (on === onScreenRef.current) return;
+    onScreenRef.current = on;
     const p = playerRef.current;
-    if (p && 'setSubtitles' in p) p.setTextTrack(choice.id);
+    if (p && 'setSubtitles' in p) p.setTextTrack(on);
   }, []);
   // The audio playing now: the subtitle the rules put on goes with its
-  // language — the forced track from one language to the next.
+  // language, and so do the foreign-language parts.
   const followAudio = useCallback(
     (playing: PlayerAudioTrack | undefined) => {
       if (!playing) return;
-      const next = subtitleForAudio(subtitleRef.current, subtitlesRef.current, {
-        audioLang: trackLanguage(playing),
-        preferredLang: subtitleLangRef.current,
-      });
-      if (next !== subtitleRef.current) showSubtitle(next);
+      audioLangRef.current = trackLanguage(playing);
+      showSubtitle(
+        subtitleForAudio(subtitleRef.current, subtitlesRef.current, {
+          audioLang: audioLangRef.current,
+          preferredLang: subtitleLangRef.current,
+        }),
+      );
     },
     [showSubtitle],
   );
@@ -837,12 +852,12 @@ function Player({
 
         // Subtitles: the sidecars + the embedded text streams, labelled by
         // language. Off by default unless the audio is not in the preferred
-        // subtitle language — then that language's track comes on — or a
-        // forced track is in the audio's language: then that one, for the
-        // lines the audio leaves in another (@/lib/subtitles autoSubtitle).
-        // The audio is the preferred audio language where the title has it
-        // (the engine switches to it), else the default track's; once the
-        // engine plays, its own track says (followAudio). Should /subtitles
+        // subtitle language — then that language's track comes on. Where no
+        // listed one is on, the foreign-language parts in the audio's
+        // language are (@/lib/subtitles subtitleOn). The audio is the
+        // preferred audio language where the title has it (the engine
+        // switches to it), else the default track's; once the engine plays,
+        // its own track says (followAudio). Should /subtitles
         // fail, the item's own rows still name the sidecars (their url is
         // the documented /api/v1/play/subs/{id}.vtt). An extra has none: the
         // item's rows are the title's.
@@ -860,12 +875,15 @@ function Player({
           if (drawsPgs) (player as ChinoPlayer & SubtitleCapableEngine).setSubtitles(tracks);
           // The subtitle the viewer picked (Off as well) stays; the rules'
           // choice is made again, for the audio.
+          audioLangRef.current = playingAudioLanguage(info?.audio_tracks, audioWantRef.current?.lang);
+          // A new list on this engine: the track is handed to it again.
+          onScreenRef.current = null;
           showSubtitle(
             kept?.subtitle.picked
               ? kept.subtitle
               : {
-                  id: autoSubtitle(tracks, {
-                    audioLang: playingAudioLanguage(info?.audio_tracks, audioWantRef.current?.lang),
+                  id: pickDefaultSubtitle(tracks, {
+                    audioLang: audioLangRef.current,
                     preferredLang: tracksRef.current.subtitle,
                   }),
                   picked: false,
@@ -1544,11 +1562,13 @@ function Player({
             </ControlButton>
           ) : null}
 
-          {/* Subtitles menu — shown when the title has any subtitles. */}
-          {subtitles.length > 0 ? (
+          {/* Subtitles menu — shown where it has a subtitle to list, or the
+              title a second audio track: then it holds "Off" alone. An extra
+              has none. */}
+          {plan.subtitles && (listedTracks(subtitles).length > 0 || audioTracks.length > 1) ? (
             <ControlButton
               label="Subtitles"
-              active={openMenu === 'subtitles' || activeSubId != null}
+              active={openMenu === 'subtitles' || listedSubId != null}
               focusKey={MENU_BUTTON_KEY.subtitles}
               onEnter={() => setOpenMenu((m) => (m === 'subtitles' ? null : 'subtitles'))}
             >
@@ -1602,11 +1622,11 @@ function Player({
         <DpadMenu
           title="Subtitles"
           rows={[
-            { id: '__off__', label: 'Off', selected: activeSubId == null },
-            ...subtitles.map((t) => ({
+            { id: '__off__', label: 'Off', selected: listedSubId == null },
+            ...listedTracks(subtitles).map((t) => ({
               id: t.id,
               label: t.label,
-              selected: t.id === activeSubId,
+              selected: t.id === listedSubId,
             })),
           ]}
           onPick={(id) => {

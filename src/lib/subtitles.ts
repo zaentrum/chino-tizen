@@ -2,10 +2,13 @@
 // offers: chino-api's sidecar list (GET /items/{id}/subtitles, each with a
 // /api/v1/play/subs/{id}.vtt url) and the embedded text streams /play/info
 // reports (served as WebVTT by /items/{id}/play/subtitles/{index}.vtt). They
-// are labelled by language name; a full one is on by default only when the
-// audio is not in the viewer's language, else the forced one in the audio's
-// language where there is one, following the audio as it changes until the
-// viewer picks; and their cue files — WebVTT, or SRT (a .srt sidecar is
+// are labelled by language name; one comes on by itself only when the audio
+// is not in the viewer's language, following the audio as it changes until
+// the viewer picks. The foreign-language parts - a forced track - stand in no
+// list (change 12.C4): whatever says a track is one counts (chino-api's
+// forced, the stream's flag, a label or name), and they are on whenever no
+// listed subtitle is, Off included, in the language of the audio that plays
+// (subtitleOn). The cue files — WebVTT, or SRT (a .srt sidecar is
 // served as SRT even at its .vtt url) — are parsed here for the player's own
 // overlay. Pure: subtitles.test.ts runs it under node --test.
 
@@ -178,7 +181,6 @@ export interface LabelInput {
   lang?: string;
   /** What the server calls the track: katalog's label, an embedded stream's title. */
   title?: string;
-  forced?: boolean;
 }
 
 /** Server labels that say nothing about a track beyond "it is subtitles". */
@@ -223,21 +225,15 @@ function baseLabel(track: LabelInput): string {
   const lang = normalizeLanguage(track.lang);
   const name = languageName(track.lang);
   const qualifier = qualifierOf(track.title, lang, name);
-  const forced = !!track.forced && !/forced/i.test(qualifier);
-  if (!name) {
-    // No language: the server's own name for the track is the best there is.
-    const own = qualifier || 'Unknown';
-    return forced ? `${own} (Forced)` : own;
-  }
-  const extras = [qualifier, forced ? 'Forced' : ''].filter(Boolean);
-  return extras.length ? `${name} (${extras.join(', ')})` : name;
+  // No language: the server's own name for the track is the best there is.
+  if (!name) return qualifier || 'Unknown';
+  return qualifier ? `${name} (${qualifier})` : name;
 }
 
 /**
  * The labels a subtitle menu shows: the language by name — "English",
- * "German" — with what the server's label adds ("English (SDH)") and
- * "(Forced)" for a forced track. Two tracks that would read the same are
- * numbered: "English", "English 2".
+ * "German" — with what the server's label adds ("English (SDH)"). Two tracks
+ * that would read the same are numbered: "English", "English 2".
  */
 export function subtitleLabels(tracks: readonly LabelInput[]): string[] {
   const seen = new Map<string, number>();
@@ -267,12 +263,28 @@ export interface SidecarSubtitle {
   url?: string;
 }
 
-/** Does a server label call its track forced — "Forced", "English
- *  (Forced)", "eng.forced" — and not "Non-forced"? The rule the packager
- *  reads a source's titles by. */
+// What a label may say of a forced subtitle: "forced" in any form ("English
+// (Forced)", "EnglishForced", "eng.forced") but a negated one ("Non-forced",
+// "not forced", "unforced", "Forced: No"), "enforced" or "reinforced";
+// "foreign parts only", "foreign-language parts", "foreign only" - not where
+// the foreign parts come with the rest ("incl. foreign parts"). The same
+// words in every app. No lookbehind (the oldest TVs' engine cannot parse
+// one): what stands before a match is looked at on its own.
+const FORCED_WORDS =
+  /forced(?!\s*[:=]\s*(?:no|false)\b)|foreign(?:(?:[ -]language)? parts(?: only)?| only)(?![A-Za-z])/gi;
+const NOT_FORCED_BEFORE = /(\bnon[ _-]?|\bnot[ _-]|\bno[ _-]|\bun|en|rein)$/i;
+const NOT_FOREIGN_BEFORE = /([A-Za-z]|\bincl\.? |\binc\. |\bincluding |\bwith |\bplus )$/i;
+
+/** Does a label call its track forced? */
 export function saysForced(label: string | null | undefined): boolean {
   const t = label ?? '';
-  return /\bforced\b/i.test(t) && !/\b(non|not|no|un)[- ]?forced\b/i.test(t);
+  // exec in a loop: the oldest TVs have no matchAll of their own.
+  FORCED_WORDS.lastIndex = 0;
+  for (let m = FORCED_WORDS.exec(t); m; m = FORCED_WORDS.exec(t)) {
+    const not = /^forced/i.test(m[0]) ? NOT_FORCED_BEFORE : NOT_FOREIGN_BEFORE;
+    if (!not.test(t.slice(0, m.index))) return true;
+  }
+  return false;
 }
 
 /** A subtitle stream /play/info lists in subtitle_tracks. ffprobe's rows for
@@ -283,6 +295,8 @@ export interface EmbeddedSubtitle {
   codec?: string;
   language?: string;
   title?: string;
+  /** What the stream is called, where it has no title. */
+  name?: string;
   default?: boolean;
   forced?: boolean;
 }
@@ -341,11 +355,37 @@ export function buildSubtitleTracks(o: {
       url: o.resolve(`/api/v1/items/${encodeURIComponent(o.itemId)}/play/subtitles/${t.index}.vtt`),
       format: 'webvtt',
       default: !!t.default,
-      forced: !!t.forced,
+      forced: !!t.forced || saysForced(t.title) || saysForced(t.name),
     });
   }
-  const labels = subtitleLabels(raw.map((r) => ({ lang: r.lang, title: r.title, forced: r.forced })));
-  return raw.map(({ title: _title, ...track }, i) => ({ ...track, label: labels[i] }));
+  // The listed tracks and the foreign-language parts are named apart, so that
+  // no number in the menu counts a track it does not show.
+  const listed = raw.filter((r) => !r.forced);
+  const parts = raw.filter((r) => r.forced);
+  const labels = new Map<(typeof raw)[number], string>();
+  for (const group of [listed, parts]) {
+    subtitleLabels(group).forEach((label, i) => labels.set(group[i], label));
+  }
+  return raw.map((r) => {
+    const { title: _title, ...track } = r;
+    return { ...track, label: labels.get(r) ?? '' };
+  });
+}
+
+/** The tracks the menu lists: every one but the foreign-language parts. */
+export function listedTracks(tracks: readonly PlayerSubtitle[]): PlayerSubtitle[] {
+  return tracks.filter((t) => !t.forced);
+}
+
+/** The languages a title's screen names, each once: those of the subtitles the
+ *  player's menu would list. A language with foreign-language parts alone is
+ *  not one. */
+export function subtitleLanguageNames(subtitles: readonly { lang?: string; label?: string; forced?: boolean }[]): string[] {
+  const names = subtitles
+    .filter((s) => !s.forced && !saysForced(s.label))
+    .map((s) => languageName(s.lang) || s.label || '')
+    .filter(Boolean);
+  return Array.from(new Set(names));
 }
 
 /** An audio track as /play/info lists it (audio_tracks). */
@@ -369,14 +409,14 @@ export function playingAudioLanguage(
 }
 
 /**
- * The full subtitle on by default, or null for none. None unless the audio is
- * in another language than the viewer's: with a preferred language set and
- * audio known to be in a different one, the first full (not forced) track in
- * the preferred language. A forced track only covers foreign-language lines
- * of the original audio, so it is no subtitle for a whole foreign soundtrack
- * (where none comes on, autoSubtitle puts the forced one on). A server's
- * "default" flag is not followed: a foreign track marked default would
- * otherwise switch itself on.
+ * The listed subtitle that comes on by itself, or null for none. None unless
+ * the audio is in another language than the viewer's: with a preferred
+ * language set and audio known to be in a different one, the first full (not
+ * forced) track in the preferred language. A forced track only covers
+ * foreign-language lines of the original audio, so it is no subtitle for a
+ * whole foreign soundtrack, and it is not chosen: it is on by itself
+ * (subtitleOn). A server's "default" flag is not followed: a foreign track
+ * marked default would otherwise switch itself on.
  */
 export function pickDefaultSubtitle(
   tracks: readonly PlayerSubtitle[],
@@ -408,37 +448,39 @@ export function pickForcedSubtitle(
   return (forced.find((t) => subtitleKind(t.format) === 'text') ?? forced[0])?.id ?? null;
 }
 
-/**
- * The subtitle on by itself, or null for off: the full track in the viewer's
- * language when the audio is in another (pickDefaultSubtitle); where that
- * puts none on — the audio in the viewer's language, no subtitle language
- * set, no full track in it — the forced track in the audio's language
- * (pickForcedSubtitle).
- */
-export function autoSubtitle(
-  tracks: readonly PlayerSubtitle[],
-  o: { audioLang?: string; preferredLang?: string },
-): string | null {
-  return pickDefaultSubtitle(tracks, o) ?? pickForcedSubtitle(tracks, o.audioLang);
+/** The listed subtitle that is on: `id`, where the menu lists it. One the
+ *  title no longer has, after a reload, is none. */
+export function listedOn(tracks: readonly PlayerSubtitle[], id: string | null): string | null {
+  return tracks.some((t) => t.id === id && !t.forced) ? id : null;
 }
 
-/** The subtitle on screen, and who chose it. */
+/** The track on screen for audio in `audioLang`: the listed subtitle `id`,
+ *  else that audio's foreign-language parts, Off or not; null for none. */
+export function subtitleOn(
+  tracks: readonly PlayerSubtitle[],
+  id: string | null,
+  audioLang: string | null | undefined,
+): string | null {
+  return listedOn(tracks, id) ?? pickForcedSubtitle(tracks, audioLang);
+}
+
+/** The listed subtitle chosen, and who chose it. */
 export interface SubtitleChoice {
-  /** The track on screen; null for off. */
+  /** The listed track; null for Off. */
   id: string | null;
   /** The viewer picked it in the menu, Off as well: it stays for the
-   *  session. Else the rules chose it (autoSubtitle), and it follows the
-   *  audio. */
+   *  session. Else the rules chose it (pickDefaultSubtitle), and it follows
+   *  the audio. */
   picked: boolean;
 }
 
 /**
- * The subtitle once the audio plays in `audioLang` — the language of the
- * track the engine plays, again whenever another one plays: the rules'
- * choice for that language (autoSubtitle), so a forced track follows the
- * audio from one language to the next. One the viewer picked, a track or
- * Off, stays, whatever the audio; audio whose language is not known changes
- * nothing. The same choice, not a copy, when nothing changes.
+ * The choice once the audio plays in `audioLang` — the language of the track
+ * the engine plays, again whenever another one plays: the rules' listed
+ * subtitle for that language (pickDefaultSubtitle). One the viewer picked, a
+ * track or Off, stays, whatever the audio; audio whose language is not known
+ * changes nothing. The same choice, not a copy, when nothing changes. The
+ * foreign-language parts follow the audio whatever the choice (subtitleOn).
  */
 export function subtitleForAudio(
   choice: SubtitleChoice,
@@ -446,7 +488,7 @@ export function subtitleForAudio(
   o: { audioLang?: string; preferredLang?: string },
 ): SubtitleChoice {
   if (choice.picked || !normalizeLanguage(o.audioLang)) return choice;
-  const id = autoSubtitle(tracks, o);
+  const id = pickDefaultSubtitle(tracks, o);
   return id === choice.id ? choice : { id, picked: false };
 }
 

@@ -4,10 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  autoSubtitle,
   buildSubtitleTracks,
   cueTextAt,
   languageName,
+  listedOn,
+  listedTracks,
   normalizeLanguage,
   parseSubtitleCues,
   pickDefaultSubtitle,
@@ -16,6 +17,8 @@ import {
   saysForced,
   subtitleForAudio,
   subtitleLabels,
+  subtitleLanguageNames,
+  subtitleOn,
   type SubtitleChoice,
 } from './subtitles.ts';
 
@@ -66,21 +69,10 @@ test('what a server label adds is kept beside the language', () => {
   );
 });
 
-test('a forced track says so, once', () => {
-  assert.deepEqual(
-    subtitleLabels([
-      { lang: 'en', forced: true },
-      { lang: 'en', title: 'Forced', forced: true },
-      { lang: 'en', title: 'English (SDH)', forced: true },
-    ]),
-    ['English (Forced)', 'English (Forced) 2', 'English (SDH, Forced)'],
-  );
-});
-
 test('a track without a language goes by its own name, else Unknown', () => {
   assert.deepEqual(
-    subtitleLabels([{ title: 'Signs & Songs' }, {}, { lang: 'und', title: 'Subtitles' }, { forced: true }, { lang: 'und', title: 'und' }]),
-    ['Signs & Songs', 'Unknown', 'Unknown 2', 'Unknown (Forced)', 'Unknown 3'],
+    subtitleLabels([{ title: 'Signs & Songs' }, {}, { lang: 'und', title: 'Subtitles' }, { lang: 'und', title: 'und' }]),
+    ['Signs & Songs', 'Unknown', 'Unknown 2', 'Unknown 3'],
   );
 });
 
@@ -150,22 +142,100 @@ const titleTracks = [
   track('de', 'de', { format: 'webvtt' }),
 ];
 
-test("the audio in the viewer's language: the forced track in it comes on", () => {
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'eng', preferredLang: 'en' }), 'en-forced');
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'ger', preferredLang: 'de' }), 'de-forced');
-  // No full track in the viewer's language either: the forced one in the
-  // audio's.
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'de', preferredLang: 'fr' }), 'de-forced');
+/** What a title starts with: the rules' listed subtitle, else the parts. */
+const plays = (tracks: typeof titleTracks, o: { audioLang?: string; preferredLang?: string }) =>
+  subtitleOn(tracks, pickDefaultSubtitle(tracks, o), o.audioLang);
+
+test("the audio in the viewer's language: the parts in it are on", () => {
+  assert.equal(plays(titleTracks, { audioLang: 'eng', preferredLang: 'en' }), 'en-forced');
+  assert.equal(plays(titleTracks, { audioLang: 'ger', preferredLang: 'de' }), 'de-forced');
+  // No full track in the viewer's language either: the parts in the audio's.
+  assert.equal(plays(titleTracks, { audioLang: 'de', preferredLang: 'fr' }), 'de-forced');
 });
 
-test('no subtitle language set (Off in Settings): the forced track still comes on', () => {
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'de' }), 'de-forced');
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'en-US', preferredLang: '' }), 'en-forced');
+test('no subtitle language set (Off in Settings): the parts are still on', () => {
+  assert.equal(plays(titleTracks, { audioLang: 'de' }), 'de-forced');
+  assert.equal(plays(titleTracks, { audioLang: 'en-US', preferredLang: '' }), 'en-forced');
 });
 
-test("audio in another language than the viewer's: the full track, not a forced one", () => {
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'de', preferredLang: 'en' }), 'en');
-  assert.equal(autoSubtitle(titleTracks, { audioLang: 'eng', preferredLang: 'de' }), 'de');
+test("audio in another language than the viewer's: the full track, not the parts", () => {
+  assert.equal(plays(titleTracks, { audioLang: 'de', preferredLang: 'en' }), 'en');
+  assert.equal(plays(titleTracks, { audioLang: 'eng', preferredLang: 'de' }), 'de');
+});
+
+test('12.C4: the menu lists no foreign-language parts, whatever says they are', () => {
+  const tracks = buildSubtitleTracks({
+    itemId: 'm1',
+    sidecars: [
+      { id: 'full', lang: 'en' },
+      { id: 'flag', lang: 'en', forced: true },
+      { id: 'said', lang: 'en', label: 'English (Foreign parts only)' },
+      { id: 'sdh', lang: 'en', label: 'SDH Forced' },
+    ],
+    embedded: [
+      { index: 0, codec: 'subrip', language: 'eng', forced: true },
+      { index: 1, codec: 'subrip', language: 'eng', title: 'Forced' },
+      { index: 2, codec: 'subrip', language: 'eng', name: 'eng.forced' },
+      { index: 3, codec: 'subrip', language: 'eng' },
+    ],
+    resolve: (path) => path,
+    pgs: false,
+  });
+  // The numbers count the listed tracks alone.
+  assert.deepEqual(
+    listedTracks(tracks).map((t) => [t.id, t.label]),
+    [['full', 'English'], ['emb-3', 'English 2']],
+  );
+});
+
+test('12.C4: a listed subtitle replaces the parts, and Off brings them back', () => {
+  assert.equal(subtitleOn(titleTracks, 'de', 'en'), 'de');
+  assert.equal(subtitleOn(titleTracks, null, 'en'), 'en-forced');
+  assert.equal(subtitleOn(titleTracks, null, 'de'), 'de-forced', 'they follow the audio');
+  assert.equal(subtitleOn(titleTracks, null, 'fr'), null, 'none in French');
+});
+
+test('12.C4: a chosen subtitle the title no longer has is none, and the parts are on', () => {
+  assert.equal(listedOn(titleTracks, 'gone'), null);
+  assert.equal(subtitleOn(titleTracks, 'gone', 'en'), 'en-forced');
+  // Parts are no listed subtitle, so the menu marks Off.
+  assert.equal(listedOn(titleTracks, 'en-forced'), null);
+  assert.equal(listedOn(titleTracks, 'en'), 'en');
+});
+
+test('12.C4: a track for the hard of hearing that says forced is one for the parts', () => {
+  const tracks = [track('en-sdh', 'en', { forced: true, label: 'English (SDH)' })];
+  assert.deepEqual(listedTracks(tracks), []);
+  assert.equal(plays(tracks, { audioLang: 'ja', preferredLang: 'en' }), null);
+  assert.equal(plays(tracks, { audioLang: 'en' }), 'en-sdh');
+});
+
+test("12.C4: the setting's language with parts only and audio in another: the audio's parts, else none", () => {
+  const germanParts = track('de-forced', 'de', { forced: true });
+  const japaneseParts = track('ja-forced', 'ja', { forced: true });
+  assert.equal(plays([germanParts], { audioLang: 'ja', preferredLang: 'de' }), null);
+  assert.equal(plays([germanParts, japaneseParts], { audioLang: 'ja', preferredLang: 'de' }), 'ja-forced');
+});
+
+test('12.C4: of two parts in the language, text before a picture, then the order; the region is ignored', () => {
+  const pgs = track('a', 'en', { forced: true, format: 'pgs' });
+  const first = track('b', 'en-GB', { forced: true, format: 'webvtt' });
+  const second = track('c', 'en', { forced: true, format: 'srt' });
+  assert.equal(subtitleOn([pgs, first, second], null, 'en-US'), 'b');
+  assert.equal(subtitleOn([pgs, second, first], null, 'eng'), 'c');
+});
+
+test('12.C4: a title screen names no language it has the parts alone in', () => {
+  assert.deepEqual(
+    subtitleLanguageNames([
+      { lang: 'eng' },
+      { lang: 'en' },
+      { lang: 'de', forced: true },
+      { lang: 'fr', label: 'Forced' },
+      { lang: 'es', label: 'Non-forced' },
+    ]),
+    ['English', 'Spanish'],
+  );
 });
 
 test('text before an image: a forced PGS track only where no forced text one is', () => {
@@ -177,29 +247,26 @@ test('text before an image: a forced PGS track only where no forced text one is'
 test("none: no forced track in the audio's language, or the audio's language not known", () => {
   assert.equal(pickForcedSubtitle(titleTracks, 'fr'), null);
   for (const lang of ['und', 'zxx', '', undefined]) assert.equal(pickForcedSubtitle(titleTracks, lang), null, String(lang));
-  // A forced track is the audio's language's, not the viewer's.
+  // The parts are the audio's language's, not the viewer's.
   const englishForced = [track('en-forced', 'en', { forced: true })];
-  assert.equal(autoSubtitle(englishForced, { audioLang: 'ja', preferredLang: 'en' }), null);
-  assert.equal(autoSubtitle([track('en', 'en'), track('de', 'de')], { audioLang: 'en', preferredLang: 'en' }), null);
+  assert.equal(plays(englishForced, { audioLang: 'ja', preferredLang: 'en' }), null);
+  assert.equal(plays([track('en', 'en'), track('de', 'de')], { audioLang: 'en', preferredLang: 'en' }), null);
 });
 
-test("the rules' subtitle follows the audio from one language to the next", () => {
-  const follow = (c: SubtitleChoice, audioLang: string, preferredLang?: string) =>
-    subtitleForAudio(c, titleTracks, { audioLang, preferredLang });
-  let c: SubtitleChoice = { id: autoSubtitle(titleTracks, { audioLang: 'en' }), picked: false };
-  assert.equal(c.id, 'en-forced');
-  c = follow(c, 'de');
-  assert.deepEqual(c, { id: 'de-forced', picked: false });
-  c = follow(c, 'fr');
-  assert.deepEqual(c, { id: null, picked: false }, 'none in French');
-  c = follow(c, 'eng');
-  assert.deepEqual(c, { id: 'en-forced', picked: false });
+test("the rules' subtitle follows the audio from one language to the next, the parts under it", () => {
+  const follow = (c: SubtitleChoice, audioLang: string) =>
+    subtitleForAudio(c, titleTracks, { audioLang, preferredLang: 'en' });
+  const on = (c: SubtitleChoice, audioLang: string) => subtitleOn(titleTracks, c.id, audioLang);
+  let c: SubtitleChoice = { id: pickDefaultSubtitle(titleTracks, { audioLang: 'en', preferredLang: 'en' }), picked: false };
+  assert.equal(on(c, 'en'), 'en-forced');
   assert.equal(follow(c, 'en'), c, 'the same language: the same choice');
-  // With a subtitle language: the full track while the audio is another's.
-  c = follow(c, 'de', 'en');
+  // The full track while the audio is another's.
+  c = follow(c, 'de');
   assert.deepEqual(c, { id: 'en', picked: false });
-  c = follow(c, 'en', 'en');
-  assert.deepEqual(c, { id: 'en-forced', picked: false });
+  assert.equal(on(c, 'de'), 'en');
+  c = follow(c, 'en');
+  assert.deepEqual(c, { id: null, picked: false });
+  assert.equal(on(c, 'en'), 'en-forced');
 });
 
 test("the viewer's pick stays for the session, Off as well, whatever the audio", () => {
@@ -211,7 +278,7 @@ test("the viewer's pick stays for the session, Off as well, whatever the audio",
 });
 
 test('audio whose language is not known changes nothing', () => {
-  const c: SubtitleChoice = { id: 'en-forced', picked: false };
+  const c: SubtitleChoice = { id: 'en', picked: false };
   for (const lang of ['und', 'mul', '']) assert.equal(subtitleForAudio(c, titleTracks, { audioLang: lang }), c, lang);
 });
 
@@ -234,12 +301,19 @@ test('a sidecar the server calls forced is forced, by its flag or its label', ()
     tracks.map((t) => [t.id, t.forced]),
     [['a', true], ['b', true], ['c', true], ['d', false], ['e', false], ['f', true]],
   );
-  assert.deepEqual(tracks.slice(0, 2).map((t) => t.label), ['English (Forced)', 'English (Forced) 2']);
   // A sidecar labelled Forced is no full subtitle for a foreign soundtrack.
   assert.equal(pickDefaultSubtitle(tracks, { audioLang: 'ja', preferredLang: 'en' }), 'd');
-  assert.equal(autoSubtitle(tracks, { audioLang: 'de' }), 'f');
-  for (const label of ['SDH Forced', 'forced narrative']) assert.equal(saysForced(label), true, label);
-  for (const label of ['not forced', 'Unforced', 'Reinforced', 'English', '', undefined]) {
+  assert.equal(subtitleOn(tracks, null, 'de'), 'f');
+  for (const label of [
+    'SDH Forced', 'forced narrative', 'EnglishForced', 'foreign parts only', 'Foreign-language parts', 'foreign only',
+    'Forced: yes',
+  ]) {
+    assert.equal(saysForced(label), true, label);
+  }
+  for (const label of [
+    'not forced', 'no forced', 'Non-forced', 'Unforced', 'Reinforced', 'Enforced', 'Forced: No', 'Forced=false',
+    'incl. foreign parts', 'with foreign parts', 'English', '', undefined,
+  ]) {
     assert.equal(saysForced(label), false, String(label));
   }
 });
@@ -275,7 +349,7 @@ test('the track list: sidecars, then embedded text streams, each loadable', () =
       ['s1', 'English', 'webvtt', 'https://h/api/v1/play/subs/s1.vtt?stream=t'],
       ['s2', 'German', 'srt', 'https://h/api/v1/play/subs/s2.vtt?stream=t'],
       ['s5', 'Spanish', 'webvtt', 'https://h/api/v1/play/subs/s5.vtt?stream=t'],
-      ['emb-0', 'Japanese (Forced)', 'webvtt', 'https://h/api/v1/items/m1/play/subtitles/0.vtt?stream=t'],
+      ['emb-0', 'Japanese', 'webvtt','https://h/api/v1/items/m1/play/subtitles/0.vtt?stream=t'],
     ],
   );
   assert.equal(tracks[3].forced, true);
