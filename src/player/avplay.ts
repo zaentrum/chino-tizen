@@ -415,7 +415,8 @@ export class AvplayEngine implements ChinoPlayer {
       onbufferingstart: () => this.emit('buffering'),
       onbufferingprogress: () => { /* progress %, no overlay update needed */ },
       onbufferingcomplete: () => {
-        this.emit('playing');
+        // A seek in a paused play buffers too: it is still paused after it.
+        this.emit(this.paused() ? 'paused' : 'playing');
         if (!this.firstFrameFired) this.firstFrame();
         this.applyPendingAudio();
       },
@@ -440,6 +441,10 @@ export class AvplayEngine implements ChinoPlayer {
       },
     };
     try { api.setListener(listener); } catch { /* ignore */ }
+  }
+
+  private paused(): boolean {
+    try { return this.api?.getState() === 'PAUSED'; } catch { return false; }
   }
 
   // The first frame of a load. getTotalTrackInfo is documented in READY only

@@ -788,6 +788,9 @@ function Player({
   // update).
   const firstFrameRef = useRef(false);
   const pausedRef = useRef(true);
+  // The play is paused: the countdown before a skip stands. Not so while it
+  // waits for its stream or hasn't started (pausedRef says paused then too).
+  const stoodRef = useRef(false);
   // Where the remote's next seek starts from (@/lib/seek): the target of the
   // seek in flight, until the engine reports the playhead there. AVPlay
   // reports it on its playback tick only, never while paused, so right after
@@ -914,6 +917,7 @@ function Player({
     });
     const offPlaying = player.on('playing', () => {
       pausedRef.current = false;
+      stoodRef.current = false;
       // A session that ended while the viewer was paused is opened again.
       session?.resume();
       setHalted(false);
@@ -922,6 +926,7 @@ function Player({
     });
     const offPaused = player.on('paused', () => {
       pausedRef.current = true;
+      stoodRef.current = true;
       setHalted(true);
       setPlaying(false);
     });
@@ -1453,6 +1458,8 @@ function Player({
     }
     setSkipCountdown(Math.max(1, settings.skipCountdownSec));
     const id = window.setInterval(() => {
+      // Paused, it stands at the second it is at.
+      if (stoodRef.current) return;
       setSkipCountdown((n) => {
         if (n == null) return n;
         if (n <= 1) {

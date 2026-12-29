@@ -24,6 +24,8 @@ declare global {
       time(ms: number): void;
       /** The stream waits for data. */
       buffering(): void;
+      /** The TV's player plays on by itself, with no key of the remote. */
+      resume(): void;
       /** The stream fails: AVPlay's onerror, which says no status. */
       fail(): void;
       /** The stream reached its end. */
@@ -45,6 +47,7 @@ export async function installAvplay(page: Page): Promise<void> {
       oncurrentplaytime?: (ms: number) => void;
       onerror?: (err: string) => void;
       onstreamcompleted?: () => void;
+      onevent?: (type: string) => void;
     };
     let listener: Listener | null = null;
     let state = 'NONE';
@@ -109,6 +112,10 @@ export async function installAvplay(page: Page): Promise<void> {
         listener?.oncurrentplaytime?.(ms);
       },
       buffering: () => listener?.onbufferingstart?.(),
+      resume: () => {
+        state = 'PLAYING';
+        listener?.onevent?.('PLAYER_MSG_RESUME_DONE');
+      },
       fail: () => listener?.onerror?.('PLAYER_ERROR_CONNECTION_FAILED'),
       end: () => listener?.onstreamcompleted?.(),
     };
