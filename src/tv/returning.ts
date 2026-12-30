@@ -1,11 +1,13 @@
 // The way back: BACK returns to a screen as it was left, with the focus on
 // the card that was opened. A screen is drawn anew when BACK returns to it,
 // so what it needs for that is kept with its entry in the history - the
-// focusKey of the card, and for search its words - for the account that left
-// it alone: another account chosen meanwhile comes back to a fresh screen.
+// focusKey of the card, for search its words, for a screen of rows where the
+// card stood and what was shown - for the account that left it alone: another
+// account chosen meanwhile comes back to a fresh screen.
 import { authStore } from '@/auth/session';
 import { navigate } from '@/router';
 import { GROUP_WITHIN_MS, type FollowedRows } from '@/lib/contributionContent';
+import { cardKey, type CardPlace } from '@/lib/returnCard';
 import { GROUP_AFTER_KEY_MS } from '@/lib/searchGroups';
 import { focusKey, focusedKey } from './focus';
 
@@ -24,6 +26,11 @@ export interface Left {
   rows?: FollowedRows;
   /** Search's words. */
   words?: string;
+  /** Where the opened card stood, on a screen of rows of cards. */
+  card?: CardPlace;
+  /** What such a screen showed, to show again: a grid's filters, the list
+   *  that was opened. */
+  view?: { genre?: string; sort?: string; openId?: string };
 }
 
 interface Kept extends Left {
@@ -50,7 +57,14 @@ export function keepHere(left: Left): void {
 /** Opens `path` from the card that has the focus: BACK gives it the focus
  *  back. */
 export function openFrom(path: string): void {
-  keepHere({ focus: focusedKey() ?? undefined });
+  keepHere({ focus: focusedKey() ?? undefined, card: undefined, view: undefined });
+  navigate(path);
+}
+
+/** Opens `path` from the card of title `id`, at place `at` of its row: BACK
+ *  gives it the focus back (@/tv/useReturnToCard). */
+export function openCard(path: string, row: string, id: string, at: number, view?: Left['view']): void {
+  keepHere({ focus: cardKey(row, id), card: { row, at }, view });
   navigate(path);
 }
 
@@ -62,12 +76,19 @@ export function openFrom(path: string): void {
  * is asked for again) - the screen keeps the focus meanwhile; 'none' where no
  * card is to have it back - none was opened, it doesn't come any more, or the
  * person moved the focus meanwhile, and it stays where they moved it.
+ * `where` names the card that is to have it, where that may be another one
+ * than was opened; null for none.
  */
-export function giveBack(mayCome: boolean, mayGive: () => boolean): 'back' | 'waiting' | 'none' {
+export function giveBack(
+  mayCome: boolean,
+  mayGive: () => boolean,
+  where: (focus: string) => string | null = (focus) => focus,
+): 'back' | 'waiting' | 'none' {
   const { focus } = leftHere();
   if (!focus) return 'none';
-  const back = mayGive() && focusKey(focus);
+  const to = mayGive() ? where(focus) : null;
+  const back = to !== null && focusKey(to);
   if (!back && mayCome && mayGive()) return 'waiting';
-  keepHere({ focus: undefined });
+  keepHere({ focus: undefined, card: undefined, view: undefined });
   return back ? 'back' : 'none';
 }

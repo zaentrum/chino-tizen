@@ -38,9 +38,12 @@ import { Frame } from '@/components/Frame';
 import FocusableCard from '@/components/FocusableCard';
 import { FocusHold } from '@/components/FocusHold';
 import Spinner from '@/components/Spinner';
-import { focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, back, useRoute } from '@/router';
+import { leftHere, openCard } from '@/tv/returning';
+import { useReturnToCard } from '@/tv/useReturnToCard';
+import { cardKey } from '@/lib/returnCard';
+import { back, useRoute } from '@/router';
 import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
 
@@ -61,6 +64,9 @@ const SORTS: SortOption[] = [
   { label: 'A–Z', key: 'title' },
 ];
 const DEFAULT_SORT = SORTS[0].key;
+
+// The grid is one row of cards to the way back (@/tv/useReturnToCard).
+const GRID = 'browse';
 
 // Fallback genre chips while the catalogue's genres (GET /genres) are not in,
 // or when that call fails. Kept short and neutral.
@@ -95,8 +101,9 @@ export default function BrowseScreen(): JSX.Element {
   const { heading, noun } = typeLabels(type);
 
   // Active filters. `sort` defaults to Recommended; `genre` undefined === "All".
-  const [sort, setSort] = useState<string>(DEFAULT_SORT);
-  const [genre, setGenre] = useState<string | undefined>(undefined);
+  // BACK from a title's page finds them as they were left.
+  const [sort, setSort] = useState<string>(() => leftHere().view?.sort ?? DEFAULT_SORT);
+  const [genre, setGenre] = useState<string | undefined>(() => leftHere().view?.genre);
 
   // Accumulated grid + paging state. `offset` is the next page's offset; `more`
   // is true while the last page came back full (so another may exist).
@@ -212,6 +219,20 @@ export default function BrowseScreen(): JSX.Element {
     setGenre(g);
   };
 
+  // BACK from a title's page: the focus goes back to its card. A card past the
+  // first page has its pages loaded again, the focus on the last card there is
+  // meanwhile.
+  const wantedAt = leftHere().card?.at ?? 0;
+  const returning = useReturnToCard(
+    status === 'ready' || status === 'paging',
+    () => ({ ids: items.map((item) => item.id), coming: more && wantedAt >= items.length }),
+    () => items.length > 0 && focusKey(cardKey(GRID, items[items.length - 1].id)),
+  );
+  const pageOn = returning && status === 'ready' && more && wantedAt >= items.length;
+  useEffect(() => {
+    if (pageOn) loadMore();
+  }, [pageOn, loadMore]);
+
   // Index from which a card's onFocus should prefetch the next page — focusing
   // anything in the final row band kicks the load before the user hits bottom.
   const prefetchFrom = Math.max(0, items.length - LIMIT / 3);
@@ -265,12 +286,14 @@ export default function BrowseScreen(): JSX.Element {
                   streamToken={streamToken}
                   // Land focus on the first card after a fresh load so DOWN
                   // from the chip rows / a screen entry has somewhere to go.
-                  autoFocus={i === 0}
+                  // On the way back the card that was opened takes it instead.
+                  autoFocus={i === 0 && !returning}
+                  focusKey={cardKey(GRID, item.id)}
                   // Focusing a card near the end pulls the next page — the
                   // TV-native equivalent of web's IntersectionObserver
                   // sentinel (the focus engine does no scroll observation).
                   onFocus={i >= prefetchFrom ? loadMore : undefined}
-                  onEnter={() => navigate(`/detail/${item.id}`)}
+                  onEnter={() => openCard(`/detail/${item.id}`, GRID, item.id, i, { genre, sort })}
                 />
               ))}
             </div>

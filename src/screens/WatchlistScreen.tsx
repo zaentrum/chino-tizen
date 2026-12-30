@@ -37,7 +37,10 @@ import { Spinner } from '@/components/Spinner';
 import KeyboardOverlay from '@/components/KeyboardOverlay';
 import { focusKey, focusedKey, showFocused, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
-import { navigate, back } from '@/router';
+import { leftHere, openCard } from '@/tv/returning';
+import { useReturnToCard } from '@/tv/useReturnToCard';
+import type { CardsNow } from '@/lib/returnCard';
+import { back } from '@/router';
 import { appNetwork, useNetworkConnected, useReloadOnReturn } from '@/state/network';
 import { EmptyState } from '@/components/EmptyState';
 import { TRY_AGAIN } from '@/lib/contributionContent';
@@ -89,6 +92,9 @@ function useRowMemory(): { note: (rowId: string, key: string) => () => void } {
 
 type RowNote = (rowId: string, key: string) => () => void;
 
+/** Opens the title page of the card at place `at` of row `row`. */
+type OpenCard = (row: string, item: Item, at: number) => void;
+
 /** A list plus the items it holds (hydrated). `loading` is true while the
  *  per-list items fetch is in flight (the meta arrives first). */
 interface ListEntry {
@@ -139,6 +145,25 @@ function loadingFailed(entry: ListEntry, cause: Cause): ListEntry {
   return { ...entry, parts: { movies: part(parts.movies), shows: part(parts.shows) } };
 }
 
+/** A row of cards of these lists as it is drawn now, by the name its cards'
+ *  focus keys begin with: a list's id, one of its two rows with movies and
+ *  shows apart, and in the opened list either behind MORE. */
+function cardsOfRow(entries: ListEntry[], row: string): CardsNow {
+  const more = row.indexOf(MORE) === 0;
+  const [listId, kind] = (more ? row.slice(MORE.length) : row).split('|');
+  const entry = entries.find((e) => e.list.id === listId);
+  // The hub's rows are capped, the opened list's are not.
+  const shown = (items: Item[]) => (more ? items : items.slice(0, HUB_SHELF_CAP)).map((item) => item.id);
+  if (!entry) return { ids: [], coming: false };
+  // A row that is loading, or couldn't load and is tried again, may still fill.
+  if (!kind) return { ids: shown(entry.items), coming: entry.loading || !!entry.failed };
+  if (!entry.parts) return { ids: [], coming: false };
+  const part = kind === 'movies' ? entry.parts.movies : entry.parts.shows;
+  // Neither row is drawn before the movies are there.
+  const drawn = !kindRowsShown(entry.parts.movies, entry.parts.shows).loading;
+  return { ids: drawn ? shown(part.items) : [], coming: !drawn || part.state !== 'ready' };
+}
+
 /** Whether a list came with nothing in it. */
 function isEmptyList({ items, loading, failed, parts }: ListEntry): boolean {
   if (parts) return [parts.movies, parts.shows].every((p) => p.state === 'ready' && p.items.length === 0);
@@ -168,8 +193,11 @@ export default function WatchlistScreen(): JSX.Element {
   const [listsFailed, setListsFailed] = useState<Cause | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
-  // null = hub; a list id = that list's MORE (full-grid) view.
-  const [openId, setOpenId] = useState<string | null>(null);
+  // null = hub; a list id = that list's MORE (full-grid) view. BACK from a
+  // title's page finds the view it was opened from.
+  const [openId, setOpenId] = useState<string | null>(() => leftHere().view?.openId ?? null);
+  // The list of the card that was opened, for the way back.
+  const [leftList] = useState(() => leftHere().card?.row.replace(MORE, '').split('|')[0]);
   const [overlay, setOverlay] = useState<NameOverlay | null>(null);
   const [name, setName] = useState('');
   // Separate movies and shows: the choice last known on this TV draws the
@@ -425,6 +453,20 @@ export default function WatchlistScreen(): JSX.Element {
     showFocused();
   }, [entries]);
 
+  // BACK from a title's page: the focus goes back to its card. Meanwhile it
+  // stands on back in the opened list, else on the list's name.
+  const returning = useReturnToCard(
+    entries !== null,
+    (row) => cardsOfRow(entries ?? [], row),
+    () =>
+      focusKey(`${MORE}back`) ||
+      focusKey(`${leftList}/name`) ||
+      (!!entries?.[0] && focusKey(`${entries[0].list.id}/name`)) ||
+      focusKey(CREATE_KEY),
+  );
+  const open = (row: string, item: Item, at: number): void =>
+    openCard(`/detail/${item.id}`, row, item.id, at, openId ? { openId } : undefined);
+
   // BACK: from a MORE view return to the hub; from the hub pop the route.
   useRemoteKey(TVKey.BACK, () => {
     if (overlay) {
@@ -510,7 +552,8 @@ export default function WatchlistScreen(): JSX.Element {
             streamToken={streamToken}
             onRetry={tryAgain}
             onBack={() => setOpenId(null)}
-            onSelect={(item) => navigate(`/detail/${item.id}`)}
+            returning={returning}
+            onSelect={open}
             onRename={() => {
               setName(openEntry.list.name);
               setOverlay({ mode: 'rename', list: openEntry.list });
@@ -531,7 +574,8 @@ export default function WatchlistScreen(): JSX.Element {
               setOverlay({ mode: 'create' });
             }}
             onOpenList={(id) => setOpenId(id)}
-            onSelect={(item) => navigate(`/detail/${item.id}`)}
+            returning={returning}
+            onSelect={open}
           />
         )}
       </main>
@@ -551,6 +595,7 @@ function HubView({
   onRetry,
   onNewList,
   onOpenList,
+  returning,
   onSelect,
 }: {
   entries: ListEntry[];
@@ -562,7 +607,9 @@ function HubView({
   onRetry: (at: RowAt) => void;
   onNewList: () => void;
   onOpenList: (id: string) => void;
-  onSelect: (item: Item) => void;
+  /** The focus is on its way back to a card: no list's name takes it. */
+  returning: boolean;
+  onSelect: OpenCard;
 }): JSX.Element {
   // The Watchlist empty and no list of one's own: one state for the page (figure 8.12).
   const nothing =
@@ -603,7 +650,7 @@ function HubView({
               entry={entry}
               note={note}
               streamToken={streamToken}
-              autoFocusFirst={i === 0}
+              autoFocusFirst={i === 0 && !returning}
               onOpen={() => onOpenList(entry.list.id)}
               onSelect={onSelect}
               onRetry={onRetry}
@@ -663,7 +710,7 @@ function ListShelf({
   streamToken?: string;
   autoFocusFirst: boolean;
   onOpen: () => void;
-  onSelect: (item: Item) => void;
+  onSelect: OpenCard;
   onRetry: (at: RowAt) => void;
 }): JSX.Element {
   const { list, items, loading, failed, parts } = entry;
@@ -713,13 +760,13 @@ function ListShelf({
         <EmptyList list={list} size="small" />
       ) : (
         <div className="flex items-stretch space-x-4 overflow-x-hidden py-3">
-          {shelf.map((item) => (
+          {shelf.map((item, i) => (
             <FocusableCard
               key={item.id}
               item={item}
               streamToken={streamToken}
               focusKey={`${list.id}/${item.id}`}
-              onEnter={() => onSelect(item)}
+              onEnter={() => onSelect(list.id, item, i)}
             />
           ))}
           <SeeAllCard onEnter={onOpen} />
@@ -748,7 +795,7 @@ function KindShelf({
   part: KindPart<Item>;
   streamToken?: string;
   onOpen: () => void;
-  onSelect: (item: Item) => void;
+  onSelect: OpenCard;
   onRetry: () => void;
 }): JSX.Element {
   return (
@@ -767,14 +814,14 @@ function KindShelf({
         />
       ) : (
         <div className="flex items-stretch space-x-4 overflow-x-hidden py-3">
-          {part.items.slice(0, HUB_SHELF_CAP).map((item) => (
+          {part.items.slice(0, HUB_SHELF_CAP).map((item, i) => (
             <FocusableCard
               key={item.id}
               item={item}
               streamToken={streamToken}
               focusKey={`${rowId}/${item.id}`}
               onFocus={note(rowId, `${rowId}/${item.id}`)}
-              onEnter={() => onSelect(item)}
+              onEnter={() => onSelect(rowId, item, i)}
             />
           ))}
           <SeeAllCard onEnter={onOpen} focusKey={`${rowId}/see all`} onFocus={note(rowId, `${rowId}/see all`)} />
@@ -872,6 +919,7 @@ function MoreView({
   streamToken,
   onRetry,
   onBack,
+  returning,
   onSelect,
   onRename,
   onDelete,
@@ -880,7 +928,9 @@ function MoreView({
   streamToken?: string;
   onRetry: (at: RowAt) => void;
   onBack: () => void;
-  onSelect: (item: Item) => void;
+  /** The focus is on its way back to a card: back doesn't take it. */
+  returning: boolean;
+  onSelect: OpenCard;
   onRename: () => void;
   onDelete: () => void;
 }): JSX.Element {
@@ -892,7 +942,7 @@ function MoreView({
       {/* Header row: back · title · count · rename / delete actions. The default
           list can be renamed but never deleted (chino-api rejects it anyway). */}
       <div className="mb-6 flex items-center">
-        <HeaderAction icon={<ArrowLeft className="h-5 w-5" />} label="Back" autoFocus focusKey={`${MORE}back`} onEnter={onBack} />
+        <HeaderAction icon={<ArrowLeft className="h-5 w-5" />} label="Back" autoFocus={!returning} focusKey={`${MORE}back`} onEnter={onBack} />
         <h1 className="ml-4 text-3xl font-bold text-text">{list.name}</h1>
         {list.count != null ? <span className="ml-4 text-xl text-muted">· {list.count}</span> : null}
         <div className="ml-auto flex items-center space-x-3">
@@ -936,13 +986,13 @@ function MoreView({
                     />
                   ) : (
                     <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
-                      {part.items.map((item) => (
+                      {part.items.map((item, i) => (
                         <FocusableCard
                           key={item.id}
                           item={item}
                           streamToken={streamToken}
                           focusKey={`${MORE}${rowIdOf(at)}/${item.id}`}
-                          onEnter={() => onSelect(item)}
+                          onEnter={() => onSelect(`${MORE}${rowIdOf(at)}`, item, i)}
                         />
                       ))}
                     </div>
@@ -974,13 +1024,13 @@ function MoreView({
         // the rest of the shell; a wrapping flex track gives the full-grid feel
         // (the focus engine scrolls the focused card into view).
         <div className="flex flex-wrap !-mb-4 !-mr-4 [&>*]:mb-4 [&>*]:mr-4 py-2">
-          {items.map((item) => (
+          {items.map((item, i) => (
             <FocusableCard
               key={item.id}
               item={item}
               streamToken={streamToken}
               focusKey={`${MORE}${list.id}/${item.id}`}
-              onEnter={() => onSelect(item)}
+              onEnter={() => onSelect(`${MORE}${list.id}`, item, i)}
             />
           ))}
         </div>

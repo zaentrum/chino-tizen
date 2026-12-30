@@ -7,19 +7,22 @@
 // hidden (not auto) because focus-driven scrollIntoView does the scrolling —
 // a visible scrollbar would just be 10-foot clutter.
 import type { Item } from '@/api/types';
+import { cardKey } from '@/lib/returnCard';
 import { FocusableCard } from './FocusableCard';
 import { ROW_TITLE } from './cardFaces';
 
 interface MediaRowProps {
   title: string;
   items: Item[];
-  onSelect: (item: Item) => void;
+  /** `at`: the card's place in the row. */
+  onSelect: (item: Item, at: number) => void;
   /** Stream token threaded to each card's poster URL. */
   streamToken?: string;
   /** autoFocus the first card of this row (one row per screen should set it). */
   autoFocusFirst?: boolean;
-  /** Prefix for per-card focusKey so screens can target cards programmatically. */
-  focusKeyPrefix?: string;
+  /** The row's name in its cards' focus keys (@/lib/returnCard), so that a
+   *  screen can give one of them the focus. */
+  row?: string;
   /** The title in the monospace face (home's five rows, 4.C10). */
   mono?: boolean;
 }
@@ -30,7 +33,7 @@ export function MediaRow({
   onSelect,
   streamToken,
   autoFocusFirst = false,
-  focusKeyPrefix,
+  row,
   mono = false,
 }: MediaRowProps) {
   // Empty shelves collapse entirely — same as web's `if (items.length === 0)
@@ -48,8 +51,8 @@ export function MediaRow({
             item={item}
             streamToken={streamToken}
             autoFocus={autoFocusFirst && i === 0}
-            focusKey={focusKeyPrefix ? `${focusKeyPrefix}:${item.id}` : undefined}
-            onEnter={() => onSelect(item)}
+            focusKey={row ? cardKey(row, item.id) : undefined}
+            onEnter={() => onSelect(item, i)}
           />
         ))}
       </div>

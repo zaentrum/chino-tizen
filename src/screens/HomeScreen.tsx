@@ -32,8 +32,10 @@ import { Play, Info, Image as ImageIcon } from 'lucide-react';
 import type { ContinueWatchingItem, Item } from '@/api/types';
 import { api } from '@/api/instance';
 import { resolveSeriesPlay } from '@/api/seriesPlay';
-import { focusFirst, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
+import { focusFirst, focusKey, focusedElement, useFocusable, useRemoteKey } from '@/tv/focus';
 import { TVKey } from '@/tv/keys';
+import { openCard, openFrom } from '@/tv/returning';
+import { useReturnToCard } from '@/tv/useReturnToCard';
 import { navigate } from '@/router';
 import { Frame } from '@/components/Frame';
 import { FocusHold } from '@/components/FocusHold';
@@ -56,6 +58,9 @@ const HERO_ROTATE_MS = 12_000;
 // become an endless scroll; each rail is a single unwatched=false query.
 const GENRE_RAIL_COUNT = 3;
 const GENRE_RAIL_SIZE = 20;
+// The banner's two buttons, by their focus keys.
+const HERO_PLAY = 'home/hero/play';
+const HERO_MORE = 'home/hero/more';
 
 /** One labelled rail of catalogue items (used for the genre shelves). */
 interface GenreRail {
@@ -382,10 +387,6 @@ export default function HomeScreen(): JSX.Element {
     return () => window.clearInterval(id);
   }, [poolSize]);
 
-  const onSelect = useCallback((item: Item) => {
-    navigate(`/detail/${item.id}`);
-  }, []);
-
   // The hero's Play: a movie plays itself; a series plays its episode in
   // progress, else the next one (the series root has nothing to play). The
   // hero pool falls back to recent shows on a small library.
@@ -423,6 +424,35 @@ export default function HomeScreen(): JSX.Element {
   useEffect(() => {
     if (data?.heroPool.length === 0 && focusedElement() === null && contentRef.current) focusFirst(contentRef.current);
   }, [data]);
+
+  // The rows of cards as they are drawn, in their order. A row switched off in
+  // settings, or with nothing in it, is not one of them.
+  const shelves = !data
+    ? []
+    : [
+        ...(
+          [
+            ['continue-watching', cwRows],
+            ['next-up', nextUpRows],
+            ['recently-added-movies', data.recentMovies],
+            ['recently-added-shows', data.recentSeries],
+            ['top-rated', data.topRated],
+          ] as [string, Item[]][]
+        ).map(([id, items]) => ({ id, title: rowName(id), mono: true, items: rowShown(hidden, id) ? items : [] })),
+        ...data.genreRails.map((r) => ({ id: `genre:${r.genre}`, title: r.genre, mono: false, items: r.items })),
+      ].filter((shelf) => shelf.items.length > 0);
+
+  // BACK from a title's page opened here: the focus goes back to its card, or
+  // to the banner's button.
+  useReturnToCard(
+    !!data && !(data.failed && !hasShelves(data)),
+    (row) => {
+      const ids = shelves.find((shelf) => shelf.id === row)?.items.map((item) => item.id) ?? [];
+      // A row that didn't come is asked again; a genre's may come after the rest.
+      return { ids, coming: ids.length === 0 && (!!data?.failed || row.indexOf('genre:') === 0) };
+    },
+    () => focusKey(HERO_PLAY) || (!!contentRef.current && focusFirst(contentRef.current)),
+  );
 
   if (!data && !error) {
     return (
@@ -484,70 +514,22 @@ export default function HomeScreen(): JSX.Element {
             index={heroIndex}
             count={data.heroPool.length}
             onPlay={() => playHero(hero)}
-            onMoreInfo={() => navigate(`/detail/${hero.id}`)}
+            onMoreInfo={() => openFrom(`/detail/${hero.id}`)}
             onFocusWithin={(focused) => {
               heroPausedRef.current = focused;
             }}
           />
         ) : null}
 
-        {cwRows.length > 0 && rowShown(hidden, 'continue-watching') ? (
+        {shelves.map((shelf) => (
           <MediaRow
-            title={rowName('continue-watching')}
-            mono
-            items={cwRows}
+            key={shelf.id}
+            row={shelf.id}
+            title={shelf.title}
+            mono={shelf.mono}
+            items={shelf.items}
             streamToken={data.streamToken}
-            onSelect={onSelect}
-          />
-        ) : null}
-
-        {nextUpRows.length > 0 && rowShown(hidden, 'next-up') ? (
-          <MediaRow
-            title={rowName('next-up')}
-            mono
-            items={nextUpRows}
-            streamToken={data.streamToken}
-            onSelect={onSelect}
-          />
-        ) : null}
-
-        {data.recentMovies.length > 0 && rowShown(hidden, 'recently-added-movies') ? (
-          <MediaRow
-            title={rowName('recently-added-movies')}
-            mono
-            items={data.recentMovies}
-            streamToken={data.streamToken}
-            onSelect={onSelect}
-          />
-        ) : null}
-
-        {data.recentSeries.length > 0 && rowShown(hidden, 'recently-added-shows') ? (
-          <MediaRow
-            title={rowName('recently-added-shows')}
-            mono
-            items={data.recentSeries}
-            streamToken={data.streamToken}
-            onSelect={onSelect}
-          />
-        ) : null}
-
-        {data.topRated.length > 0 && rowShown(hidden, 'top-rated') ? (
-          <MediaRow
-            title={rowName('top-rated')}
-            mono
-            items={data.topRated}
-            streamToken={data.streamToken}
-            onSelect={onSelect}
-          />
-        ) : null}
-
-        {data.genreRails.map((rail) => (
-          <MediaRow
-            key={rail.genre}
-            title={rail.genre}
-            items={rail.items}
-            streamToken={data.streamToken}
-            onSelect={onSelect}
+            onSelect={(item, at) => openCard(`/detail/${item.id}`, shelf.id, item.id, at)}
           />
         ))}
 
@@ -609,17 +591,20 @@ function Hero({
     // Not from where the person put it while home loaded.
     autoFocus: autoFocus ? 'if-free' : false,
     onFocus: () => onFocusWithin(true),
+    focusKey: HERO_PLAY,
   });
   const moreInfo = useFocusable({
     onEnter: onMoreInfo,
     onFocus: () => onFocusWithin(true),
+    focusKey: HERO_MORE,
   });
 
-  // The focus engine only fires onFocus on gain; clear the pause when neither
-  // button is focused (i.e. focus stepped down to a shelf). We watch both
-  // `focused` flags and resume rotation when both are false.
+  // The focus engine only fires onFocus on gain; this clears the pause when
+  // neither button is focused (i.e. focus stepped down to a shelf). It says
+  // what is so, not only that it ended: a button given the focus as the banner
+  // is first drawn (the way back to More Info) keeps the banner paused.
   useEffect(() => {
-    if (!play.focused && !moreInfo.focused) onFocusWithin(false);
+    onFocusWithin(play.focused || moreInfo.focused);
   }, [play.focused, moreInfo.focused, onFocusWithin]);
 
   const image = heroImageUrl(item, streamToken);
