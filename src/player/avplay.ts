@@ -18,6 +18,7 @@
 //   PAUSED. close() returns to NONE and frees the decoder.
 
 import { audioLabels } from '@/lib/audio';
+import { createSeekQueue, type SeekQueue } from '@/lib/seekQueue';
 import { needsUhdDecoder } from './caps';
 import type {
   ChinoPlayer,
@@ -55,7 +56,7 @@ interface AVPlayApi {
   play(): void;
   pause(): void;
   stop(): void;
-  seekTo(ms: number): void;
+  seekTo(ms: number, onsuccess?: () => void, onerror?: (e: unknown) => void): void;
   jumpForward?(ms: number): void;
   jumpBackward?(ms: number): void;
   getDuration(): number;
@@ -115,6 +116,14 @@ export class AvplayEngine implements ChinoPlayer {
   // The audio track last asked for in this load: what the menu checks, since
   // getCurrentStreamInfo need not say so at once.
   private chosenAudio: number | null = null;
+  // One seekTo at a time: AVPlay refuses a call while one is under way
+  // (@/lib/seekQueue).
+  private seeks: SeekQueue = createSeekQueue(
+    (ms, done, failed) => {
+      if (this.api) this.api.seekTo(ms, done, failed);
+    },
+    () => this.emit('buffering'),
+  );
 
   attach(el: HTMLElement): void {
     this.container = el;
@@ -143,6 +152,7 @@ export class AvplayEngine implements ChinoPlayer {
     this.tracks = [];
     this.pendingAudio = null;
     this.chosenAudio = null;
+    this.seeks.reset();
     this.emit('buffering');
 
     // A fresh load reuses the singleton — stop + close any prior session so
@@ -205,9 +215,7 @@ export class AvplayEngine implements ChinoPlayer {
         this.emit('ready', { duration: this.duration() });
         // Auto-resume seek before play (chino-web parity — start mid-stream
         // when a resume position was passed).
-        if (startSec > 1) {
-          try { api.seekTo(Math.floor(startSec * 1000)); } catch { /* ignore */ }
-        }
+        if (startSec > 1) this.seeks.seek(Math.floor(startSec * 1000));
         try { api.play(); } catch { /* ignore */ }
         resolve();
       };
@@ -258,14 +266,10 @@ export class AvplayEngine implements ChinoPlayer {
   }
 
   seek(sec: number): void {
-    const api = this.api;
-    if (!api) return;
+    if (!this.api) return;
     const dur = this.duration();
     const clampedSec = Math.max(0, dur > 0 ? Math.min(dur, sec) : sec);
-    try {
-      api.seekTo(Math.floor(clampedSec * 1000));
-      this.emit('buffering');
-    } catch { /* ignore */ }
+    this.seeks.seek(Math.floor(clampedSec * 1000));
   }
 
   currentTime(): number {
@@ -367,6 +371,7 @@ export class AvplayEngine implements ChinoPlayer {
   }
 
   destroy(): void {
+    this.seeks.reset();
     const api = this.api;
     if (api) {
       try {

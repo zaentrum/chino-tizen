@@ -73,3 +73,17 @@ test('DOWN with the control bar shown moves the focus', async ({ context, page, 
   await expect(page.locator('[data-focused="true"]')).toHaveAttribute('aria-label', /.+/);
   await expect(bar(page)).toHaveCSS('opacity', '1');
 });
+
+// The TV's player takes no seek while one is under way (the stand-in refuses
+// it, as AVPlay does): a second press is not to be lost in it.
+test('a fast forward pressed while a seek is under way is made after it', async ({ context, page, baseURL }) => {
+  await playing(context, page, baseURL!, 200_000);
+  await page.evaluate(() => window.__avplay!.holdSeeks());
+  // The remote's fast forward, a key no keyboard has.
+  const forward = () => page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 417, bubbles: true })));
+  await forward();
+  await forward();
+  await expect.poll(async () => (await avplayLog(page)).seeks).toEqual([230_000]);
+  await page.evaluate(() => window.__avplay!.seeked());
+  await expect.poll(async () => (await avplayLog(page)).seeks).toEqual([230_000, 260_000]);
+});

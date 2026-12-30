@@ -30,6 +30,10 @@ declare global {
       fail(): void;
       /** The stream reached its end. */
       end(): void;
+      /** Seeks stay under way from now on, until seeked() answers. */
+      holdSeeks(): void;
+      /** The seek under way is done. */
+      seeked(): void;
     };
   }
 }
@@ -53,6 +57,8 @@ export async function installAvplay(page: Page): Promise<void> {
     let state = 'NONE';
     let position = 0;
     let audio = 1;
+    let seeking: (() => void) | null = null;
+    let held = false;
     const tracks = [
       { index: 0, type: 'VIDEO' },
       { index: 1, type: 'AUDIO', extra_info: JSON.stringify({ language: 'eng', channels: 2 }) },
@@ -63,6 +69,7 @@ export async function installAvplay(page: Page): Promise<void> {
         open: (url: string) => {
           log.opened.push(url);
           state = 'IDLE';
+          seeking = null;
           // A stream opened plays its default audio until a track is picked.
           audio = 1;
         },
@@ -85,9 +92,17 @@ export async function installAvplay(page: Page): Promise<void> {
         pause: () => {
           state = 'PAUSED';
         },
-        seekTo: (ms: number) => {
+        // As the TV's: the seek is under way until its callback, and while it
+        // is, another is refused (and not logged).
+        seekTo: (ms: number, done?: () => void) => {
+          if (seeking) throw new Error('InvalidAccessError');
           log.seeks.push(ms);
           position = ms;
+          seeking = () => {
+            seeking = null;
+            done?.();
+          };
+          if (!held) void Promise.resolve().then(() => seeking?.());
         },
         getDuration: () => 888000,
         getCurrentTime: () => position,
@@ -118,6 +133,10 @@ export async function installAvplay(page: Page): Promise<void> {
       },
       fail: () => listener?.onerror?.('PLAYER_ERROR_CONNECTION_FAILED'),
       end: () => listener?.onstreamcompleted?.(),
+      holdSeeks: () => {
+        held = true;
+      },
+      seeked: () => seeking?.(),
     };
   });
 }
