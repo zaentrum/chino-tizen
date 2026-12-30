@@ -51,6 +51,10 @@ function library() {
 async function walkTo(page: Page, name: string): Promise<void> {
   const [, kind, n] = /^(.*) (\d+)$/.exec(name)!;
   const there = new RegExp(`^${kind} (\\d+)$`);
+  // The card is drawn and the screen has given its first focus: an arrow sent
+  // before that goes to the rail.
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect.poll(() => focused(page)).not.toBe('');
   for (let i = 0; i < 12 && !there.test(await focused(page)); i++) {
     await press(page, 'down');
     await still(page);
