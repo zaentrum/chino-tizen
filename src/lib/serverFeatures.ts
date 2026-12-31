@@ -2,8 +2,9 @@
 // (GET /api/config, its `features`): for now, what the server's addons add
 // to the app (`features.extensions`, docs/chino, addons in the apps 19.4.1),
 // whether it keeps the choice of home's rows (`features.home_rows`, 16.C28)
-// and Separate movies and shows (`features.watchlist_kinds`, 16.C25), and
-// whether it takes bug reports (`features.feedback`, 16.C7).
+// and Separate movies and shows (`features.watchlist_kinds`, 16.C25),
+// whether it takes bug reports (`features.feedback`, 16.C7), and a viewer's
+// word that a title is another one (`features.wrongTitle`, 6.C31).
 // Only an explicit true switches it on: a server that predates the flag, or
 // sends anything else, offers nothing.
 //
@@ -60,11 +61,21 @@ export function feedbackOffered(raw: unknown): boolean {
   return (features as { feedback?: unknown }).feedback === true;
 }
 
+/** Whether /api/config's answer says `features.wrongTitle: true` (6.C31): the
+ *  server takes a viewer's word that a title is another one than its page
+ *  says. In camel case, unlike the other flags. */
+export function wrongTitleOffered(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const features = (raw as { features?: unknown }).features;
+  if (!features || typeof features !== 'object') return false;
+  return (features as { wrongTitle?: unknown }).wrongTitle === true;
+}
+
 export class ServerFeatures {
   private readonly apiBase: () => string | null;
   private readonly fetchConfig: (apiBase: string) => Promise<unknown>;
   // The server's answer, for the API base it was asked of.
-  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean; feedback: boolean; devices: boolean } | null = null;
+  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean; feedback: boolean; devices: boolean; wrongTitle: boolean } | null = null;
   private asking: { apiBase: string; done: Promise<unknown> } | null = null;
 
   constructor(apiBase: () => string | null, fetchConfig: (apiBase: string) => Promise<unknown>) {
@@ -117,6 +128,14 @@ export class ServerFeatures {
     return this.answer && base !== null && this.answer.apiBase === base ? this.answer.devices : null;
   }
 
+  /** Whether the server takes a viewer's word on a title
+   *  (`features.wrongTitle`), asking nothing: null where it hasn't answered
+   *  yet. */
+  wrongTitle(): boolean | null {
+    const base = this.base();
+    return this.answer && base !== null && this.answer.apiBase === base ? this.answer.wrongTitle : null;
+  }
+
   /** Asks the server, where it hasn't answered in this session; one ask at a
    *  time. Never rejects. */
   learn(): Promise<void> {
@@ -142,7 +161,7 @@ export class ServerFeatures {
     ask.done.then((raw) => {
       over();
       // Another server connected meanwhile: the answer is the old one's.
-      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw), feedback: feedbackOffered(raw), devices: devicesOffered(raw) };
+      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw), feedback: feedbackOffered(raw), devices: devicesOffered(raw), wrongTitle: wrongTitleOffered(raw) };
     }, over);
     return ask.done;
   }

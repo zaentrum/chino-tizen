@@ -47,6 +47,7 @@ import { FocusHold } from '@/components/FocusHold';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { TitleSections } from '@/components/addons/TitleSections';
 import { WatchedDayQuestion } from '@/components/WatchedDayQuestion';
+import { WrongTitleMore } from '@/components/WrongTitleMenu';
 import { CARD_LINE, CARD_TITLE } from '@/components/cardFaces';
 import { groupCredits } from '@/lib/credits';
 import { aborter, failedLine } from '@/lib/requests';
@@ -56,8 +57,11 @@ import { isLost } from '@/lib/lostParts';
 import { sectionTitleId } from '@/lib/titleSections';
 import { trailerChoice, trailerPath } from '@/lib/trailers';
 import { zoneName } from '@/lib/watchedDay';
+import { episodeCode as fileCode } from '@/lib/watchHistory';
+import { kindOf } from '@/lib/wrongTitle';
 import { drawInPlace, useLostParts } from '@/state/lostParts';
 import { useReloadOnReturn } from '@/state/network';
+import { useWrongOffered, wrongTitles } from '@/state/wrongTitle';
 
 /** How long a press on a series' Play waits for what got no answer before it
  *  starts what the button names. */
@@ -85,6 +89,24 @@ function episodeCode(ep: Item | undefined): string | null {
 function allEpisodes(seasons: readonly Season[]): Item[] {
   return seasons.reduce<Item[]>((all, s) => all.concat(s.episodes), []);
 }
+
+/** What a screen reader calls an episode's menu button: its code, a file of
+ *  several episodes all of them ("S03E18–19"), else its title. */
+function episodeName(ep: Item): string {
+  return ep.episode_number != null ? fileCode(ep.season_number ?? 0, ep.episode_number, ep.episodeEnd) : ep.title;
+}
+
+/** The episode whose file holds this one, else null. Such an episode has no
+ *  viewer's word of its own: the file's is its holder's. */
+function holderOf(ep: Item): string | null {
+  return ep.coveredBy && ep.coveredBy !== ep.id ? ep.coveredBy : null;
+}
+
+/** A read of a title, or of a series' episodes, that takes what it says of
+ *  the viewer's word (6.C31) for the account that asked. */
+const readTitle = (id: string, include?: string): Promise<Item> =>
+  wrongTitles.read(() => api.getItem(id, include), (item) => [item]);
+const readSeasons = (id: string): Promise<Season[]> => wrongTitles.read(() => api.seriesEpisodes(id), allEpisodes);
 
 /** Total-runtime label — "1h 48m" / "42m" / null when unknown. */
 function runtimeLabel(durationMs?: number): string | null {
@@ -116,6 +138,10 @@ const episodeWatchedKey = (id: string): string => `detail/watched/${id}`;
 /** ... and of **mark again**, shown beside them once marked (16.C30). */
 const TITLE_AGAIN_KEY = 'detail/again';
 const episodeAgainKey = (id: string): string => `detail/again/${id}`;
+/** ... and of the menu buttons, the last of the title's row and of each
+ *  episode's (6.C31). */
+const TITLE_MORE_KEY = 'detail/more';
+const episodeMoreKey = (id: string): string => `detail/more/${id}`;
 
 export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const [item, setItem] = useState<Item | null>(null);
@@ -190,6 +216,15 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const whole = loading || error !== null || !item;
   const reloads = useReloadOnReturn(whole);
   const parts = useLostParts(whole);
+  // The server takes a viewer's word on a title: the menu buttons show.
+  const wrongOffered = useWrongOffered(id);
+  // On the page of an episode another's file holds, the button is that one's,
+  // with its id, its state and its name: read for it, and none until it came.
+  const [holder, setHolder] = useState<Item | null>(null);
+  const holderId = wrongOffered && item ? holderOf(item) : null;
+  useEffect(() => {
+    if (holderId) parts.want('holder', () => readTitle(holderId), (got) => drawInPlace(() => setHolder(got)));
+  }, [holderId, parts]);
 
   // Primary load. AbortController so a fast id change doesn't race a stale
   // response into state. Resets all derived state up front.
@@ -219,7 +254,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     void (async () => {
       try {
         const [loaded, resume, sim] = await Promise.all([
-          api.getItem(id, 'cast,similar,segments,trailers,extras,subtitles'),
+          readTitle(id, 'cast,similar,segments,trailers,extras,subtitles'),
           // Unread → no Resume; the player reads it again.
           parts.first('position', () => api.getProgress(id), 0, (sec) => drawInPlace(() => setResumeSec(sec))),
           parts.first('similar', () => api.similar(id, 12), [] as Item[], (s) => drawInPlace(() => setSimilar(s))),
@@ -230,7 +265,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
         setSimilar(sim);
         setWatched(loaded.watched_at != null || !!loaded.watched);
         if (loaded.type === 'series') {
-          const s = await parts.first('episodes', () => api.seriesEpisodes(id), [] as Season[], (got) =>
+          const s = await parts.first('episodes', () => readSeasons(id), [] as Season[], (got) =>
             drawInPlace(() => setSeasons(got)),
           );
           if (!ctrl.signal.aborted) {
@@ -486,7 +521,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
     (showId: string) => {
       if (shownId.current !== showId) return;
       marksRef.current += 1;
-      parts.want('episodes', () => api.seriesEpisodes(showId), (got) => drawInPlace(() => setSeasons(got)));
+      parts.want('episodes', () => readSeasons(showId), (got) => drawInPlace(() => setSeasons(got)));
     },
     [parts],
   );
@@ -599,6 +634,9 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // The addons' sections stand last, and are asked now: what stands above them
   // is loaded, a series' episodes too.
   const sectionsFor = sectionTitleId(item);
+  const wrongKind = wrongOffered ? kindOf(item.type) : null;
+  const heldBy = holderOf(item);
+  const wrongOn = !heldBy ? item : holder?.id === heldBy ? holder : null;
 
   return (
     <div className="relative min-h-screen w-full overflow-y-auto bg-bg text-text">
@@ -709,6 +747,14 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
                   focusKey={TITLE_AGAIN_KEY}
                 />
               ) : null}
+              {wrongKind && wrongOn ? (
+                <WrongTitleMore
+                  id={wrongOn.id}
+                  kind={wrongKind}
+                  name={wrongKind === 'episode' ? episodeName(wrongOn) : wrongOn.title}
+                  focusKey={TITLE_MORE_KEY}
+                />
+              ) : null}
             </div>
 
             {item.description ? (
@@ -732,6 +778,7 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
             onPlayEpisode={(epId) => navigate(`/player/${encodeURIComponent(epId)}`)}
             onToggleEpisodeWatched={onEpisodeWatched}
             onEpisodeAgain={onEpisodeAgain}
+            wrongOffered={wrongOffered}
           />
         ) : null}
 
@@ -1061,12 +1108,14 @@ function EpisodesBlock({
   onPlayEpisode,
   onToggleEpisodeWatched,
   onEpisodeAgain,
+  wrongOffered,
 }: {
   seasons: Season[];
   streamToken: string;
   onPlayEpisode: (episodeId: string) => void;
   onToggleEpisodeWatched: (episodeId: string, watched: boolean) => void;
   onEpisodeAgain: (episodeId: string) => void;
+  wrongOffered: boolean;
 }): JSX.Element {
   return (
     <section className="mt-12 flex flex-col space-y-4">
@@ -1080,6 +1129,7 @@ function EpisodesBlock({
           onPlayEpisode={onPlayEpisode}
           onToggleEpisodeWatched={onToggleEpisodeWatched}
           onEpisodeAgain={onEpisodeAgain}
+          wrongOffered={wrongOffered}
         />
       ))}
     </section>
@@ -1093,6 +1143,7 @@ function SeasonSection({
   onPlayEpisode,
   onToggleEpisodeWatched,
   onEpisodeAgain,
+  wrongOffered,
 }: {
   season: Season;
   streamToken: string;
@@ -1100,6 +1151,7 @@ function SeasonSection({
   onPlayEpisode: (episodeId: string) => void;
   onToggleEpisodeWatched: (episodeId: string, watched: boolean) => void;
   onEpisodeAgain: (episodeId: string) => void;
+  wrongOffered: boolean;
 }): JSX.Element {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const { ref, focused } = useFocusable({ onEnter: () => setExpanded((v) => !v) });
@@ -1130,6 +1182,8 @@ function SeasonSection({
                 onPlay={() => onPlayEpisode(ep.id)}
                 onToggleWatched={() => onToggleEpisodeWatched(ep.id, ep.watched_at == null)}
                 onAgain={() => onEpisodeAgain(ep.id)}
+                // One menu for a file of several episodes, on its holder's row.
+                wrongColumn={!wrongOffered ? null : holderOf(ep) ? 'empty' : 'menu'}
               />
             </div>
           ))
@@ -1144,12 +1198,17 @@ function EpisodeRow({
   onPlay,
   onToggleWatched,
   onAgain,
+  wrongColumn,
 }: {
   episode: Item;
   streamToken: string;
   onPlay: () => void;
   onToggleWatched: () => void;
   onAgain: () => void;
+  /** How the row ends where the server takes a viewer's word (6.C31): the
+   *  menu button, or its place left empty, so that the other rows' controls
+   *  stay under one another. */
+  wrongColumn: 'menu' | 'empty' | null;
 }): JSX.Element {
   const { ref, focused } = useFocusable({ onEnter: onPlay });
   const watched = episode.watched_at != null;
@@ -1185,6 +1244,10 @@ function EpisodeRow({
       </div>
       <EpisodeWatchedToggle watched={watched} onToggle={onToggleWatched} focusKey={episodeWatchedKey(episode.id)} />
       {watched ? <EpisodeAgain onEnter={onAgain} focusKey={episodeAgainKey(episode.id)} /> : null}
+      {wrongColumn === 'menu' ? (
+        <WrongTitleMore id={episode.id} kind="episode" name={episodeName(episode)} focusKey={episodeMoreKey(episode.id)} small />
+      ) : null}
+      {wrongColumn === 'empty' ? <div className="h-10 w-10 shrink-0" aria-hidden="true" /> : null}
     </div>
   );
 }

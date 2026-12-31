@@ -1,7 +1,7 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ServerFeatures, devicesOffered, extensionsOffered, feedbackOffered } from './serverFeatures.ts';
+import { ServerFeatures, devicesOffered, extensionsOffered, feedbackOffered, wrongTitleOffered } from './serverFeatures.ts';
 
 test("14.C17: a person's devices only where /api/config says features.devices true, and nothing is known before it answered", async () => {
   assert.equal(devicesOffered({ features: { devices: true } }), true);
@@ -27,6 +27,17 @@ test('16.C7: reports are taken only where /api/config says features.feedback tru
   answer = { features: {} };
   await f.config();
   assert.equal(f.feedback(), false);
+});
+
+test("6.C31: a viewer's word only where /api/config says features.wrongTitle true, and nothing is known before it answered", async () => {
+  assert.equal(wrongTitleOffered({ features: { wrongTitle: true } }), true);
+  for (const raw of [{ features: { wrongTitle: 'true' } }, { features: { wrongTitle: 1 } }, { features: { wrong_title: true } }, { features: {} }, {}, null]) {
+    assert.equal(wrongTitleOffered(raw), false, JSON.stringify(raw));
+  }
+  const f = new ServerFeatures(() => 'https://media.example.org/api', async () => ({ features: { wrongTitle: true } }));
+  assert.equal(f.wrongTitle(), null);
+  await f.learn();
+  assert.equal(f.wrongTitle(), true);
 });
 
 // What the connected server offers (GET /api/config, its features; docs/chino,
