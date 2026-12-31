@@ -1553,6 +1553,16 @@ function Player({
     setSkipCountdown(null);
     skipSegment(seg);
   };
+  // The part whose auto-skip counts down, if one does.
+  const countingRef = useRef<Segment | null>(null);
+  countingRef.current = skipCountdown != null ? activeSegment : null;
+  // Ends that countdown: the viewer goes on watching. For a key of the
+  // remote, and for what another device asked and got.
+  const endCountdown = useCallback((seg: Segment | null): void => {
+    if (!seg) return;
+    dismissedSegRef.current.add(segKey(seg));
+    setSkipCountdown(null);
+  }, []);
 
   /* ── Auto-skip countdown. Arms when the playhead enters an intro or recap
      with auto-skip intros on, or the credits of an episode with a next one to
@@ -1801,7 +1811,10 @@ function Player({
     () =>
       takeAsks({
         obey: async (ask, holds) => {
+          const counting = countingRef.current;
           const obeyed = await obeyAsk(ask, askedRef.current, holds);
+          // As after a key: a refused ask changes nothing.
+          if (obeyed?.answer.done) endCountdown(counting);
           if (obeyed?.answer.done && !obeyed.after) {
             // Shown as after a key of the TV's own, with who asked; paused,
             // the remote goes on from Play.
@@ -1812,7 +1825,7 @@ function Player({
           return obeyed;
         },
       }),
-    [noteInteraction],
+    [noteInteraction, endCountdown],
   );
   // Who asked for this episode, where another device did (next).
   useEffect(() => {
@@ -1886,10 +1899,7 @@ function Player({
       // Any DPAD press cancels a running auto-skip for the active segment (the
       // user opted to keep watching). Mirrors androidtv's BACK-cancels-skip /
       // chino-web's "Watch intro" dismiss, generalised to any nav key.
-      if (skipCountdown != null && activeSegment) {
-        dismissedSegRef.current.add(segKey(activeSegment));
-        setSkipCountdown(null);
-      }
+      endCountdown(countingRef.current);
 
       // While a menu is open, let the focus engine drive UP/DOWN/LEFT/RIGHT
       // within it and ENTER to select — don't hijack those here. Media keys
