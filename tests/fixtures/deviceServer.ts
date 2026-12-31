@@ -49,6 +49,8 @@ export interface Connection {
   refused?: Refusal;
   /** The stream is gone: the app let it go, or the test ended it. */
   closed: boolean;
+  /** Answers one the server left without an answer (`mute`). */
+  answer(): void;
   write(raw: string | Uint8Array): void;
   hello(over?: { arrived?: number | undefined }): void;
   /** Sends an ask; its id. */
@@ -74,6 +76,13 @@ export interface DeviceServer {
   refusals: Refusal[];
   /** A connection says hello by itself. */
   greets: boolean;
+  /** Requests to connect get no answer at all, until `answer`. */
+  mute: boolean;
+  /** Answered to the next answers to asks, in turn, instead of 204. */
+  answerRefusals: number[];
+  /** What else its own server was asked, by path: a beat (204) and a
+   *  playlist (200) are answered, so a test sees that they get through. */
+  rest: string[];
   /** How far the server's clock is ahead of this machine's, in ms. */
   ahead: number;
   now(): number;
@@ -110,6 +119,9 @@ export function deviceServer(): DeviceServer {
     answers: [],
     refusals: [],
     greets: true,
+    mute: false,
+    answerRefusals: [],
+    rest: [],
     ahead: 0,
     now: () => Date.now() + s.ahead,
     handle(req, res) {
@@ -126,7 +138,7 @@ export function deviceServer(): DeviceServer {
       if (!connect) {
         void bodyOf(req).then((text) => {
           s.answers.push({ id: decodeURIComponent(path.slice(at + ASKS_PATH.length)), authorization, body: JSON.parse(text) });
-          res.writeHead(204, CORS);
+          res.writeHead(s.answerRefusals.shift() ?? 204, CORS);
           res.end();
         });
         return true;
@@ -142,22 +154,33 @@ export function deviceServer(): DeviceServer {
           s.connections.push(connection);
           return;
         }
-        res.writeHead(200, {
-          ...CORS,
-          'Cache-Control': 'no-store',
-          'Content-Type': 'text/event-stream',
-          'X-Accel-Buffering': 'no',
-          Connection: 'close',
-        });
-        res.write(comment('connected'));
+        connection.answer = () => {
+          res.writeHead(200, {
+            ...CORS,
+            'Cache-Control': 'no-store',
+            'Content-Type': 'text/event-stream',
+            'X-Accel-Buffering': 'no',
+            Connection: 'close',
+          });
+          res.write(comment('connected'));
+          if (s.greets) connection.hello();
+        };
         s.connections.push(connection);
-        if (s.greets) connection.hello();
+        if (!s.mute) connection.answer();
       });
       return true;
     },
     listen() {
       own = createServer((req, res) => {
         if (s.handle(req, res)) return;
+        const path = (req.url ?? '/').split('?')[0];
+        const beat = path.endsWith('/beat');
+        if (beat || path.endsWith('.m3u8')) {
+          s.rest.push(path);
+          res.writeHead(beat ? 204 : 200, { ...CORS, 'Content-Type': 'application/vnd.apple.mpegurl' });
+          res.end(beat ? '' : '#EXTM3U\n');
+          return;
+        }
         res.writeHead(404, CORS);
         res.end();
       });
@@ -187,6 +210,7 @@ export function deviceServer(): DeviceServer {
       body,
       arrived,
       closed: false,
+      answer: () => undefined,
       write(raw) {
         if (!res.writableEnded && !res.destroyed) res.write(raw);
       },

@@ -29,8 +29,9 @@
 //      keeps the connection - a fetch read as a stream, ended here without an
 //      AbortController where the engine has none -, pauses as another device
 //      asks and says who did; a cut one comes back, a put-away app's is
-//      closed, and 12 MB read from it leave the memory as it was. The
-//      server's two routes are tests/fixtures/deviceServer.ts;
+//      closed, 12 MB read from it leave the memory as it was, and connect
+//      requests without an answer leave room for other requests. The server's
+//      two routes are tests/fixtures/deviceServer.ts;
 //   9. no error reached the page on the way.
 // A picture of each step is written into the folder given with --out.
 //
@@ -551,6 +552,33 @@ async function main() {
     await sendAll(12);
     const grown = (await heap()) - before;
     step('12 MB read from the connection leave the memory as it was', grown < 4000000, `${Math.round(grown / 1024)} kB more`);
+
+    // A connect request without an answer. Put away and back, eight times over:
+    // an engine that can't end it has six requests to a server, so it must not
+    // open one more each time, and everything else still gets through.
+    devices.mute = true;
+    const had = devices.connections.length;
+    for (let i = 0; i < 8; i++) {
+      await visibility('hidden');
+      await visibility('visible');
+      await pause(200);
+    }
+    await evaluate(`(function () {
+      window.__through = 0;
+      fetch(${JSON.stringify(`${origin}/api/healthz`)}, { cache: 'no-store' }).then(function (res) { window.__through = res.status; });
+      return true;
+    })()`);
+    const through = await until('window.__through', 5000);
+    const open = devices.connections.slice(had).filter((c) => !c.closed);
+    step('unanswered connect requests leave room for other requests', through === 200 && open.length === 1, `${through || 'no answer'}, ${open.length} open`);
+    devices.mute = false;
+    // Only there is the one that is open one the app has given up.
+    if (signal === 'undefined' && open[0]) {
+      const before = devices.connections.length;
+      open[0].answer();
+      const gone = !!(await seen(() => open[0].closed, 5000));
+      step('the late answer is let go, and the next try follows', gone && !!(await connection(before)));
+    }
   } catch (err) {
     step('the check ran', false, err instanceof Error ? err.message : String(err));
   } finally {

@@ -11,7 +11,7 @@ import type { Answers, TestAccount } from '../fixtures/fakeServer';
 import { ACCOUNT, serve } from '../fixtures/fakeServer';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { deviceServer, framed, type Connection, type DeviceServer } from '../fixtures/deviceServer';
-import { expectFocused, openInApp, press, stopClock } from '../fixtures/remote';
+import { back, expectFocused, openInApp, press, stopClock } from '../fixtures/remote';
 import { SCREENS } from '../fixtures/screens';
 
 const SESSIONS = '/api/v1/play/sessions';
@@ -487,6 +487,258 @@ test('Zap takes no asks, and its beat says what it said before', async ({ contex
   await pass(page, devices, 30_000);
   await expect.poll(() => s.beats.length).toBeGreaterThan(0);
   expect(Object.keys(s.beats[0]).filter((key) => !['state', 'positionSec', 'height', 'itemId', 'extraId'].includes(key))).toEqual([]);
+});
+
+/** The countdown before an auto-skip. */
+const counting = (page: Page, what = 'intro') => page.getByText(new RegExp(`Skipping ${what} in`));
+
+/** 30 seconds go by and the player skips nowhere. */
+async function stays(page: Page, devices: DeviceServer) {
+  const before = (await avplayLog(page)).seeks.length;
+  await pass(page, devices, 30_000);
+  expect((await avplayLog(page)).seeks).toHaveLength(before);
+}
+
+// As a key of the remote does it: the viewer goes on watching.
+for (const [name, ...asks] of [
+  ['back', { do: 'back' }],
+  ['forward', { do: 'forward' }],
+  ['seek', { do: 'seek', positionSec: 150 }],
+  ['pause and play', { do: 'pause' }, { do: 'play' }],
+  ['audio', { do: 'audio', track: 'a1' }],
+  ['subtitles', { do: 'subtitles', track: null }],
+] as const) {
+  test(`an asked ${name} ends the intro's countdown`, async ({ context, page, baseURL, devices }) => {
+    const { c } = await playing(context, page, baseURL!, devices, '/player/film-1', true);
+    await expect(counting(page)).toBeVisible();
+    for (const ask of asks) expect(await answerTo(devices, c.ask(ask))).toMatchObject({ done: true });
+    await expect(counting(page)).toBeHidden();
+    await stays(page, devices);
+  });
+}
+
+test("an asked pause and play in the credits: the countdown doesn't go to the next episode", async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  s.answers['/api/v1/items/ep-1/segments'] = { body: { segments: [{ kind: 'credits', start_ms: 150000, end_ms: 888000 }] } };
+  await onTv(context, page, baseURL!, s, '/player/ep-1');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 200_000);
+  const c = await connection(devices);
+  await expect(counting(page, 'credits')).toBeVisible();
+  for (const what of ['pause', 'play']) expect(await answerTo(devices, c.ask({ do: what }))).toMatchObject({ done: true });
+  await stays(page, devices);
+  expect(page.url()).toContain('/player/ep-1');
+});
+
+test('an ask that is refused leaves the countdown', async ({ context, page, baseURL, devices }) => {
+  const { c } = await playing(context, page, baseURL!, devices, '/player/film-1', true);
+  await expect(counting(page)).toBeVisible();
+  for (const ask of [{ do: 'skip', part: 'credits' }, { do: 'audio', track: 'a7' }, { do: 'volume' }]) {
+    expect(await answerTo(devices, c.ask(ask))).toMatchObject({ done: false });
+  }
+  await expect(counting(page)).toBeVisible();
+  await pass(page, devices, 30_000);
+  expect((await avplayLog(page)).seeks.slice(-1)).toEqual([400_250]);
+});
+
+test('without AbortController, a connect request without an answer: the beat and the playlist get through', async ({ context, page, baseURL, devices }) => {
+  devices.mute = true;
+  // As Chromium 56 is: nothing ends a request that has no answer.
+  await page.addInitScript(() => {
+    delete (window as { AbortController?: unknown }).AbortController;
+  });
+  const s = library(devices);
+  // Over the network, to the server the connection goes to: an engine has six
+  // requests to it at a time.
+  const master = '/api/v1/items/film-1/play/master.m3u8';
+  s.answers[`${SESSIONS}/s1/beat`] = { forward: devices.url };
+  s.answers[master] = { forward: devices.url };
+  await onTv(context, page, baseURL!, s, '/player/film-1');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 200_000);
+  await connection(devices);
+  // Ten minutes, in which the silence gives up try after try.
+  for (let i = 0; i < 12; i++) await pass(page, devices, 50_000);
+  const beats = () => devices.rest.filter((path) => path.endsWith('/beat')).length;
+  const before = beats();
+  await pass(page, devices, 31_000);
+  await expect.poll(beats).toBeGreaterThan(before);
+  let status = 0;
+  void page.evaluate((path) => fetch(path).then((res) => res.status), master).then(
+    (got) => (status = got),
+    () => undefined,
+  );
+  await expect.poll(() => status, { message: 'the playlist' }).toBe(200);
+  expect(devices.connections).toHaveLength(1);
+  // It answers at last: let go, and the next try follows.
+  devices.mute = false;
+  devices.connections[0].answer();
+  await connection(devices, 1);
+  await expect.poll(() => devices.connections[0].closed).toBe(true);
+});
+
+test('an answer refused with 401 is sent again with a new sign-in', async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  s.answers['/api/issuer/token'] = { body: { access_token: 'token-new', refresh_token: 'refresh-new', expires_in: 3600 } };
+  await onTv(context, page, baseURL!, s, '/settings');
+  const c = await connection(devices);
+  devices.answerRefusals.push(401);
+  const id = c.ask({ do: 'pause' });
+  await expect
+    .poll(() => devices.answers.filter((a) => a.id === id).map((a) => a.authorization))
+    .toEqual(['Bearer token-viewer', 'Bearer token-new']);
+});
+
+test('a server that did not say what it offers is asked again, and then connected to', async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  let up = false;
+  s.answers['/api/config'] = () => (up ? { body: { features: { devices: true } } } : { status: 503 });
+  await onTv(context, page, baseURL!, s, '/settings');
+  for (let i = 0; i < 5; i++) await pass(page, devices, 1_000);
+  expect(devices.connections).toHaveLength(0);
+  up = true;
+  for (let i = 0; i < 70 && devices.connections.length === 0; i++) await pass(page, devices, 1_000);
+  await connection(devices);
+});
+
+/** An answer of the server's that waits until the test gives it. */
+function held<T>(answer: T): { answers: () => Promise<T>; give(): void; asked: () => number } {
+  let give!: () => void;
+  const given = new Promise<void>((resolve) => (give = resolve));
+  let asked = 0;
+  return {
+    answers: async () => {
+      asked++;
+      await given;
+      return answer;
+    },
+    give: () => give(),
+    asked: () => asked,
+  };
+}
+
+test('while the title that ended looks for the next one, an ask is not taken', async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  const next = held({ body: { next: null } });
+  s.answers['/api/v1/series/show-1/next-episode'] = next.answers;
+  await onTv(context, page, baseURL!, s, '/player/ep-1');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 200_000);
+  const c = await connection(devices);
+  await page.evaluate(() => window.__avplay!.end());
+  await expect.poll(next.asked).toBe(1);
+  expect(await answerTo(devices, c.ask({ do: 'forward' }))).toEqual({ done: false, reason: 'not_now' });
+  next.give();
+});
+
+test('BACK while an asked next is looked for: nothing opens', async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  const next = held({ body: { next: { id: 'ep-2', type: 'episode', parent_id: 'show-1', title: 'Made-up Episode 2' } } });
+  s.answers['/api/v1/series/show-1/next-episode'] = next.answers;
+  await onTv(context, page, baseURL!, s, '/settings');
+  const c = await connection(devices);
+  await openInApp(page, '/player/ep-1');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 200_000);
+  await expectFocused(page, 'Pause');
+  const id = c.ask({ do: 'next' });
+  await expect.poll(next.asked).toBe(1);
+  await back(page);
+  await expect.poll(() => page.url()).toContain('/settings');
+  next.give();
+  expect(await answerTo(devices, id)).toEqual({ done: false, reason: 'not_now' });
+  await pass(page, devices, 1_000);
+  expect(page.url()).toContain('/settings');
+});
+
+test('waiting for data, the beat and an answer say loading', async ({ context, page, baseURL, devices }) => {
+  const { s, c } = await playing(context, page, baseURL!, devices);
+  await pass(page, devices, 1_000);
+  await page.evaluate(() => window.__avplay!.buffering());
+  await pass(page, devices, 1_000);
+  await expect.poll(() => s.beats[s.beats.length - 1]).toMatchObject({ state: 'loading' });
+  expect(await answerTo(devices, c.ask({ do: 'audio', track: 'a1' }))).toMatchObject({ done: true, state: 'loading' });
+});
+
+const focused = (page: Page) =>
+  page.locator('[data-focused="true"]').evaluate((el) => (el.getAttribute('aria-label') || el.textContent || '').trim());
+
+/** `key` until `name` has the focus, each press once the one before has
+ *  moved it. */
+async function walk(page: Page, key: 'right' | 'down', name: string) {
+  for (let i = 0; i < 10; i++) {
+    const at = await focused(page);
+    if (at === name) break;
+    await press(page, key);
+    await expect.poll(() => focused(page)).not.toBe(at);
+  }
+  await expectFocused(page, name);
+}
+
+/** RIGHT along the player's buttons to `name`, and OK: its menu. */
+async function openMenu(page: Page, name: string) {
+  await walk(page, 'right', name);
+  await press(page, 'ok');
+  await expect.poll(() => focused(page)).not.toBe(name);
+}
+
+test('an ask leaves the focus in an open menu', async ({ context, page, baseURL, devices }) => {
+  const { c } = await playing(context, page, baseURL!, devices);
+  await openMenu(page, 'Subtitles');
+  const at = await focused(page);
+  expect(await answerTo(devices, c.ask({ do: 'pause' }))).toMatchObject({ done: true, state: 'paused' });
+  await expect(line(page)).toBeVisible();
+  await page.clock.runFor(1_000);
+  expect(await focused(page)).toBe(at);
+});
+
+test("on the fly, another quality: the tracks go by that quality's names, or by none", async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  const info = (folder: string) => ({
+    duration_ms: 888000,
+    mode: 'transcode',
+    default_quality: 'auto',
+    qualities: ['auto', '720p', '480p'].map((name) => ({ name, label: name })),
+    audio_tracks: [
+      { rendition: `${folder}0`, language: 'en', channels: 2, label: 'English' },
+      { rendition: `${folder}1`, language: 'de', channels: 2, label: 'German' },
+    ],
+    subtitle_tracks: [],
+  });
+  s.answers['/api/v1/items/film-1/play/info'] = (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    // The names of 480p can't be had.
+    return q === '480p' ? { status: 500 } : { body: info(q === '720p' ? 'b' : 'a') };
+  };
+  await onTv(context, page, baseURL!, s, '/player/film-1');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 200_000);
+  await expectFocused(page, 'Pause');
+  const c = await connection(devices);
+  const beat = () => s.beats[s.beats.length - 1];
+  // The names come with a request of their own: a beat follows them.
+  const later = async () => {
+    await pass(page, devices, 1_000);
+    return beat();
+  };
+  const pick = async (quality: string, opened: number) => {
+    await openMenu(page, 'Quality');
+    await walk(page, 'down', quality);
+    await press(page, 'ok');
+    await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(opened);
+    expect((await avplayLog(page)).opened[opened - 1]).toContain(`q=${quality}`);
+    await stream(page, 200_000);
+    await pass(page, devices, 1_000);
+  };
+  await pick('720p', 2);
+  await expect.poll(later).toMatchObject({ audio: 'b0' });
+  expect(await answerTo(devices, c.ask({ do: 'audio', track: 'b1' }))).toMatchObject({ done: true });
+  await pick('480p', 3);
+  // Longer than a beat's pause: what is said now is what stays said.
+  await pass(page, devices, 31_000);
+  await expect.poll(later).toMatchObject({ state: 'playing' });
+  expect(beat()).not.toHaveProperty('audio');
+  expect(await answerTo(devices, c.ask({ do: 'audio', track: 'a1' }))).toEqual({ done: false, reason: 'cannot_play' });
 });
 
 /** The page's JavaScript heap in use, after the engine collected. */

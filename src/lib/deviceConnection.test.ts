@@ -208,6 +208,95 @@ for (const engine of ['with AbortController', 'without AbortController']) {
   });
 }
 
+/** A stand-in and an app on an engine without AbortController: what its fetch
+ *  is handed carries no signal, so nothing ends a request that has no answer. */
+async function unabortable(t: TestContext, set: (server: DeviceServer) => void) {
+  const real = globalThis.AbortController;
+  const reach = globalThis as { AbortController?: unknown };
+  const server = deviceServer();
+  set(server);
+  const base = await server.listen();
+  reach.AbortController = undefined;
+  const connections: DeviceConnection[] = [];
+  t.after(async () => {
+    reach.AbortController = real;
+    connections.forEach((c) => c.stop());
+    await server.close();
+  });
+  const another = () => {
+    const tv = app(base + CONNECT_PATH, {
+      // Node's own fetch needs the class.
+      fetch: (u, i) => {
+        assert.equal('signal' in i, false);
+        reach.AbortController = real;
+        const sent = fetch(u, i);
+        reach.AbortController = undefined;
+        return sent;
+      },
+    });
+    connections.push(tv.connection);
+    tv.connection.start();
+    return tv;
+  };
+  return { server, another };
+}
+
+const soon = () => new Promise((done) => setTimeout(done, 150));
+
+test('without AbortController, a request without an answer: no further one until it ends or answers', async (t) => {
+  const { server, another } = await unabortable(t, (s) => (s.mute = true));
+  const tv = another();
+  await until(() => server.connections.length === 1);
+  for (let i = 0; i < 5; i++) tv.connection.renew();
+  tv.connection.stop();
+  tv.connection.start();
+  // Another account's, on the same server.
+  another().connection.renew();
+  await soon();
+  assert.equal(server.connections.length, 1);
+  // It answers: its body is let go, and the next try follows.
+  server.mute = false;
+  server.connections[0].answer();
+  await until(() => server.connections[0].closed, 'the late stream stayed open');
+  await until(() => server.connections.length >= 2, 'no try followed');
+});
+
+test('without AbortController, a request that ends without an answer: the next try follows', async (t) => {
+  const { server, another } = await unabortable(t, (s) => (s.mute = true));
+  const tv = another();
+  await until(() => server.connections.length === 1);
+  tv.connection.renew();
+  server.mute = false;
+  server.connections[0].cut();
+  await until(() => server.connections.length === 2, 'no try followed');
+  await asked(server.connections[1], tv.seen);
+});
+
+test('stopped, an ask that was handed on holds no longer', async (t) => {
+  const { nth, seen, connection } = await wired(t);
+  await asked(await nth(0), seen);
+  const { holds } = seen.asks[0];
+  assert.equal(holds(), true);
+  connection.stop();
+  assert.equal(holds(), false);
+});
+
+test('a hello lets a later 401 have a new bearer again', async (t) => {
+  const { last, flush, pass, seen } = timed(t);
+  last().answer(401);
+  await flush();
+  assert.equal(seen.renewals, 1);
+  const stream = last().stream();
+  stream.say(HELLO);
+  await flush();
+  stream.close();
+  await flush();
+  await pass(1_000);
+  last().answer(401);
+  await flush();
+  assert.equal(seen.renewals, 2);
+});
+
 test('a 401: a new bearer and one more try at once', async (t) => {
   const { server, seen } = await wired(t, (s) => s.refusals.push({ status: 401, body: { error: 'invalid_token' } }));
   await until(() => server.connections.length === 2, 'no second try', 700);
