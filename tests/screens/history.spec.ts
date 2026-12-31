@@ -366,7 +366,7 @@ test('the list without months: a file that holds two episodes is one row, named 
       body: {
         items: [
           { ...episode('e2', 2, 'The Second', '2026-11-05T20:00:00Z'), coveredBy: 'e1' },
-          { ...episode('e1', 1, 'The First', '2026-11-05T20:00:00Z'), covers: ['e2'], episode_end: 2 },
+          { ...episode('e1', 1, 'The First', '2026-11-05T20:00:00Z'), covers: ['e2'], episodeEnd: 2 },
           movie('m1', 'Film 1', '2026-11-04T20:00:00Z'),
         ],
       },

@@ -442,7 +442,7 @@ function EntryRow({
   const { ref, focused } = useFocusable({ onEnter: onOpen, onFocus, focusKey: key, once: true });
   const episode = item.type === 'episode';
   const title = episode ? show ?? item.title : item.title;
-  const code = episode ? episodeCode(item.season_number, item.episode_number, item.episode_end) : '';
+  const code = episode ? episodeCode(item.season_number, item.episode_number, item.episodeEnd) : '';
   const day = listed ? dateOfViewing(item.watched_at) : dayOfViewing(item.watched_at);
   const under = episode ? [code, item.title] : [item.year ? String(item.year) : ''];
   return (

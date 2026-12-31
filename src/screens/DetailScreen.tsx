@@ -93,7 +93,7 @@ function allEpisodes(seasons: readonly Season[]): Item[] {
 /** What a screen reader calls an episode's menu button: its code, a file of
  *  several episodes all of them ("S03E18–19"), else its title. */
 function episodeName(ep: Item): string {
-  return ep.episode_number != null ? fileCode(ep.season_number ?? 0, ep.episode_number, ep.episode_end) : ep.title;
+  return ep.episode_number != null ? fileCode(ep.season_number ?? 0, ep.episode_number, ep.episodeEnd) : ep.title;
 }
 
 /** A read of a title, or of a series' episodes, that takes what it says of
