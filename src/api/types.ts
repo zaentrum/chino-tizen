@@ -145,6 +145,11 @@ export interface Item {
   watched_at?: string | null;
   watched?: boolean;
 
+  /** The viewer's word that the title is another one than its page says:
+   *  null, `reported`, `corrected` or `checked` (6.C31). On GET /items/{id}
+   *  and on a series' episodes only, where the server offers it. */
+  wrong?: string | null;
+
   // Set on a search's titles only (GET /search): how the title matched the
   // query — exact, prefix, words, alternative, similar or plot (the plot
   // only when no title matched) — and, on an episode, its series. The
