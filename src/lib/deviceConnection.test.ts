@@ -216,6 +216,22 @@ test('a 401: a new bearer and one more try at once', async (t) => {
   await asked(server.connections[1], seen);
 });
 
+test('refused over the wire, 403, 404 and 429: each waited out as Retry-After says, then the stream', async (t) => {
+  const started = performance.now();
+  const { server, nth, seen } = await wired(t, (s) =>
+    s.refusals.push(
+      { status: 403, headers: { 'Retry-After': '1' } },
+      { status: 404, headers: { 'Retry-After': '1' }, body: { error: 'devices_off' } },
+      { status: 429, headers: { 'Retry-After': '1' }, body: { error: 'too_many_devices' } },
+    ),
+  );
+  const fourth = await nth(3);
+  assert.ok(performance.now() - started >= 2_900, 'did not wait');
+  assert.equal(server.connections.length, 4);
+  assert.equal(seen.renewals, 0);
+  await asked(fourth, seen);
+});
+
 test('an ask past its until, without one, or before hello is not handed on', async (t) => {
   const { server, nth, seen } = await wired(t, (s) => (s.greets = false));
   const c = await nth(0);

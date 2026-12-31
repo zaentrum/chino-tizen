@@ -11,7 +11,8 @@ import type { Answers, TestAccount } from '../fixtures/fakeServer';
 import { ACCOUNT, serve } from '../fixtures/fakeServer';
 import { avplayLog, installAvplay } from '../fixtures/avplay';
 import { deviceServer, framed, type Connection, type DeviceServer } from '../fixtures/deviceServer';
-import { back, expectFocused, openInApp, press, stopClock } from '../fixtures/remote';
+import { expectFocused, openInApp, press, stopClock } from '../fixtures/remote';
+import { SCREENS } from '../fixtures/screens';
 
 const SESSIONS = '/api/v1/play/sessions';
 const OTHER: TestAccount = { sub: 'second', name: 'Second', accessToken: 'token-second', refreshToken: 'refresh-second' };
@@ -441,6 +442,51 @@ test('without features.devices settings have no group devices', async ({ context
   await expect(page.getByText('server', { exact: true })).toBeVisible();
   await expect(page.getByText('devices', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Show on my other devices')).toHaveCount(0);
+});
+
+test('45 seconds without a word: the connection is given up and opened anew', async ({ context, page, baseURL, devices }) => {
+  await onTv(context, page, baseURL!, library(devices), '/settings');
+  const c = await connection(devices);
+  await answerTo(devices, c.ask({ do: 'pause' }));
+  await pass(page, devices, 40_000);
+  expect(c.closed).toBe(false);
+  await pass(page, devices, 7_000);
+  await expect.poll(() => c.closed).toBe(true);
+  await connection(devices, 1);
+});
+
+test('a trailer obeys as a title does, and has no next', async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  const item = s.answers['/api/v1/items/film-1'] as { body: Body };
+  item.body.extras = [{ id: 'x1', kind: 'trailer', title: 'Trailer', local: true, play_path: '/api/v1/play/extras/x1/master.m3u8' }];
+  s.answers['/api/v1/play/extras/x1/master.m3u8'] = { raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' };
+  await onTv(context, page, baseURL!, s, '/trailer/film-1/x1');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 30_000);
+  await expectFocused(page, 'Pause');
+  const c = await connection(devices);
+  expect(await answerTo(devices, c.ask({ do: 'pause' }))).toEqual({ done: true, state: 'paused', positionSec: 30 });
+  await expect(line(page)).toBeVisible();
+  expect(await answerTo(devices, c.ask({ do: 'next' }))).toEqual({ done: false, reason: 'not_now' });
+});
+
+test('Zap takes no asks, and its beat says what it said before', async ({ context, page, baseURL, devices }) => {
+  const s = library(devices);
+  s.answers = { ...SCREENS.find((screen) => screen.name === 'zap')!.answers, ...s.answers };
+  for (let i = 2; i <= 8; i++) {
+    s.answers[`/api/v1/items/film-${i}/play/master.m3u8`] = { raw: Buffer.from('#EXTM3U\n'), contentType: 'application/vnd.apple.mpegurl' };
+  }
+  await onTv(context, page, baseURL!, s, '/zap');
+  await expect.poll(async () => (await avplayLog(page)).opened.length).toBe(1);
+  await stream(page, 30_000);
+  const c = await connection(devices);
+  for (const what of ['pause', 'stop', 'next']) {
+    expect(await answerTo(devices, c.ask({ do: what }))).toEqual({ done: false, reason: 'not_now' });
+  }
+  expect(await avplayState(page)).toBe('PLAYING');
+  await pass(page, devices, 30_000);
+  await expect.poll(() => s.beats.length).toBeGreaterThan(0);
+  expect(Object.keys(s.beats[0]).filter((key) => !['state', 'positionSec', 'height', 'itemId', 'extraId'].includes(key))).toEqual([]);
 });
 
 /** The page's JavaScript heap in use, after the engine collected. */
