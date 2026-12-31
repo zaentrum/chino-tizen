@@ -105,9 +105,14 @@ move the focus into the rail and down it, and open search, whose keyboard
 types a letter that finds titles; then a title's screen is opened and moved
 down, and the player on that title, with a stand-in for AVPlay; last, settings
 on a server that keeps them with the account show a value of the account's,
-and a switch pressed is sent.
+and a switch pressed is sent. On a server that tells a person's devices of
+each other, the app then keeps that connection open, pauses as another device
+asks and lets go of the stream when it is put away, and what has been read of
+it is not kept.
 `tests/old-engine/check.mjs` drives it over
-the engine's own DevTools protocol with Node alone. The engines are Linux
+the engine's own DevTools protocol with Node alone. The connection's two
+routes, for this check, the screen tests and the unit tests, are a stand-in
+that keeps its answer open (`tests/fixtures/deviceServer.ts`). The engines are Linux
 x86-64 builds, fetched by revision; Chromium 56's browser stops on start on
 today's Linux, so that revision runs in its content shell, the same Blink and
 V8. The workflow's `old-engine` job runs one per engine on Ubuntu 22.04, the

@@ -40,6 +40,15 @@ change: `src/lib/markdown.test.ts` pins its first heading and its date.
 The same test holds a digest of the whole file, a constant that is changed
 together with the copy.
 
+## A person's own devices
+
+On a server that says `features.devices`, the TV keeps one connection to it
+while the app is in front and signed in. What it plays is shown on the
+person's other devices, and from there it can be paused, moved in time, given
+another audio track or other subtitles, sent to the next episode or stopped;
+its volume stays with the TV's own remote. The player says who asked.
+**Settings → Show on my other devices** takes the TV off their lists.
+
 ## Addons
 
 Addons installed on your server reach the app through two generic seams, so
