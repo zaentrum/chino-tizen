@@ -257,6 +257,10 @@ export class AvplayEngine implements ChinoPlayer {
     } catch { /* ignore */ }
   }
 
+  paused(): boolean {
+    try { return this.api?.getState() === 'PAUSED'; } catch { return false; }
+  }
+
   // A resume from pause gets no buffering callback (the decoder has its data),
   // so say 'playing' here — otherwise the screen stays "paused" and stops
   // saving the resume position after the first pause. Before the first frame
@@ -452,10 +456,6 @@ export class AvplayEngine implements ChinoPlayer {
       },
     };
     try { api.setListener(listener); } catch { /* ignore */ }
-  }
-
-  private paused(): boolean {
-    try { return this.api?.getState() === 'PAUSED'; } catch { return false; }
   }
 
   // The first frame of a load. getTotalTrackInfo is documented in READY only

@@ -537,9 +537,14 @@ export class ChinoClient {
    * entries are { name, label } (a packaged rung adds id, width, height,
    * codec, bitrate); we keep { id: name, label }, what the menu and ?q= use.
    */
-  async playInfo(id: string, caps: string, pass?: string): Promise<PlayInfo> {
+  async playInfo(id: string, caps: string, pass?: string, quality?: string): Promise<PlayInfo> {
     // A play session's pass: an account with limits is told nothing without.
-    const params = [caps ? `caps=${encodeURIComponent(caps)}` : '', pass ? `stream=${encodeURIComponent(pass)}` : ''];
+    // A quality: what the master asked with it names the tracks.
+    const params = [
+      caps ? `caps=${encodeURIComponent(caps)}` : '',
+      pass ? `stream=${encodeURIComponent(pass)}` : '',
+      quality ? `q=${encodeURIComponent(quality)}` : '',
+    ];
     const query = params.filter(Boolean).join('&');
     const qs = query ? `?${query}` : '';
     const j = await this.getJSON<{

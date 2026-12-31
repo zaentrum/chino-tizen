@@ -21,6 +21,9 @@ export interface PlayerAudioTrack {
   name?: string;
   /** Its channels (6 for 5.1), where the engine says. */
   channels?: number;
+  /** The address of its playlist, where the engine says (hls.js; AVPlay
+   *  does not). */
+  url?: string;
   /** The rendition playing (or picked, while the engine waits to switch). */
   selected?: boolean;
 }
@@ -78,6 +81,9 @@ export interface ChinoPlayer {
   play(): void;
   pause(): void;
   togglePlay(): void;
+  /** Whether it stands paused, as the engine says at once: before its
+   *  'paused' event, where that comes late. */
+  paused(): boolean;
   /** Seek to an absolute position, in seconds. */
   seek(sec: number): void;
   /** Where a seek the engine has not made yet goes, in seconds; null for

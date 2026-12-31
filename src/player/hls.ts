@@ -254,6 +254,10 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
     else v.pause();
   }
 
+  paused(): boolean {
+    return !!this.video?.paused;
+  }
+
   seek(sec: number): void {
     const v = this.video;
     if (!v) return;
@@ -308,6 +312,7 @@ export class HlsEngine implements ChinoPlayer, SubtitleCapableEngine {
       id: String(t.id ?? i),
       label: labels[i],
       ...meta[i],
+      url: t.url || undefined,
       selected: i === hls.audioTrack,
     }));
   }

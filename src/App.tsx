@@ -41,6 +41,7 @@ import ZapScreen from './screens/ZapScreen';
 import PlayerScreen from './screens/PlayerScreen';
 import MoreScreen from './screens/MoreScreen';
 import AddonPageScreen from './screens/AddonPageScreen';
+import { useDevices } from './state/devices';
 
 /** Picks the screen for the current route. Detail and the player take their
  *  ids as props; the other id/param screens read useRoute() themselves. */
@@ -56,6 +57,9 @@ function MainApp(): JSX.Element {
   useContributionsReading(account?.sub ?? null, authStore.getApiBase());
   // The account's playback settings (@/state/playbackSettings).
   usePlaybackSettingsReading(account?.sub ?? null);
+  // This TV among the person's devices: it says what it plays, and does what
+  // another asks (@/state/devices).
+  useDevices(account?.sub ?? null, authStore.getApiBase());
   switch (name) {
     case 'browse':
       return <BrowseScreen />;

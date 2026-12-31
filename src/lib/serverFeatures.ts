@@ -42,6 +42,15 @@ export function watchlistKindsOffered(raw: unknown): boolean {
   return (features as { watchlist_kinds?: unknown }).watchlist_kinds === true;
 }
 
+/** Whether /api/config's answer says `features.devices: true` (14.7): the
+ *  server tells a person's devices of each other. */
+export function devicesOffered(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const features = (raw as { features?: unknown }).features;
+  if (!features || typeof features !== 'object') return false;
+  return (features as { devices?: unknown }).devices === true;
+}
+
 /** Whether /api/config's answer says `features.feedback: true` (16.C7): the
  *  server takes bug reports. */
 export function feedbackOffered(raw: unknown): boolean {
@@ -55,7 +64,7 @@ export class ServerFeatures {
   private readonly apiBase: () => string | null;
   private readonly fetchConfig: (apiBase: string) => Promise<unknown>;
   // The server's answer, for the API base it was asked of.
-  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean; feedback: boolean } | null = null;
+  private answer: { apiBase: string; extensions: boolean; homeRows: boolean; watchlistKinds: boolean; feedback: boolean; devices: boolean } | null = null;
   private asking: { apiBase: string; done: Promise<unknown> } | null = null;
 
   constructor(apiBase: () => string | null, fetchConfig: (apiBase: string) => Promise<unknown>) {
@@ -100,6 +109,14 @@ export class ServerFeatures {
     return this.answer && base !== null && this.answer.apiBase === base ? this.answer.feedback : null;
   }
 
+  /** Whether the server tells a person's devices of each other
+   *  (`features.devices`), asking nothing: null where it hasn't answered
+   *  yet. */
+  devices(): boolean | null {
+    const base = this.base();
+    return this.answer && base !== null && this.answer.apiBase === base ? this.answer.devices : null;
+  }
+
   /** Asks the server, where it hasn't answered in this session; one ask at a
    *  time. Never rejects. */
   learn(): Promise<void> {
@@ -125,7 +142,7 @@ export class ServerFeatures {
     ask.done.then((raw) => {
       over();
       // Another server connected meanwhile: the answer is the old one's.
-      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw), feedback: feedbackOffered(raw) };
+      if (this.base() === base) this.answer = { apiBase: base, extensions: extensionsOffered(raw), homeRows: homeRowsOffered(raw), watchlistKinds: watchlistKindsOffered(raw), feedback: feedbackOffered(raw), devices: devicesOffered(raw) };
     }, over);
     return ask.done;
   }

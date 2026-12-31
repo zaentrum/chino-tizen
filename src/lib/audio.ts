@@ -95,6 +95,9 @@ export interface InfoAudioTrack {
   default?: boolean;
   /** In the title's original language (docs/chino, subtitles 12.C10). */
   original?: boolean;
+  /** The folder of its playlist beside the master's: its name to the
+   *  person's other devices (@/lib/deviceAsks audioNames). */
+  rendition?: string;
 }
 
 // A track that is not the programme's own sound. /play/info has no field for

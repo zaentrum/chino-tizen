@@ -59,6 +59,7 @@ import {
   Rewind,
   RotateCw,
   SkipForward,
+  Smartphone,
   Youtube,
 } from 'lucide-react';
 import type { ExtraRef, Item, PlayInfo, Segment, Trailer } from '@/api/types';
@@ -109,10 +110,13 @@ import {
   SignInRefusedError,
   type PassSource,
 } from '@/lib/playPass';
-import { PLAYER_WORDS } from '@/lib/playerWords';
-import { boundedFetch, RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
+import { fromDevice, PLAYER_WORDS } from '@/lib/playerWords';
+import { audioNames, fullReport, obeyAsk, partOf, subtitleName, type AskedControls } from '@/lib/deviceAsks';
+import { holdAskedFrom, noPlayer, takeAskedFrom, takeAsks } from '@/lib/devicePlayers';
+import { serverFeatures } from '@/state/contributions';
+import { answerWithin, boundedFetch, RequestNotAcceptedError, ServerUnreachableError } from '@/lib/requests';
 import { masterAnswer, uncheckedPause, type MasterAnswer } from '@/lib/masterAnswer';
-import { askAgain, endedOf, type PlaySession } from '@/lib/playSession';
+import { askAgain, endedOf, type PlayReport, type PlaySession } from '@/lib/playSession';
 import { PLAY_SESSION_WORDS, stoppedSentence } from '@/lib/playSessionWords';
 import { usePlaySession } from '@/state/playSession';
 import { PlayEnded, PlayingElsewhere } from '@/components/PlayStates';
@@ -160,6 +164,10 @@ const PLAY_BUTTON_KEY = 'player:play';
 
 /** A play that loads or buffers this long with the network lost is over. */
 const NETWORK_STALL_MS = 6_000;
+
+/** How long the next episode is looked for where another device asks for it:
+ *  the ask holds no longer. */
+const NEXT_LOOKUP_MS = 3_000;
 
 /* ─────────────────────────  Trickplay (scrub preview)  ───────────────────
  * Faithful port of chino-web's lib/trickplay (parseTrickplayVTT /
@@ -293,6 +301,9 @@ interface Failure {
   retry?: boolean;
   /** The network is lost: the play starts again, once, when it is back. */
   network?: boolean;
+  /** The title, or its extra, is not there: what another device's ask is told
+   *  (else `not_now`). */
+  gone?: boolean;
 }
 
 /** A play that stopped with the network lost: the fact, not the engine's words. */
@@ -309,7 +320,7 @@ function titleFailure(message: string, retry = false): Failure {
  *  master that answers 400, 404 or 410 — or that failed otherwise. */
 function extraFailure(kind: ReturnType<typeof trailerFailure>): Failure {
   if (kind === 'not-found') {
-    return { title: 'Trailer not available', message: "The server doesn't have this trailer. It may have been removed." };
+    return { title: 'Trailer not available', message: "The server doesn't have this trailer. It may have been removed.", gone: true };
   }
   const title = "Couldn't play the trailer";
   return kind === 'refused'
@@ -420,6 +431,25 @@ export default function PlayerScreen(props: PlayerScreenProps): JSX.Element {
     leftRef.current = true;
     back();
   };
+
+  // What another device asks while no player is up is refused with why: an
+  // ask is no way around the limit, a stopped stream or a title that is gone.
+  const noPlayerFor =
+    state.kind === 'busy'
+      ? 'too_many_streams'
+      : state.kind === 'stopped'
+        ? 'session_ended'
+        : state.kind === 'missing'
+          ? 'title_not_found'
+          : state.kind === 'refused' || state.kind === 'opening' || (parked && !shownRef.current)
+            ? 'not_now'
+            : null;
+  useEffect(() => {
+    if (noPlayerFor === null) return undefined;
+    return takeAsks(noPlayer(noPlayerFor, leave));
+    // leave holds in refs what it needs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noPlayerFor]);
 
   if (state.kind === 'busy') {
     return (
@@ -612,6 +642,9 @@ function Player({
   const [playInfo, setPlayInfo] = useState<PlayInfo | null>(null);
   // The same, for the engine listeners, which register once.
   const playInfoRef = useRef<PlayInfo | null>(null);
+  // The audio tracks as /play/info lists them for a quality other than the
+  // default, for their names to the person's other devices.
+  const namedRef = useRef<{ quality: string; tracks: PlayInfo['audio_tracks'] } | null>(null);
 
   // The pass + caps captured once at mount; both feed every master URL
   // (re-used on a quality switch). Refs so the quality-switch closure reads
@@ -643,6 +676,21 @@ function Player({
   const [firstFrame, setFirstFrame] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
+  // Waits for data, as the engine says at once (the spinner's `buffering` is
+  // not let go by a play's time moving), and whether it played to its end.
+  const [stalled, setStalled] = useState(true);
+  const stalledRef = useRef(true);
+  const stall = useCallback((on: boolean) => {
+    stalledRef.current = on;
+    setStalled(on);
+  }, []);
+  const endedRef = useRef(false);
+  // Whether the title's subtitles are known.
+  const subsKnownRef = useRef(false);
+  // Who asked for what is on the screen, from another of the person's devices,
+  // for as long as the controls show: "" for a sender without a name, null
+  // where nobody did.
+  const [askedBy, setAskedBy] = useState<string | null>(null);
   // The engine's audio tracks, read off its 'tracks' event (after every load),
   // with what /play/info says of them (@/lib/audio withPlayInfo): for caps
   // with eac3, each 5.1 companion its own entry beside its stereo twin.
@@ -918,6 +966,8 @@ function Player({
     const offPlaying = player.on('playing', () => {
       pausedRef.current = false;
       stoodRef.current = false;
+      endedRef.current = false;
+      stall(false);
       // A session that ended while the viewer was paused is opened again.
       session?.resume();
       setHalted(false);
@@ -927,6 +977,7 @@ function Player({
     const offPaused = player.on('paused', () => {
       pausedRef.current = true;
       stoodRef.current = true;
+      stall(false);
       setHalted(true);
       setPlaying(false);
     });
@@ -934,6 +985,7 @@ function Player({
     const offBuffering = player.on('buffering', () => {
       setHalted(false);
       setBuffering(true);
+      stall(true);
     });
     const offFirstFrame = player.on('firstframe', () => {
       if (holdRef.current) {
@@ -946,6 +998,7 @@ function Player({
       audioDecidedRef.current = true;
       setFirstFrame(true);
       setBuffering(false);
+      stall(false);
     });
     const offTime = player.on('timeupdate', () => {
       // A beat that is due, where the TV's own timer was late.
@@ -957,7 +1010,10 @@ function Player({
       setCurrent(seeks.position(player.seekPending?.() ?? t));
       // The engine's own playhead while playing is the only thing the resume
       // position is taken from.
-      if (firstFrameRef.current && !pausedRef.current) guardRef.current?.played(t);
+      if (firstFrameRef.current && !pausedRef.current) {
+        guardRef.current?.played(t);
+        stall(false);
+      }
       // Duration can resolve after the first frame on fragmented streams.
       const d = player.duration();
       if (d > 0) setDuration(d);
@@ -965,6 +1021,8 @@ function Player({
     const offEnded = player.on('ended', () => {
       // A stream that failed has not reached its end.
       if (failingRef.current) return;
+      endedRef.current = true;
+      stall(false);
       setPlaying(false);
       // Through the ref: this render's handleEnded has no item yet.
       void handleEndedRef.current();
@@ -1127,6 +1185,7 @@ function Player({
             pgs: drawsPgs,
           });
           subtitlesRef.current = tracks;
+          subsKnownRef.current = true;
           setSubtitles(tracks);
           if (drawsPgs) (player as ChinoPlayer & SubtitleCapableEngine).setSubtitles(tracks);
           // The subtitle the viewer picked (Off as well) stays; the rules'
@@ -1353,6 +1412,59 @@ function Player({
     return () => ctrl.abort();
   }, [itemId, playInfo, plan, session]);
 
+  /* ── What the person's other devices are told of this player, read off the
+     engine as it is now. ── */
+  // Where it stands: where a jump the engine has not made yet goes, else its
+  // playhead, and before its first picture where it was started.
+  const positionNow = (): number => {
+    const p = playerRef.current;
+    const jump = p?.seekPending?.();
+    if (jump != null) return jump;
+    return seeks.position(firstFrameRef.current ? (p?.currentTime() ?? 0) : (startedAtRef.current ?? 0));
+  };
+  // The names of the engine's audio tracks, by their ids.
+  const trackNames = (): Map<string, string> => {
+    const info = playInfoRef.current;
+    const q = qualityRef.current;
+    const rows =
+      !q || q === (info?.default_quality ?? '') || !info?.mode || info.mode === 'packaged'
+        ? info?.audio_tracks
+        : namedRef.current?.quality === q
+          ? namedRef.current.tracks
+          : undefined;
+    return audioNames(playerRef.current?.audioTracks() ?? [], rows, masterRef.current);
+  };
+  const partAt = (seconds: number) =>
+    segments.find((s) => seconds * 1000 >= s.start_ms && seconds * 1000 < s.end_ms) ?? null;
+  const report = (): PlayReport => {
+    const second = Math.floor(seeks.position(playerRef.current?.currentTime() ?? 0));
+    const height = playerRef.current?.videoHeight() ?? 0;
+    const still =
+      !!failureRef.current || endedRef.current || holdRef.current || (firstFrameRef.current && pausedRef.current);
+    const base: PlayReport = {
+      state: still ? 'paused' : 'playing',
+      ...(second > 0 ? { positionSec: second } : {}),
+      ...(height > 0 ? { height } : {}),
+    };
+    // A server from before refuses what says more.
+    if (serverFeatures.devices() !== true) return base;
+    const playingAudio = playerRef.current?.audioTracks().find((t) => t.selected);
+    const listed = listedOn(subtitlesRef.current, subtitleRef.current.id);
+    return fullReport(base, {
+      loading: !firstFrameRef.current || stalledRef.current,
+      known: startedAtRef.current != null,
+      positionSec: positionNow(),
+      durationSec: durationRef.current,
+      // The player has no speed control.
+      rate: 1,
+      audio: playingAudio ? trackNames().get(playingAudio.id) : undefined,
+      subtitle: plan.subtitles && !subsKnownRef.current ? undefined : listed === null ? null : subtitleName(listed),
+      part: partOf(partAt(positionNow())?.kind),
+    });
+  };
+  const reportRef = useRef(report);
+  reportRef.current = report;
+
   /* ── What the session's beat says of this player, and what the screen asks
      of it. ── */
   useLayoutEffect(() => {
@@ -1383,17 +1495,7 @@ function Player({
       },
       started: () => firstFrameRef.current,
     };
-    if (session) {
-      session.report = () => {
-        const second = Math.floor(seeks.position(playerRef.current?.currentTime() ?? 0));
-        const height = playerRef.current?.videoHeight() ?? 0;
-        return {
-          state: failureRef.current || held() ? 'paused' : 'playing',
-          ...(second > 0 ? { positionSec: second } : {}),
-          ...(height > 0 ? { height } : {}),
-        };
-      };
-    }
+    if (session) session.report = () => reportRef.current();
     return () => {
       handleRef.current = null;
     };
@@ -1425,15 +1527,32 @@ function Player({
 
   const segKey = (s: Segment): string => `${s.kind}:${s.start_ms}`;
 
-  // Seek past a segment (+0.25s so we land clear of the final segment frame —
-  // web parity).
-  const skipSegment = useCallback((seg: Segment) => {
+  // A beat soon, for the person's other devices: something they are shown
+  // changed.
+  const saySoon = useCallback(() => {
+    if (serverFeatures.devices() === true) session?.changed();
+  }, [session]);
+
+  // To a second of the title, from a skip or another device.
+  const jumpTo = useCallback((seconds: number) => {
     const p = playerRef.current;
     if (!p) return;
-    const target = seeks.seekTo(seg.end_ms / 1000 + 0.25, durationRef.current);
+    const target = seeks.seekTo(seconds, durationRef.current);
     guardRef.current?.expectSeek(target);
     p.seek(target);
-  }, [seeks]);
+    setCurrent(target);
+    saySoon();
+  }, [seeks, saySoon]);
+
+  // Seek past a segment (+0.25s so we land clear of the final segment frame —
+  // web parity).
+  const skipSegment = useCallback((seg: Segment) => jumpTo(seg.end_ms / 1000 + 0.25), [jumpTo]);
+  // As the Skip button does it: the countdown before it goes too.
+  const skipNow = (seg: Segment): void => {
+    dismissedSegRef.current.add(segKey(seg));
+    setSkipCountdown(null);
+    skipSegment(seg);
+  };
 
   /* ── Auto-skip countdown. Arms when the playhead enters an intro or recap
      with auto-skip intros on, or the credits of an episode with a next one to
@@ -1581,7 +1700,163 @@ function Player({
     guardRef.current?.expectSeek(target);
     p.seek(target);
     setCurrent(target);
-  }, [seeks]);
+    saySoon();
+  }, [seeks, saySoon]);
+
+  /* ── What the remote's keys, the buttons, the menus and another device's
+     asks all do the same way. ── */
+  const play = (): void => {
+    if (!wake()) playerRef.current?.play();
+  };
+  const pause = (): void => {
+    playerRef.current?.pause();
+  };
+  // Ends the play: the position saved, back to the screen before.
+  const stopPlaying = (): void => {
+    pause();
+    postProgressNow();
+    leave();
+  };
+  // The episode after this one, in the same play session.
+  const openNext = (nextId: string): void => {
+    postProgressNow();
+    session?.handOver();
+    playNextEpisode(nextId);
+  };
+  const pickAudio = (id: string): void => {
+    const p = playerRef.current;
+    const place = audioTracks.findIndex((t) => t.id === id);
+    const picked = audioTracks[place];
+    if (!p || !picked) return;
+    // The pick, not the setting, from now on: found again in the source a
+    // quality switch loads (its language, then its name, label or place:
+    // "English 5.1" or "English").
+    audioWantRef.current = { lang: picked.lang, name: picked.name, label: picked.label, place };
+    p.setAudioTrack(id);
+    setAudioTracks(withPlayInfo(p.audioTracks(), playInfo?.audio_tracks));
+    // Another language: the subtitle the rules put on goes with it.
+    followAudio(picked);
+  };
+  // The viewer's: it stays for the session, Off as well, whatever audio plays.
+  const pickSubtitle = (id: string | null): void => showSubtitle({ id, picked: true });
+
+  /* ── What another of the person's devices asks (@/lib/deviceAsks): done as
+     the keys above do it. ── */
+  const asked: AskedControls = {
+    stuck: () => {
+      if (leftRef.current || goneRef.current || autoAdvancedRef.current) return 'not_now';
+      if (failureRef.current) return failureRef.current.gone ? 'title_not_found' : 'not_now';
+      return firstFrameRef.current ? null : 'not_now';
+    },
+    state: () => {
+      if (playerRef.current?.paused() || endedRef.current || holdRef.current) return 'paused';
+      return stalledRef.current ? 'loading' : 'playing';
+    },
+    ended: () => endedRef.current,
+    position: positionNow,
+    duration: () => durationRef.current,
+    play,
+    pause,
+    seek: jumpTo,
+    step: seekBy,
+    part: () => partOf(partAt(positionNow())?.kind),
+    skip: () => {
+      const seg = partAt(positionNow());
+      if (seg) skipNow(seg);
+    },
+    next: async (sender) => {
+      const parentId = item?.parent_id;
+      if (!plan.nextEpisode || item?.type !== 'episode' || !parentId) return null;
+      const nextId = await answerWithin(NEXT_LOOKUP_MS, () => fetchNextEpisodeId(parentId, itemId));
+      if (!nextId || leftRef.current || goneRef.current) return null;
+      return () => {
+        holdAskedFrom(sender, nextId, authStore.getActiveAccount()?.sub ?? null);
+        openNext(nextId);
+      };
+    },
+    tracksKnown: (kind) =>
+      kind === 'audio' ? (playerRef.current?.audioTracks().length ?? 0) > 0 : !plan.subtitles || subsKnownRef.current,
+    audio: (name) => {
+      const found = Array.from(trackNames()).find(([, n]) => n === name);
+      if (!found || !audioTracks.some((t) => t.id === found[0])) return false;
+      pickAudio(found[0]);
+      return true;
+    },
+    subtitles: (name) => {
+      if (name === null) {
+        if (plan.subtitles) pickSubtitle(null);
+        return true;
+      }
+      const found = listedTracks(subtitlesRef.current).find((t) => subtitleName(t.id) === name);
+      if (found) pickSubtitle(found.id);
+      return !!found;
+    },
+    leave: stopPlaying,
+  };
+  const askedRef = useRef(asked);
+  askedRef.current = asked;
+  const openMenuRef = useRef(openMenu);
+  openMenuRef.current = openMenu;
+  useEffect(
+    () =>
+      takeAsks({
+        obey: async (ask, holds) => {
+          const obeyed = await obeyAsk(ask, askedRef.current, holds);
+          if (obeyed?.answer.done && !obeyed.after) {
+            // Shown as after a key of the TV's own, with who asked; paused,
+            // the remote goes on from Play.
+            setAskedBy(ask.from ?? '');
+            noteInteraction();
+            if (playerRef.current?.paused() && !openMenuRef.current) focusKey(PLAY_BUTTON_KEY);
+          }
+          return obeyed;
+        },
+      }),
+    [noteInteraction],
+  );
+  // Who asked for this episode, where another device did (next).
+  useEffect(() => {
+    if (extraId) return;
+    const from = takeAskedFrom(itemId, authStore.getActiveAccount()?.sub ?? null);
+    if (from !== null) setAskedBy(from);
+  }, [itemId, extraId]);
+  // A key of the TV's own remote, a click or a touch: from then on it is the
+  // person in front of the TV who steers. The controls stay.
+  useEffect(() => {
+    const own = () => setAskedBy(null);
+    const events = ['keydown', 'mousedown', 'touchstart'];
+    events.forEach((e) => window.addEventListener(e, own, true));
+    return () => events.forEach((e) => window.removeEventListener(e, own, true));
+  }, []);
+  // The line shows as long as the controls do.
+  useEffect(() => {
+    if (!chromeVisible) setAskedBy(null);
+  }, [chromeVisible]);
+  // A beat at every change of what the others are shown.
+  const audioOn = audioTracks.find((t) => t.selected)?.id;
+  const partOn = partOf(activeSegment?.kind);
+  useEffect(() => {
+    saySoon();
+  }, [saySoon, playing, halted, stalled, firstFrame, duration, listedSubId, audioOn, partOn]);
+  // The tracks' names for a quality other than the default, on the fly: the
+  // folders are those of the master asked with it.
+  useEffect(() => {
+    const info = playInfo;
+    if (serverFeatures.devices() !== true || !info?.mode || info.mode === 'packaged') return undefined;
+    if (!quality || quality === (info.default_quality ?? '')) return undefined;
+    let over = false;
+    void api
+      .playInfo(itemId, capsRef.current, passRef.current ?? undefined, quality)
+      .then((named) => {
+        if (over) return;
+        namedRef.current = { quality, tracks: named.audio_tracks };
+        saySoon();
+      })
+      .catch(() => undefined);
+    return () => {
+      over = true;
+    };
+  }, [quality, playInfo, itemId, saySoon]);
 
   /* ── Remote keys. Registered via useRemoteKey so they fire before the focus
      engine's arrow navigation; preventDefault() stops the engine also acting on
@@ -1637,11 +1912,11 @@ function Player({
           e.preventDefault();
           break;
         case TVKey.MEDIA_PLAY:
-          if (!wake()) playerRef.current?.play();
+          play();
           e.preventDefault();
           break;
         case TVKey.MEDIA_PAUSE:
-          playerRef.current?.pause();
+          pause();
           e.preventDefault();
           break;
         case TVKey.MEDIA_PLAY_PAUSE:
@@ -1691,9 +1966,7 @@ function Player({
       noteInteraction();
       return;
     }
-    playerRef.current?.pause();
-    postProgressNow();
-    leave();
+    stopPlaying();
   });
 
   // STOP: ends the play at once, from playing, paused or waiting for data,
@@ -1703,9 +1976,7 @@ function Player({
   useRemoteKey(TVKey.MEDIA_STOP, (e) => {
     if (failure) return;
     e.preventDefault();
-    playerRef.current?.pause();
-    postProgressNow();
-    leave();
+    stopPlaying();
   });
 
   /* ──────────────────────────────  render  ─────────────────────────────── */
@@ -1790,11 +2061,22 @@ function Player({
         <SkipButton
           segment={activeSegment}
           onSkip={() => {
-            dismissedSegRef.current.add(segKey(activeSegment));
-            skipSegment(activeSegment);
+            skipNow(activeSegment);
             noteInteraction();
           }}
         />
+      ) : null}
+
+      {/* Who asked for what is on the screen, from another of the person's
+          devices (figure 14.20): at the top right, as long as the controls
+          show. */}
+      {askedBy !== null && chromeVisible ? (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end bg-gradient-to-b from-black/70 to-transparent px-14 pb-16 pt-12">
+          <div className="flex min-w-0 items-center text-2xl text-white">
+            <Smartphone className="mr-3.5 h-7 w-7 shrink-0" aria-hidden />
+            <span className="max-w-[720px] truncate">{fromDevice(askedBy)}</span>
+          </div>
+        </div>
       ) : null}
 
       {/* Control overlay — bottom chrome (title, scrub bar, transport + menu
@@ -1830,14 +2112,7 @@ function Player({
 
         {/* Transport + menu button row. */}
         <div className="mt-5 flex items-center space-x-3">
-          <ControlButton
-            label="Back"
-            onEnter={() => {
-              playerRef.current?.pause();
-              postProgressNow();
-              leave();
-            }}
-          >
+          <ControlButton label="Back" onEnter={stopPlaying}>
             <ArrowLeft className="h-6 w-6" />
           </ControlButton>
 
@@ -1874,11 +2149,7 @@ function Player({
                 if (!parentId) return;
                 void fetchNextEpisodeId(parentId, itemId).then((nextId) => {
                   // Not after BACK, as at the end (handleEnded).
-                  if (nextId && !leftRef.current && !goneRef.current) {
-                    postProgressNow();
-                    session?.handOver();
-                    playNextEpisode(nextId);
-                  }
+                  if (nextId && !leftRef.current && !goneRef.current) openNext(nextId);
                 });
               }}
             >
@@ -1937,19 +2208,7 @@ function Player({
           title="Audio"
           rows={audioTracks.map((t) => ({ id: t.id, label: t.label, selected: !!t.selected }))}
           onPick={(id) => {
-            const p = playerRef.current;
-            const place = audioTracks.findIndex((t) => t.id === id);
-            const picked = audioTracks[place];
-            if (p && picked) {
-              // The pick, not the setting, from now on: found again in the
-              // source a quality switch loads (its language, then its name,
-              // label or place: "English 5.1" or "English").
-              audioWantRef.current = { lang: picked.lang, name: picked.name, label: picked.label, place };
-              p.setAudioTrack(id);
-              setAudioTracks(withPlayInfo(p.audioTracks(), playInfo?.audio_tracks));
-              // Another language: the subtitle the rules put on goes with it.
-              followAudio(picked);
-            }
+            pickAudio(id);
             closeMenu('audio');
             noteInteraction();
           }}
@@ -1968,9 +2227,7 @@ function Player({
             })),
           ]}
           onPick={(id) => {
-            // The viewer's: it stays for the session, Off as well, whatever
-            // audio plays.
-            showSubtitle({ id: id === '__off__' ? null : id, picked: true });
+            pickSubtitle(id === '__off__' ? null : id);
             closeMenu('subtitles');
             noteInteraction();
           }}

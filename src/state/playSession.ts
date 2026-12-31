@@ -14,7 +14,7 @@ import { closeWithAccount, handover, PlaySession, type PlayKind, type PlaySessio
 import { boundedFetch } from '@/lib/requests';
 
 /** What this app calls itself to the server. */
-const CLIENT = 'chino-tizen';
+export const CLIENT = 'chino-tizen';
 
 /** The session on its way from one player to the next (the next episode). */
 const passedOn = handover();
@@ -27,6 +27,12 @@ function storage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/** This TV as it says who it is: to its play sessions, and to the person's
+ *  other devices. */
+export function thisDevice(): { id: string; name: string; kind: string } {
+  return { id: installationId(storage()), name: tvName(window as unknown as TvNames), kind: 'tv' };
 }
 
 /** What the screen around the player does for its session. */
@@ -86,11 +92,7 @@ export function usePlaySession(
       fetch: (url, init) => boundedFetch(url, init),
       bearer: () => (bearer = authStore.tokenOf(account) ?? bearer),
       renewSignIn: async () => !!(await authStore.renew(account)),
-      device: () => ({
-        id: installationId(storage()),
-        name: tvName(window as unknown as TvNames),
-        kind: 'tv',
-      }),
+      device: thisDevice,
       client: CLIENT,
       handover: passedOn,
       keepers,
