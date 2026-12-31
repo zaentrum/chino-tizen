@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BEAT_LIMIT_MS,
+  CHANGE_GAP_MS,
   CLOSE_LIMIT_MS,
   HANDOVER_MS,
   OPEN_LIMIT_MS,
@@ -1202,6 +1203,76 @@ test('a request is asked again only after the Retry-After of a 503, and a few ti
   await pass(1_000);
   assert.equal((await busy).status, 503);
   assert.equal(asked, 3);
+});
+
+test('what the player changed goes in a beat of its own soon, several changes in one, half a second apart', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(2_000);
+  at.report = { state: 'paused', positionSec: 41, audio: 'a1', subtitle: null, part: null, rate: 1, durationSec: 600 };
+  p.changed();
+  p.changed();
+  await pass(1);
+  assert.equal(srv.beats().length, 1);
+  assert.deepEqual(srv.beats()[0].body, at.report);
+  // The next change waits out the half second since that beat.
+  at.report = { state: 'loading', positionSec: 50 };
+  p.changed();
+  await pass(CHANGE_GAP_MS - 10);
+  assert.equal(srv.beats().length, 1);
+  await pass(20);
+  assert.deepEqual(srv.beats()[1].body, { state: 'loading', positionSec: 50 });
+  // The one every 30 s goes on from there.
+  await pass(29_900);
+  assert.equal(srv.beats().length, 2);
+  await pass(200);
+  assert.equal(srv.beats().length, 3);
+  p.close();
+  p.changed();
+  await pass(1_000);
+  assert.equal(srv.beats().length, 3);
+});
+
+test('a change while a beat is on its way goes after it; while beats go unanswered it waits for the next one due', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let answer: (a: Answer) => void = () => {};
+  let held = true;
+  srv.answer = (a) => (isBeat(a) && held ? new Promise<Answer>((r) => (answer = r)) : undefined);
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(30_000);
+  at.report = { state: 'paused', positionSec: 12 };
+  p.changed();
+  await pass(1_000);
+  assert.equal(srv.beats().length, 1);
+  held = false;
+  answer({ status: 204 });
+  await pass(1);
+  assert.deepEqual(srv.beats()[1].body, { state: 'paused', positionSec: 12 });
+  srv.answer = (a) => (isBeat(a) ? { status: 503 } : undefined);
+  await pass(30_000);
+  const gone = srv.beats().length;
+  p.changed();
+  await pass(CHANGE_GAP_MS * 2);
+  assert.equal(srv.beats().length, gone);
+  p.close();
+});
+
+test('a player that is loading takes its place again as one that plays does; only a paused one is left', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let gone = true;
+  srv.answer = (a) => (isBeat(a) && gone ? ended('timeout') : undefined);
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  at.report = { state: 'loading' };
+  await pass(30_000);
+  gone = false;
+  assert.equal(srv.openings().length, 2);
+  p.close();
 });
 
 test('the refusal an engine read, and no pass in what is reported', () => {

@@ -14,7 +14,7 @@
 // The library is chino-web's (lib/deviceConnection.ts), with what a TV that
 // only obeys needs: no list of the others is kept. Pure:
 // deviceConnection.test.ts runs it under node --test, against the stand-in of
-// tests/fixtures/deviceServer.mjs.
+// tests/fixtures/deviceServer.ts.
 
 import { askOf, clockSet, eventStream, holdsUntil, parsed, type Ask, type Clocks, type Said } from './deviceStream.ts';
 import { aborter } from './requests.ts';

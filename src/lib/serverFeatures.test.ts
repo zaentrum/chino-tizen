@@ -1,7 +1,18 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ServerFeatures, extensionsOffered, feedbackOffered } from './serverFeatures.ts';
+import { ServerFeatures, devicesOffered, extensionsOffered, feedbackOffered } from './serverFeatures.ts';
+
+test("14.C17: a person's devices only where /api/config says features.devices true, and nothing is known before it answered", async () => {
+  assert.equal(devicesOffered({ features: { devices: true } }), true);
+  for (const raw of [{ features: { devices: 'true' } }, { features: {} }, {}, null]) {
+    assert.equal(devicesOffered(raw), false, JSON.stringify(raw));
+  }
+  const f = new ServerFeatures(() => 'https://media.example.org/api', async () => ({ features: { devices: true } }));
+  assert.equal(f.devices(), null);
+  await f.learn();
+  assert.equal(f.devices(), true);
+});
 
 test('16.C7: reports are taken only where /api/config says features.feedback true, and nothing is known before it answered', async () => {
   assert.equal(feedbackOffered({ features: { feedback: true } }), true);
