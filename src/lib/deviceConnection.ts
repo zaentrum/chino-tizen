@@ -55,6 +55,13 @@ export interface ConnectionDeps {
   replaced(): void;
 }
 
+/** The requests to connect that have no answer yet and cannot be ended, by
+ *  address. Without AbortController (Chromium 56) such a one stays open until
+ *  the server answers or the engine gives it up, and an engine has six to a
+ *  server, the player's own among them: while one is out, no further one is
+ *  sent there, whoever would send it. */
+const unanswered = new Map<string, Promise<void>>();
+
 /** The answer's body, ended unread. */
 function letGo(res: Response): void {
   try {
@@ -148,6 +155,14 @@ export class DeviceConnection {
     const turn = ++this.turn;
     this.greetedAt = null;
     this.waiting = false;
+    const out = unanswered.get(this.d.url);
+    if (out) {
+      // The try follows as soon as that one ends or answers.
+      void out.then(() => {
+        if (turn === this.turn) void this.open(renewed);
+      });
+      return;
+    }
     const bearer = renewed ?? this.d.bearer();
     if (!bearer) {
       this.again();
@@ -158,13 +173,20 @@ export class DeviceConnection {
     const sent = this.d.clocks();
     this.listen(turn);
     try {
-      const res = await this.d.fetch(this.d.url, {
+      const request = this.d.fetch(this.d.url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(this.d.body()),
         cache: 'no-store',
         ...(ctrl.sent ? { signal: ctrl.sent } : {}),
       });
+      if (!ctrl.sent) {
+        const over = () => {
+          unanswered.delete(this.d.url);
+        };
+        unanswered.set(this.d.url, request.then(over, over));
+      }
+      const res = await request;
       // Given up before it was answered: ended now, where it couldn't be then.
       if (turn !== this.turn) {
         letGo(res);
