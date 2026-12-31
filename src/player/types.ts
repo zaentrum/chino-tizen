@@ -80,6 +80,9 @@ export interface ChinoPlayer {
   togglePlay(): void;
   /** Seek to an absolute position, in seconds. */
   seek(sec: number): void;
+  /** Where a seek the engine has not made yet goes, in seconds; null for
+   *  none. Only an engine that takes a seek late has it (AVPlay). */
+  seekPending?(): number | null;
   /** Current playhead, in seconds (0 before load). */
   currentTime(): number;
   /** Stream duration, in seconds (0 / NaN-safe before metadata). */

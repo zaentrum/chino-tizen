@@ -1,25 +1,38 @@
-// AVPlay seeks one at a time. seekTo is asynchronous, and until it has
-// answered AVPlay allows no other call (Samsung's AVPlay reference: wait for
-// one of its two callbacks): a seekTo made meanwhile is refused, and the
-// press that asked for it was lost - a 30 s jump pressed while the one before
-// still buffered did nothing. So one seek is under way at a time; of those
-// asked for meanwhile the latest follows its answer (the player's targets are
-// absolute and already add up, @/lib/seek). Pure: seekQueue.test.ts runs it
-// under node --test.
+// AVPlay seeks one at a time. seekTo answers later, by one of its two
+// callbacks, and a seekTo made before that is refused: on a TV the refused
+// call's error callback runs at once (InvalidValuesError
+// PLAYER_ERROR_SEEK_FAILED, nothing is thrown), the seek under way goes on
+// alone, and its answer arrives on the callbacks of the newest call. With a
+// stream that is slow to deliver, a seek is under way for many seconds. So
+// one seek is under way at a time; of those asked for meanwhile the latest
+// follows its answer (the player's targets are absolute and already add up,
+// @/lib/seek), and an error is never taken for an answer: the target stays
+// and is made again. Pure: seekQueue.test.ts runs it under node --test.
 
-/** How long a seek's answer is waited for before the next one goes. */
+/** How long a seek's answer is waited for before the next one is tried. */
 export const SEEK_ANSWER_MS = 8_000;
 
-/** How soon a seek AVPlay refused is made again, and how often. */
-export const SEEK_AGAIN_MS = 250;
-export const SEEK_TRIES = 20;
+/** How soon a seek AVPlay refused is made again, and how often: a minute in
+ *  all, twice as long as a stalled stream takes to fail on a TV. */
+export const SEEK_AGAIN_MS = 500;
+export const SEEK_TRIES = 120;
 
-/** AVPlay's seekTo: the target in milliseconds, and what it calls once. */
+/** A playhead this far past the target: the seek was made, answered or not.
+ *  One further off than the second figure is from before a seek back. */
+export const SEEK_PLAYED_MS = 1_500;
+export const SEEK_PLAYED_WITHIN_MS = 8_000;
+
+/** AVPlay's seekTo: the target in milliseconds, and its two callbacks. */
 export type SeekTo = (ms: number, done: () => void, failed: () => void) => void;
 
 export interface SeekQueue {
   /** Seeks to `ms`: at once, else after the seek under way. */
   seek(ms: number): void;
+  /** The target asked for that the player has not answered; null for none.
+   *  A stream that is started again goes on there. */
+  pending(): number | null;
+  /** The stream plays at `ms`. */
+  played(ms: number): void;
   /** A new stream, or none: what was waited for and asked for is dropped. */
   reset(): void;
 }
@@ -37,11 +50,15 @@ const PAGE_TIMERS: Timers = {
 
 /** `issued` is told each seek AVPlay took. */
 export function createSeekQueue(seekTo: SeekTo, issued: () => void, timers: Timers = PAGE_TIMERS): SeekQueue {
-  // The target that waits; null for none.
+  // The target that waits to be made; null for none.
   let waiting: number | null = null;
+  // The latest target asked for, until the player answers it; and the one it
+  // took last.
+  let wanted: number | null = null;
+  let taken: number | null = null;
   // A seek is under way, or one refused is to be made again.
   let busy = false;
-  // Another with each seek made and ended: a late answer is nobody's.
+  // Another with each seek made and answered: a late answer is nobody's.
   let turn = 0;
   let timer: unknown = null;
   let refused = 0;
@@ -49,6 +66,14 @@ export function createSeekQueue(seekTo: SeekTo, issued: () => void, timers: Time
   const stopTimer = (): void => {
     if (timer !== null) timers.clear(timer);
     timer = null;
+  };
+
+  const drop = (): void => {
+    stopTimer();
+    turn++;
+    waiting = wanted = taken = null;
+    busy = false;
+    refused = 0;
   };
 
   const next = (): void => {
@@ -59,41 +84,48 @@ export function createSeekQueue(seekTo: SeekTo, issued: () => void, timers: Time
     waiting = null;
     busy = true;
     const mine = ++turn;
-    const answered = (): void => {
+    let refusedNow = false;
+    const done = (): void => {
       if (mine !== turn) return;
       turn++;
+      refused = 0;
+      // On a refused call's callback this is the answer of the seek that was
+      // under way: ours still waits.
+      if (!refusedNow && wanted === ms) wanted = null;
       next();
     };
+    // Not an answer: this turn stays open for the one of the seek under way.
+    const refuse = (): void => {
+      if (mine !== turn || refusedNow) return;
+      refusedNow = true;
+      if (waiting === null) waiting = ms;
+      stopTimer();
+      if (++refused > SEEK_TRIES) drop();
+      else timer = timers.set(next, SEEK_AGAIN_MS);
+    };
     try {
-      seekTo(ms, answered, answered);
+      seekTo(ms, done, refuse);
     } catch {
-      // Another call is under way, one this queue did not make: once more.
-      if (++refused > SEEK_TRIES) {
-        refused = 0;
-        busy = false;
-        return;
-      }
-      waiting = ms;
-      timer = timers.set(next, SEEK_AGAIN_MS);
+      refuse();
       return;
     }
-    refused = 0;
+    if (refusedNow || mine !== turn) return;
+    taken = ms;
     issued();
     // A firmware that never answers must not hold the next seek for good.
-    if (mine === turn) timer = timers.set(answered, SEEK_ANSWER_MS);
+    timer = timers.set(next, SEEK_ANSWER_MS);
   };
 
   return {
     seek(ms) {
-      waiting = ms;
+      waiting = wanted = ms;
       if (!busy) next();
     },
-    reset() {
-      stopTimer();
-      turn++;
-      waiting = null;
-      busy = false;
-      refused = 0;
+    pending: () => wanted,
+    played(ms) {
+      if (wanted === null || wanted !== taken) return;
+      if (ms >= wanted + SEEK_PLAYED_MS && ms <= wanted + SEEK_PLAYED_WITHIN_MS) wanted = null;
     },
+    reset: drop,
   };
 }

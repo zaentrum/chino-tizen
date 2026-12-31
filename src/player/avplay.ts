@@ -272,6 +272,11 @@ export class AvplayEngine implements ChinoPlayer {
     this.seeks.seek(Math.floor(clampedSec * 1000));
   }
 
+  seekPending(): number | null {
+    const ms = this.seeks.pending();
+    return ms == null ? null : ms / 1000;
+  }
+
   currentTime(): number {
     // oncurrentplaytime keeps currentMs fresh; fall back to a direct read.
     if (this.currentMs > 0) return this.currentMs / 1000;
@@ -435,6 +440,7 @@ export class AvplayEngine implements ChinoPlayer {
         }
         // Ticks come while PLAYING: a waiting audio pick goes in now.
         this.applyPendingAudio();
+        this.seeks.played(ms);
         this.emit('timeupdate', ms / 1000);
       },
       onstreamcompleted: () => this.emit('ended'),

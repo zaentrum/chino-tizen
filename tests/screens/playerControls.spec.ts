@@ -74,16 +74,31 @@ test('DOWN with the control bar shown moves the focus', async ({ context, page, 
   await expect(bar(page)).toHaveCSS('opacity', '1');
 });
 
+/** The remote's fast forward, a key no keyboard has. */
+const forward = (page: Page) => page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 417, bubbles: true })));
+
 // The TV's player takes no seek while one is under way (the stand-in refuses
 // it, as AVPlay does): a second press is not to be lost in it.
 test('a fast forward pressed while a seek is under way is made after it', async ({ context, page, baseURL }) => {
   await playing(context, page, baseURL!, 200_000);
   await page.evaluate(() => window.__avplay!.holdSeeks());
-  // The remote's fast forward, a key no keyboard has.
-  const forward = () => page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 417, bubbles: true })));
-  await forward();
-  await forward();
+  await forward(page);
+  await forward(page);
   await expect.poll(async () => (await avplayLog(page)).seeks).toEqual([230_000]);
+  await page.evaluate(() => window.__avplay!.seeked());
+  await expect.poll(async () => (await avplayLog(page)).seeks).toEqual([230_000, 260_000]);
+});
+
+// A stream that is slow to deliver: the seek is under way for longer than the
+// app waits for its answer.
+test('a fast forward pressed during a seek slower than 20 s is made once that is done', async ({ context, page, baseURL }) => {
+  await playing(context, page, baseURL!, 200_000);
+  await page.evaluate(() => window.__avplay!.holdSeeks());
+  await forward(page);
+  await page.clock.runFor(1_000);
+  await forward(page);
+  await page.clock.runFor(20_000);
+  expect((await avplayLog(page)).seeks).toEqual([230_000]);
   await page.evaluate(() => window.__avplay!.seeked());
   await expect.poll(async () => (await avplayLog(page)).seeks).toEqual([230_000, 260_000]);
 });

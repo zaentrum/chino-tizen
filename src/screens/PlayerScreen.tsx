@@ -954,7 +954,7 @@ function Player({
       // The scrub bar shows where a seek in flight goes until the engine
       // reports the playhead there, not the playhead from before it.
       seeks.reported(t);
-      setCurrent(seeks.position(t));
+      setCurrent(seeks.position(player.seekPending?.() ?? t));
       // The engine's own playhead while playing is the only thing the resume
       // position is taken from.
       if (firstFrameRef.current && !pausedRef.current) guardRef.current?.played(t);
@@ -972,7 +972,7 @@ function Player({
     // Where the play stands, and whether the viewer had paused it - also while
     // a start that is to pause has not shown its first picture.
     const stand = () => ({
-      at: seeks.position(guardRef.current?.reached() ?? startedAtRef.current ?? 0),
+      at: player.seekPending?.() ?? seeks.position(guardRef.current?.reached() ?? startedAtRef.current ?? 0),
       paused: holdRef.current || (firstFrameRef.current && pausedRef.current),
     });
     // The server refused the pass (401): a new one, and the play goes on from
@@ -1290,13 +1290,15 @@ function Player({
   }, [connected, failure, halted, loading, buffering]);
   const networkStopped = !!failure?.network;
   useNetworkSaidHere(networkStopped);
-  /** The play goes on: from the second it reached (else where it started), as
-   *  the viewer had set it — after a refused pass, at `at`, with the new one. */
+  /** The play goes on: from where a jump the player has not made yet goes,
+   *  else from the second it reached (else where it started), as the viewer
+   *  had set it — after a refused pass, at `at`, with the new one. */
   function goOn(renewed?: { at: number; pass?: string; paused: boolean }): void {
     if (leftRef.current || goneRef.current || wentOnRef.current) return;
     // Held only by a start that happens: one that waits for the app to be
     // back leaves Try again working.
-    wentOnRef.current = onRetry(renewed ? renewed.at : guardRef.current?.reached() ?? startedAtRef.current, {
+    const jumpedTo = playerRef.current?.seekPending?.();
+    wentOnRef.current = onRetry(renewed ? renewed.at : jumpedTo ?? guardRef.current?.reached() ?? startedAtRef.current, {
       audio: keptAudio(),
       tracks: tracksRef.current,
       subtitle: subtitleRef.current,
@@ -1573,7 +1575,7 @@ function Player({
     if (!p) return;
     // From where a seek still in flight goes, else from the playhead; between
     // the head and the end (@/lib/seek).
-    const target = seeks.seekBy(delta, p.currentTime(), durationRef.current);
+    const target = seeks.seekBy(delta, p.seekPending?.() ?? p.currentTime(), durationRef.current);
     // `current` moves at once so the scrub bar follows the remote; the resume
     // position waits until playback reports it got there.
     guardRef.current?.expectSeek(target);

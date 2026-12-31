@@ -401,6 +401,28 @@ test('a pass called ended while the session is alive: started again at once, the
   expect(s.openings).toHaveLength(1);
 });
 
+// A stream that is slow to deliver, as a TV meets it: the seek fails after
+// some seconds, the player says where it was, and then the stream fails. The
+// start that follows goes on where the jump went.
+test('a stream that fails under a jump is started again where the jump went', async ({ context, page, baseURL }) => {
+  const s = server();
+  await playing(context, page, baseURL!, s, 200_000);
+  await page.evaluate(() => window.__avplay!.holdSeeks());
+  // The remote's fast forward, a key no keyboard has.
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 417, bubbles: true })));
+  await page.clock.runFor(5_000);
+  await page.evaluate(() => {
+    window.__avplay!.seekFailed();
+    window.__avplay!.time(200_500);
+  });
+  await page.clock.runFor(11_000);
+  await page.evaluate(() => window.__avplay!.time(201_000));
+  await fail(page);
+  await opened(page, 2);
+  await page.evaluate(() => window.__avplay!.ready());
+  await expect.poll(() => lastSeek(page)).toBe(230_000);
+});
+
 test('a session found ended by the subtitles is looked into at once, not at the next beat', async ({ context, page, baseURL }) => {
   const s = server();
   s.answers[TRICKPLAY] = { status: 404 };

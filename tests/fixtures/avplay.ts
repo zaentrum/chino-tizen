@@ -34,6 +34,8 @@ declare global {
       holdSeeks(): void;
       /** The seek under way is done. */
       seeked(): void;
+      /** The seek under way fails. */
+      seekFailed(): void;
     };
   }
 }
@@ -57,8 +59,16 @@ export async function installAvplay(page: Page): Promise<void> {
     let state = 'NONE';
     let position = 0;
     let audio = 1;
-    let seeking: (() => void) | null = null;
+    // The seek under way, and the callbacks of the newest seekTo.
+    let seeking = false;
+    let newest: { done?: () => void; failed?: (e: unknown) => void } = {};
     let held = false;
+    const answer = (how: 'done' | 'failed') => {
+      if (!seeking) return;
+      seeking = false;
+      if (how === 'done') newest.done?.();
+      else newest.failed?.(new Error('PLAYER_ERROR_SEEK_FAILED'));
+    };
     const tracks = [
       { index: 0, type: 'VIDEO' },
       { index: 1, type: 'AUDIO', extra_info: JSON.stringify({ language: 'eng', channels: 2 }) },
@@ -69,7 +79,7 @@ export async function installAvplay(page: Page): Promise<void> {
         open: (url: string) => {
           log.opened.push(url);
           state = 'IDLE';
-          seeking = null;
+          seeking = false;
           // A stream opened plays its default audio until a track is picked.
           audio = 1;
         },
@@ -92,17 +102,20 @@ export async function installAvplay(page: Page): Promise<void> {
         pause: () => {
           state = 'PAUSED';
         },
-        // As the TV's: the seek is under way until its callback, and while it
-        // is, another is refused (and not logged).
-        seekTo: (ms: number, done?: () => void) => {
-          if (seeking) throw new Error('InvalidAccessError');
+        // As a TV's: the seek is under way until its callback. A seekTo made
+        // meanwhile is refused (and not logged): its error callback runs at
+        // once, nothing is thrown, and the answer of the seek under way comes
+        // on its callbacks.
+        seekTo: (ms: number, done?: () => void, failed?: (e: unknown) => void) => {
+          newest = { done, failed };
+          if (seeking) {
+            failed?.(new Error('PLAYER_ERROR_SEEK_FAILED'));
+            return;
+          }
           log.seeks.push(ms);
           position = ms;
-          seeking = () => {
-            seeking = null;
-            done?.();
-          };
-          if (!held) void Promise.resolve().then(() => seeking?.());
+          seeking = true;
+          if (!held) void Promise.resolve().then(() => answer('done'));
         },
         getDuration: () => 888000,
         getCurrentTime: () => position,
@@ -136,7 +149,8 @@ export async function installAvplay(page: Page): Promise<void> {
       holdSeeks: () => {
         held = true;
       },
-      seeked: () => seeking?.(),
+      seeked: () => answer('done'),
+      seekFailed: () => answer('failed'),
     };
   });
 }
