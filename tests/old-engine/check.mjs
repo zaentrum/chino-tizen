@@ -32,7 +32,11 @@
 //      closed, 12 MB read from it leave the memory as it was, and connect
 //      requests without an answer leave room for other requests. The server's
 //      two routes are tests/fixtures/deviceServer.ts;
-//   9. no error reached the page on the way.
+//   9. on a server that takes a viewer's word on a title, RIGHT reaches the
+//      menu button at the title row's end, OK opens its menu on **wrong
+//      movie** under it, OK again reports, and BACK closes the menu with the
+//      focus on its button;
+//  10. no error reached the page on the way.
 // A picture of each step is written into the folder given with --out.
 //
 // Usage: node tests/old-engine/check.mjs <chrome or content_shell> --expect <what it reports> [--out <dir>]
@@ -579,6 +583,37 @@ async function main() {
       const gone = !!(await seen(() => open[0].closed, 5000));
       step('the late answer is let go, and the next try follows', gone && !!(await connection(before)));
     }
+
+    // 9. A server that takes a viewer's word on a title (6.C31).
+    API['/api/config'] = { features: { wrongTitle: true } };
+    API['/api/v1/items/film-1/wrong'] = { state: 'reported' };
+    await send('Page.navigate', { url: `${origin}/detail/film-1` });
+    await focusedIs('Play');
+    const more = 'more for Film 1';
+    await until(`!!document.querySelector('[aria-label="${more}"]')`);
+    for (let i = 0; i < 6 && (await evaluate(FOCUSED)) !== more; i++) {
+      const at = await evaluate(FOCUSED);
+      await press('right');
+      await until(`${FOCUSED} !== ${JSON.stringify(at)}`, 5000);
+    }
+    step("RIGHT reaches the menu button at the title row's end", !!(await focusedIs(more, 5000)), await evaluate(FOCUSED));
+    await press('ok');
+    step('OK opens its menu on wrong movie', !!(await focusedIs('wrong movie', 5000)), await evaluate(FOCUSED));
+    const hangs = await evaluate(`(function () {
+      var card = document.querySelector('[data-wrong-menu]').getBoundingClientRect();
+      var button = document.querySelector('[aria-label="${more}"]').getBoundingClientRect();
+      return { under: Math.round(card.top - button.bottom), right: Math.round(card.right - button.right), width: Math.round(card.width) };
+    })()`);
+    step('the menu hangs under its button', hangs.under >= 0 && hangs.under < 16 && Math.abs(hangs.right) <= 2 && hangs.width < 700, JSON.stringify(hangs));
+    await press('ok');
+    const reported = !!(await focusedIs('wrong movie · reported', 5000));
+    step('OK on it reports, the menu open', reported && asked.indexOf('/api/v1/items/film-1/wrong') >= 0, await evaluate(FOCUSED));
+    await picture('11-wrong-movie');
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, key: 'XF86Back', windowsVirtualKeyCode: 10009, nativeVirtualKeyCode: 10009 });
+    }
+    const closed = !!(await focusedIs(more, 5000));
+    step('BACK closes the menu, the focus on its button', closed && !(await evaluate(`!!document.querySelector('[data-wrong-menu]')`)), await evaluate(FOCUSED));
   } catch (err) {
     step('the check ran', false, err instanceof Error ? err.message : String(err));
   } finally {

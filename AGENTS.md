@@ -108,7 +108,8 @@ on a server that keeps them with the account show a value of the account's,
 and a switch pressed is sent. On a server that tells a person's devices of
 each other, the app then keeps that connection open, pauses as another device
 asks and lets go of the stream when it is put away, and what has been read of
-it is not kept.
+it is not kept. On a server that takes a viewer's word on a title, it opens
+the menu at the end of a title's row, reports and closes it again.
 `tests/old-engine/check.mjs` drives it over
 the engine's own DevTools protocol with Node alone. The connection's two
 routes, for this check, the screen tests and the unit tests, are a stand-in
