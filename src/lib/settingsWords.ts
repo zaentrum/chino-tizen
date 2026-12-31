@@ -40,6 +40,11 @@ export const DELETE_ACCOUNT = 'delete account';
 export const SWITCH_ACCOUNT = 'switch account';
 export const ADD_ACCOUNT = 'add account';
 
+/* ──────────────────────────  The person's devices  ──────────────────────── */
+
+export const DEVICES_GROUP = 'devices';
+export const SHOW_ON_DEVICES = 'Show on my other devices';
+
 /* ──────────────────────────────  Report a bug  ──────────────────────────── */
 
 export const REPORT_A_BUG = 'report a bug';

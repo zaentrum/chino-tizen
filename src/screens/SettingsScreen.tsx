@@ -10,6 +10,8 @@
 //   binge watching Auto-skip intros, Auto-play next episode, the countdown
 //   watchlist      Separate movies and shows, where the server offers it
 //   home rows      a switch for each row of home, where the server keeps them
+//   devices        Show on my other devices, where the server tells a
+//                  person's devices of each other
 //   server         the server connected, and change server
 //   feedback       report a bug, where the server takes reports
 //   addons         what the server's addons add, where the list names any
@@ -24,7 +26,7 @@
 // leaves the page. LEFT and RIGHT walk the controls in reading order, LEFT
 // from the first to the rail.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Bug } from 'lucide-react';
 import { api } from '@/api/instance';
 import { AccountAvatar } from '@/components/AccountAvatar';
@@ -42,6 +44,7 @@ import { serverConfigStore } from '@/state/serverConfig';
 import { bugReporter } from '@/feedback/bugReporter';
 import { ADDONS, addonsGroup, addsText } from '@/lib/serverAdds';
 import { serverFeatures, useContributions } from '@/state/contributions';
+import { deviceSetting } from '@/state/deviceSetting';
 import { HOME_ROWS, SAVE_FAILED, rowShown } from '@/lib/homeRows';
 import { homeRows, homeRowsFailure, useHomeRows } from '@/state/homeRows';
 import { WATCHLIST_GROUP, WATCHLIST_SAVE_FAILED, WATCHLIST_SWITCH } from '@/lib/watchlistKind';
@@ -110,17 +113,22 @@ export default function SettingsScreen(): JSX.Element {
   }, []);
   const serverLanguages = languages ?? asked;
 
-  // Whether the server takes reports (16.C7).
+  // Whether the server takes reports (16.C7), and whether it tells a person's
+  // devices of each other (14.7).
   const [reports, setReports] = useState(() => serverFeatures.feedback());
+  const [devices, setDevices] = useState(() => serverFeatures.devices());
   useEffect(() => {
     let here = true;
     void serverFeatures.learn().then(() => {
-      if (here) setReports(serverFeatures.feedback());
+      if (!here) return;
+      setReports(serverFeatures.feedback());
+      setDevices(serverFeatures.devices());
     });
     return () => {
       here = false;
     };
   }, []);
+  const shownToDevices = useSyncExternalStore(deviceSetting.subscribe, deviceSetting.shown);
 
   // The account's choice of home's rows (16.C28) and its Separate movies and
   // shows (16.C25), kept by the server: read as settings open.
@@ -344,6 +352,12 @@ export default function SettingsScreen(): JSX.Element {
               ) : null}
             </div>
           ))}
+        </Group>
+      ) : null}
+
+      {devices === true ? (
+        <Group title={words.DEVICES_GROUP}>
+          <SwitchRow name={words.SHOW_ON_DEVICES} on={shownToDevices} onChange={(on) => deviceSetting.set(on)} />
         </Group>
       ) : null}
 
