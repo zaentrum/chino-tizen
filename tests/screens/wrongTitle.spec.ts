@@ -20,7 +20,7 @@ const EPISODES = [1, 2, 3, 4, 5, 6].map((n) => ({
   episode_number: n,
   duration_ms: 1500000,
   description: 'The clerk sorts the letters nobody sent.',
-  ...(n === 3 ? { episode_end: 4, covers: ['e4'] } : {}),
+  ...(n === 3 ? { episodeEnd: 4, covers: ['e4'] } : {}),
   ...(n === 4 ? { coveredBy: 'e3' } : {}),
 }));
 
@@ -37,6 +37,8 @@ interface Server {
   answer?: () => Answer | Promise<Answer>;
   /** The config's answer waits for this. */
   configWaits?: Promise<void>;
+  /** A title the server doesn't serve this viewer: not listed, and 404. */
+  hidden?: string;
 }
 
 const server = (more: Partial<Server> = {}): Server => ({ features: { wrongTitle: true }, said: {}, presses: [], ...more });
@@ -50,11 +52,15 @@ function answers(state: Server): Answers {
       return { body: { features: state.features } };
     },
     '/api/v1/series/s1/episodes': (route) => ({
-      body: { seasons: [{ season: 1, episodes: EPISODES.map((e) => item(e, token(route.request().headers().authorization))) }] },
+      body: {
+        seasons: [{ season: 1, episodes: EPISODES.filter((e) => e.id !== state.hidden).map((e) => item(e, token(route.request().headers().authorization))) }],
+      },
     }),
+    '/api/v1/me/items/s1/watched': { status: 204 },
   };
   for (const title of [MOVIE, SHOW, ...EPISODES]) {
-    all[`/api/v1/items/${title.id}`] = (route) => ({ body: item(title, token(route.request().headers().authorization)) });
+    all[`/api/v1/items/${title.id}`] = (route) =>
+      title.id === state.hidden ? { status: 404 } : { body: item(title, token(route.request().headers().authorization)) };
     all[`/api/v1/items/${title.id}/wrong`] = async (route) => {
       const request = route.request();
       const of = token(request.headers().authorization);
@@ -153,6 +159,10 @@ test('6.C31: a movie’s button is last in its row; OK presses the item and the 
   await expect(item(page).locator('svg.lucide-flag')).toHaveCount(0);
   await expect(live(page)).toHaveText('wrong movie · reported');
   await expect(live(page)).toHaveAttribute('aria-live', 'polite');
+  // Placed anew with its longer words: its right edge stays its button's.
+  await still(page);
+  const wider = await places(page, 'Quiet Orchard');
+  expect(Math.abs(wider.card.x + wider.card.width - (wider.of.x + wider.of.width))).toBeLessThan(2);
 
   await press(page, 'ok');
   await expectFocused(page, 'wrong movie');
@@ -256,8 +266,9 @@ test('6.C31: a show and its episodes each have the item at their row’s end; a 
   expect(state.presses).toEqual(['PUT s1 token-viewer', 'PUT e3 token-viewer']);
 
   // Each title its own word.
+  // Down from a button, the covered row has its toggle only.
   await press(page, 'right', 'down', 'down');
-  await expectFocused(page, 'more for S01E05');
+  await reach(page, 'more for S01E05', 'right');
   await press(page, 'ok');
   await expectFocused(page, 'wrong episode');
 });
@@ -381,6 +392,142 @@ test('6.C31: the menu hangs under its button, inside the TV’s safe area, above
   ({ card, of } = await places(page, 'S01E06'));
   expect(card.x + card.width).toBeLessThanOrEqual(1920 - 96);
   expect(card.y + card.height).toBeLessThanOrEqual(of.y);
+});
+
+test('6.C31: the page of an episode another’s file holds reports the holder, as the show’s page does', async ({ context, page, baseURL }) => {
+  const state = server({ said: { 'token-viewer/e3': 'corrected' } });
+  const seen = await open(context, page, baseURL!, state, '/detail/e4');
+  await expect(button(page, 'S01E03–04')).toBeVisible();
+  await expect(buttons(page)).toHaveCount(1);
+  await reach(page, 'more for S01E03–04', 'right');
+  await press(page, 'ok');
+  await expectFocused(page, 'wrong episode · corrected');
+  await press(page, 'ok');
+  await expectFocused(page, 'wrong episode · reported');
+  await back(page);
+  await expectFocused(page, 'more for S01E03–04');
+  expect(state.presses).toEqual(['PUT e3 token-viewer']);
+  expect(seen.filter((r) => r.path.endsWith('/wrong')).map((r) => r.path)).toEqual(['/api/v1/items/e3/wrong']);
+
+  // The show's page says the same of the file.
+  await openInApp(page, '/detail/s1');
+  await expect(page.getByText('Part 6')).toBeVisible();
+  await expectFocused(page, /^Play/);
+  await reachEpisode(page, 'S01E03–04');
+  await press(page, 'ok');
+  await expectFocused(page, 'wrong episode · reported');
+});
+
+test('6.C31: a holder the server doesn’t serve leaves its covered episode without a button', async ({ context, page, baseURL }) => {
+  const state = server({ hidden: 'e3' });
+  const seen = await open(context, page, baseURL!, state, '/detail/e4');
+  await expect.poll(() => seen.some((r) => r.path.startsWith('/api/v1/items/e3'))).toBe(true);
+  await still(page);
+  await expect(buttons(page)).toHaveCount(0);
+
+  await openInApp(page, '/detail/s1');
+  await expect(page.getByText('Part 6')).toBeVisible();
+  await expect(button(page, 'S01E05')).toBeVisible();
+  await expect(button(page, 'S01E04')).toHaveCount(0);
+  await expect(buttons(page)).toHaveCount(5); // the show, and the files of 1, 2, 5 and 6
+});
+
+/** DOWN from the first episode's watched toggle, to the last row: what has the
+ *  focus on the way, and where it stands. */
+async function downTheToggles(page: Page): Promise<{ name: string; x: number; inRow: number }[]> {
+  await press(page, 'down', 'down');
+  for (let i = 0; i < 8; i++) {
+    const at = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.textContent ?? '');
+    if (at.indexOf('S01E01') >= 0) break;
+    await press(page, 'down');
+  }
+  await reach(page, 'Mark episode as watched', 'right');
+  const met: { name: string; x: number; inRow: number }[] = [];
+  for (let row = 0; row < EPISODES.length; row++) {
+    if (row > 0) await press(page, 'down');
+    const name = await focused(page);
+    const at = await page.evaluate(() => {
+      const el = document.querySelector('[data-focused="true"]')!;
+      return { x: Math.round(el.getBoundingClientRect().x), inRow: el.parentElement!.childElementCount };
+    });
+    met.push({ name, ...at });
+  }
+  return met;
+}
+
+test('6.C31: a covered row keeps the menu’s column empty, so DOWN stays on the watched toggles', async ({ context, page, baseURL }) => {
+  await open(context, page, baseURL!, server(), '/detail/s1');
+  await expect(button(page, 'S01E01')).toBeVisible();
+  const on = await downTheToggles(page);
+  expect(on.map((m) => m.name)).toEqual(Array(6).fill('Mark episode as watched'));
+  expect(new Set(on.map((m) => m.x)).size, 'one column').toBe(1);
+  expect(on.map((m) => m.inRow)).toEqual(Array(6).fill(3));
+
+  // Without the feature a row is its card and its toggle, the covered one too.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await open(context, page, baseURL!, server({ features: {} }), '/detail/s1');
+  await expect(buttons(page)).toHaveCount(0);
+  const off = await downTheToggles(page);
+  expect(off.map((m) => m.inRow)).toEqual(Array(6).fill(2));
+});
+
+test('6.C31: an account that leaves the TV and is signed in again starts empty', async ({ context, page, baseURL }) => {
+  const state = server({ answer: () => ({ status: 503 }) });
+  await stopClock(page);
+  await serve(
+    context,
+    page,
+    baseURL!,
+    {
+      ...answers(state),
+      '/api/issuer/device': {
+        body: { device_code: 'device-1', user_code: 'WDJB-MJHT', verification_uri: 'https://auth.example.com/device', expires_in: 600, interval: 1 },
+      },
+      '/api/issuer/token': { body: { access_token: ACCOUNT.accessToken, refresh_token: 'refresh-again', expires_in: 3600, id_token: `x.${Buffer.from(JSON.stringify({ sub: ACCOUNT.sub, name: ACCOUNT.name })).toString('base64url')}.y` } },
+    },
+    [OTHER],
+  );
+  await page.goto('/detail/m1');
+  await expectFocused(page, 'Play');
+  await openMovieMenu(page);
+  await press(page, 'ok');
+  await expectFocused(page, 'wrong movie · not sent');
+  await back(page);
+
+  await openInApp(page, '/settings/account');
+  await expectFocused(page, 'sign out');
+  await press(page, 'ok');
+  // The other account is the TV's now; the one that left is added again.
+  await openInApp(page, '/settings/account');
+  await expectFocused(page, 'sign out');
+  await reach(page, 'switch account', 'right');
+  await press(page, 'ok');
+  await reach(page, 'add account', 'down');
+  await press(page, 'ok');
+  await expect(page.locator('[data-code-box]').first()).toBeVisible();
+  await page.clock.runFor(1500);
+  await expect(page.locator('[data-code-box]')).toHaveCount(0);
+
+  await openInApp(page, '/detail/m1');
+  await expectFocused(page, 'Play');
+  await openMovieMenu(page);
+  await expectFocused(page, 'wrong movie');
+});
+
+test('6.C31: the episodes read again after a show’s mark bring the word on each', async ({ context, page, baseURL }) => {
+  const state = server();
+  const seen = await open(context, page, baseURL!, state, '/detail/s1');
+  const reads = () => seen.filter((r) => r.path.endsWith('/episodes')).length;
+  await expect(button(page, 'S01E01')).toBeVisible();
+  const before = reads();
+  state.said['token-viewer/e1'] = 'corrected';
+  await reach(page, 'Mark as watched', 'right');
+  await press(page, 'ok', 'ok'); // mark as watched, Today
+  await expect.poll(reads).toBeGreaterThan(before);
+  await still(page);
+  await reachEpisode(page, 'S01E01');
+  await press(page, 'ok');
+  await expectFocused(page, 'wrong episode · corrected');
 });
 
 test('#10: the open menu looks the same without what Chromium 56 doesn’t know', async ({ context, page, baseURL }) => {

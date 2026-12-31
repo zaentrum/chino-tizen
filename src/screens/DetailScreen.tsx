@@ -96,9 +96,15 @@ function episodeName(ep: Item): string {
   return ep.episode_number != null ? fileCode(ep.season_number ?? 0, ep.episode_number, ep.episodeEnd) : ep.title;
 }
 
+/** The episode whose file holds this one, else null. Such an episode has no
+ *  viewer's word of its own: the file's is its holder's. */
+function holderOf(ep: Item): string | null {
+  return ep.coveredBy && ep.coveredBy !== ep.id ? ep.coveredBy : null;
+}
+
 /** A read of a title, or of a series' episodes, that takes what it says of
  *  the viewer's word (6.C31) for the account that asked. */
-const readTitle = (id: string, include: string): Promise<Item> =>
+const readTitle = (id: string, include?: string): Promise<Item> =>
   wrongTitles.read(() => api.getItem(id, include), (item) => [item]);
 const readSeasons = (id: string): Promise<Season[]> => wrongTitles.read(() => api.seriesEpisodes(id), allEpisodes);
 
@@ -212,6 +218,13 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   const parts = useLostParts(whole);
   // The server takes a viewer's word on a title: the menu buttons show.
   const wrongOffered = useWrongOffered(id);
+  // On the page of an episode another's file holds, the button is that one's,
+  // with its id, its state and its name: read for it, and none until it came.
+  const [holder, setHolder] = useState<Item | null>(null);
+  const holderId = wrongOffered && item ? holderOf(item) : null;
+  useEffect(() => {
+    if (holderId) parts.want('holder', () => readTitle(holderId), (got) => drawInPlace(() => setHolder(got)));
+  }, [holderId, parts]);
 
   // Primary load. AbortController so a fast id change doesn't race a stale
   // response into state. Resets all derived state up front.
@@ -622,6 +635,8 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
   // is loaded, a series' episodes too.
   const sectionsFor = sectionTitleId(item);
   const wrongKind = wrongOffered ? kindOf(item.type) : null;
+  const heldBy = holderOf(item);
+  const wrongOn = !heldBy ? item : holder?.id === heldBy ? holder : null;
 
   return (
     <div className="relative min-h-screen w-full overflow-y-auto bg-bg text-text">
@@ -732,11 +747,11 @@ export default function DetailScreen({ id }: DetailScreenProps): JSX.Element {
                   focusKey={TITLE_AGAIN_KEY}
                 />
               ) : null}
-              {wrongKind ? (
+              {wrongKind && wrongOn ? (
                 <WrongTitleMore
-                  id={item.id}
+                  id={wrongOn.id}
                   kind={wrongKind}
-                  name={wrongKind === 'episode' ? episodeName(item) : item.title}
+                  name={wrongKind === 'episode' ? episodeName(wrongOn) : wrongOn.title}
                   focusKey={TITLE_MORE_KEY}
                 />
               ) : null}
@@ -1167,8 +1182,8 @@ function SeasonSection({
                 onPlay={() => onPlayEpisode(ep.id)}
                 onToggleWatched={() => onToggleEpisodeWatched(ep.id, ep.watched_at == null)}
                 onAgain={() => onEpisodeAgain(ep.id)}
-                // One menu for a file of several episodes, on its first one's row.
-                wrongMenu={wrongOffered && !season.episodes.some((first) => first.id === ep.coveredBy)}
+                // One menu for a file of several episodes, on its holder's row.
+                wrongColumn={!wrongOffered ? null : holderOf(ep) ? 'empty' : 'menu'}
               />
             </div>
           ))
@@ -1183,15 +1198,17 @@ function EpisodeRow({
   onPlay,
   onToggleWatched,
   onAgain,
-  wrongMenu,
+  wrongColumn,
 }: {
   episode: Item;
   streamToken: string;
   onPlay: () => void;
   onToggleWatched: () => void;
   onAgain: () => void;
-  /** The row ends with the menu button (6.C31). */
-  wrongMenu: boolean;
+  /** How the row ends where the server takes a viewer's word (6.C31): the
+   *  menu button, or its place left empty, so that the other rows' controls
+   *  stay under one another. */
+  wrongColumn: 'menu' | 'empty' | null;
 }): JSX.Element {
   const { ref, focused } = useFocusable({ onEnter: onPlay });
   const watched = episode.watched_at != null;
@@ -1227,9 +1244,10 @@ function EpisodeRow({
       </div>
       <EpisodeWatchedToggle watched={watched} onToggle={onToggleWatched} focusKey={episodeWatchedKey(episode.id)} />
       {watched ? <EpisodeAgain onEnter={onAgain} focusKey={episodeAgainKey(episode.id)} /> : null}
-      {wrongMenu ? (
+      {wrongColumn === 'menu' ? (
         <WrongTitleMore id={episode.id} kind="episode" name={episodeName(episode)} focusKey={episodeMoreKey(episode.id)} small />
       ) : null}
+      {wrongColumn === 'empty' ? <div className="h-10 w-10 shrink-0" aria-hidden="true" /> : null}
     </div>
   );
 }
