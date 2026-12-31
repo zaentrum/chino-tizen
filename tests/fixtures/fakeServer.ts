@@ -14,11 +14,16 @@ export interface Answer {
   headers?: Record<string, string>;
   raw?: Buffer;
   contentType?: string;
+  /** Instead of an answer from here: the request goes to the server at this
+   *  address, under the same path - one that keeps its answer open
+   *  (deviceServer.ts). The app sees no other address. */
+  forward?: string;
 }
 
 /** What the fake server answers: by the request's path under /api, with its
- *  query. A function sees the request and answers it - when it likes - or
- *  gives undefined for a 404. */
+ *  query; a key that ends in "/**" answers every path under it. A function
+ *  sees the request and answers it - when it likes - or gives undefined for a
+ *  404. */
 export type Answers = Record<string, Answer | ((route: Route) => Answer | undefined | Promise<Answer | undefined>)>;
 
 /** An account on the TV. */
@@ -74,8 +79,14 @@ export async function serve(
     const url = new URL(route.request().url());
     const path = url.pathname + url.search;
     seen.push({ method: route.request().method(), path, headers: route.request().headers() });
-    const found = all[path] ?? all[url.pathname];
+    const under = Object.keys(all).find((key) => key.endsWith('/**') && url.pathname.startsWith(key.slice(0, -2)));
+    const found = all[path] ?? all[url.pathname] ?? (under ? all[under] : undefined);
     const answer = typeof found === 'function' ? await found(route) : found;
+    if (answer?.forward) {
+      // A page that went meanwhile sends nothing.
+      await route.continue({ url: answer.forward + path }).catch(() => undefined);
+      return;
+    }
     if (!answer) {
       await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not_found"}' });
       return;

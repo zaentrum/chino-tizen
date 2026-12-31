@@ -25,7 +25,13 @@
 //      alone;
 //   7. the account page opens with sign out focused, and the watch history
 //      lists a month the arrows walk down into;
-//   8. no error reached the page on the way.
+//   8. on a server that tells a person's devices of each other, the player
+//      keeps the connection - a fetch read as a stream, ended here without an
+//      AbortController where the engine has none -, pauses as another device
+//      asks and says who did; a cut one comes back, a put-away app's is
+//      closed, and 12 MB read from it leave the memory as it was. The
+//      server's two routes are tests/fixtures/deviceServer.ts;
+//   9. no error reached the page on the way.
 // A picture of each step is written into the folder given with --out.
 //
 // Usage: node tests/old-engine/check.mjs <chrome or content_shell> --expect <what it reports> [--out <dir>]
@@ -36,6 +42,9 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
+import { deviceServer, framed } from '../fixtures/deviceServer.ts';
+
+const devices = deviceServer();
 
 const args = process.argv.slice(2);
 const chrome = args[0];
@@ -131,6 +140,7 @@ const settings = { audio_language: null, subtitle_language: null, auto_skip_intr
 const patched = [];
 
 async function answer(req, res) {
+  if (devices.handle(req, res)) return;
   const url = new URL(req.url ?? '/', 'http://app');
   if (url.pathname.startsWith('/api/')) {
     asked.push(url.pathname);
@@ -254,6 +264,9 @@ async function main() {
       '--disable-sync',
       '--disable-translate',
       '--disable-dev-shm-usage',
+      // The heap as it is, and collected when the check asks, for step 8.
+      '--enable-precise-memory-info',
+      '--js-flags=--expose-gc',
       '--lang=en-GB',
       '--window-size=1920,1080',
       // More for a browser of today, such as --headless when it runs beside
@@ -475,6 +488,69 @@ async function main() {
     const listed = !!(await focusedIs(row, 5000));
     await picture('9-history');
     step("DOWN reaches the month's row", listed, await evaluate(FOCUSED));
+
+    // 8. Another of the person's devices.
+    API['/api/config'] = { features: { devices: true } };
+    /** Waits for what the stand-in has seen, at most `ms`. */
+    const seen = async (what, ms = 20000) => {
+      for (const end = Date.now() + ms; Date.now() < end; await pause(100)) {
+        const value = what();
+        if (value) return value;
+      }
+      return what();
+    };
+    const connection = (n) => seen(() => devices.connections[n]);
+    const answered = (id) => seen(() => devices.answers.find((a) => a.id === id)?.body);
+    const says = (text) => `document.body.textContent.indexOf(${JSON.stringify(text)}) >= 0`;
+
+    await send('Page.navigate', { url: `${origin}/player/film-1` });
+    await until('!!window.__opened && window.__played > 0');
+    await evaluate('window.__ready && window.__ready()');
+    const first = await connection(0);
+    const signal = await evaluate('typeof AbortController');
+    step('the app connects, as this TV', first?.authorization === 'Bearer token-viewer' && first.body.device.kind === 'tv', `AbortController: ${signal}`);
+    // The player takes asks once its picture is there.
+    await until(`!!document.querySelector('[aria-label="Pause"]')`);
+    const paused = await answered(first.ask({ do: 'pause' }));
+    step('an ask read from the open answer pauses the player', paused?.done === true && paused.state === 'paused', JSON.stringify(paused));
+    step('the player says who asked', !!(await until(says("from Alex's phone"), 5000)));
+    step('the focus is on Play', !!(await focusedIs('Play', 5000)), await evaluate(FOCUSED));
+    await picture('10-asked');
+
+    first.cut();
+    const second = await connection(1);
+    step('a connection that was cut is opened again', !!second);
+    const played = second && (await answered(second.ask({ do: 'play' })));
+    step('and asked over', played?.done === true && played.state === 'playing', JSON.stringify(played));
+
+    const visibility = (state) =>
+      evaluate(`(function () {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return ${JSON.stringify(state)}; } });
+        document.dispatchEvent(new Event('visibilitychange'));
+        return true;
+      })()`);
+    await visibility('hidden');
+    step('put away, the app lets its stream go', !!(await seen(() => second?.closed, 5000)));
+    await visibility('visible');
+    const third = await connection(2);
+    step('back, it connects anew', !!third);
+
+    await send('Page.navigate', { url: `${origin}/settings` });
+    const fourth = await connection(3);
+    await until(says('Show on my other devices'));
+    const said = framed('device', { ref: 'd_other', name: 'Another device', playing: { title: 'x'.repeat(900) } });
+    const sendAll = async (mb) => {
+      for (let i = 0; i < mb; i++) {
+        fourth.write(said.repeat(Math.ceil(1000000 / said.length)));
+        await answered(fourth.ask({ do: 'pause', until: devices.now() + 60000 }));
+      }
+    };
+    const heap = () => evaluate('(gc(), gc(), performance.memory.usedJSHeapSize)');
+    await sendAll(1);
+    const before = await heap();
+    await sendAll(12);
+    const grown = (await heap()) - before;
+    step('12 MB read from the connection leave the memory as it was', grown < 4000000, `${Math.round(grown / 1024)} kB more`);
   } catch (err) {
     step('the check ran', false, err instanceof Error ? err.message : String(err));
   } finally {
