@@ -212,6 +212,9 @@ export class DeviceConnection {
   private async read(turn: number, stream: ReadableStream<Uint8Array>, sent: Clocks): Promise<void> {
     const reader = stream.getReader();
     this.reader = reader;
+    // A stream that breaks rejects this as well as the read below, and
+    // Chromium 56 counts it as an error of the page where nothing listens.
+    void reader.closed?.catch(() => undefined);
     const decoder = new TextDecoder();
     let arrived: number | null = null;
     let greeted = false;

@@ -561,6 +561,37 @@ test('45 seconds without an answer: the same', async (t) => {
   assert.equal(tries.length, 2);
 });
 
+test("a stream that breaks leaves no rejection unheard, its reader's `closed` among them", async (t) => {
+  // Chromium 56 rejects `closed` as well as the pending read, and counts one
+  // that nothing listens to as an error of the page. Node's streams don't, so
+  // a reader of that kind stands in; this runner fails a test on such a one.
+  let snap: (() => void) | null = null;
+  let opened = 0;
+  const reader = () => {
+    let failRead!: (e: Error) => void;
+    let failClosed!: (e: Error) => void;
+    const closed = new Promise<never>((_, reject) => (failClosed = reject));
+    const read = new Promise<never>((_, reject) => (failRead = reject));
+    snap = () => {
+      failRead(new TypeError('network error'));
+      failClosed(new TypeError('network error'));
+    };
+    return { closed, read: () => read, cancel: async () => undefined };
+  };
+  const { pass, flush } = timed(t, {
+    fetch: async () => {
+      opened++;
+      const headers = new Headers({ 'Content-Type': 'text/event-stream' });
+      return { ok: true, status: 200, headers, body: { getReader: reader } } as unknown as Response;
+    },
+  });
+  await flush();
+  snap!();
+  await flush();
+  await pass(1_000);
+  assert.equal(opened, 2);
+});
+
 test('stopped, or opened anew: what an earlier connection says is not heard', async (t) => {
   const { connection, last, flush, seen, tries, pass } = timed(t);
   const s = last().stream();
