@@ -15,6 +15,7 @@ import type {
   Subtitle,
   Watchlist,
 } from './types';
+import { readPicks, type TrackPicks } from '@/lib/resumePicks';
 import { apiUrl, withStreamToken } from '@/lib/artwork';
 import { noticeListOf, type NoticeList } from '@/lib/notices';
 import { acceptLanguage } from '@/lib/people';
@@ -294,22 +295,37 @@ export class ChinoClient {
    * "unknown" and not overwrite a position it never saw.
    */
   async getProgress(id: string): Promise<number> {
-    const j = await this.getJSON<{ position_sec?: number }>(
+    return (await this.getResume(id)).positionSec;
+  }
+
+  /** The same answer whole: the position, and the audio and subtitles picked
+   *  for it (`tracks`, 11.C56; {} where the server sends none). */
+  async getResume(id: string): Promise<{ positionSec: number; picks: TrackPicks }> {
+    const j = await this.getJSON<{ position_sec?: number; tracks?: unknown }>(
       `/items/${encodeURIComponent(id)}/progress`,
     );
     const pos = j?.position_sec;
-    return typeof pos === 'number' && Number.isFinite(pos) && pos > 0 ? pos : 0;
+    return {
+      positionSec: typeof pos === 'number' && Number.isFinite(pos) && pos > 0 ? pos : 0,
+      picks: readPicks(j?.tracks),
+    };
   }
 
   /** POST /v1/items/{id}/progress — resume position. Called ~every 10s while
    *  watching. Body is { position_sec, duration_sec } in whole seconds (the
    *  server decodes ints); 204 on success. It overwrites the one position the
-   *  user has on every device, so callers post only what they played to. */
-  async postProgress(id: string, positionSec: number, durationSec: number): Promise<void> {
+   *  user has on every device, so callers post only what they played to.
+   *  `tracks` carries the viewer's picks; a member left out keeps what the
+   *  server has (11.C56). */
+  async postProgress(id: string, positionSec: number, durationSec: number, picks: TrackPicks = {}): Promise<void> {
     const r = await boundedFetch(`${this.base()}/v1/items/${encodeURIComponent(id)}/progress`, {
       method: 'POST',
       headers: this.authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ position_sec: positionSec, duration_sec: durationSec }),
+      body: JSON.stringify({
+        position_sec: positionSec,
+        duration_sec: durationSec,
+        ...(picks.audio || picks.subtitle ? { tracks: picks } : {}),
+      }),
       keepalive: true,
     });
     if (!r.ok) throw new Error(`chino-api ${r.status}`);
