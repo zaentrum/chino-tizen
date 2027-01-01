@@ -136,6 +136,12 @@ export interface PlayerSubtitle {
   default?: boolean;
   /** Covers only the foreign-language lines of the original audio. */
   forced?: boolean;
+  /** For the deaf and hard of hearing, or a commentary, as its label says. */
+  sdh?: boolean;
+  commentary?: boolean;
+  /** The language's tag as the track gives it, where it names a script or a
+   *  region (`lang` has neither). */
+  tag?: string;
 }
 
 /**

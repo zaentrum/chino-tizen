@@ -239,6 +239,9 @@ export interface PlayInfoTrack {
   rendition?: string;
   /** In the title's original language (docs/chino, subtitles 12.C10). */
   original?: boolean;
+  /** An audio track that is a commentary, or described (11.C56). */
+  commentary?: boolean;
+  described?: boolean;
 }
 
 /** Result of GET /items/{id}/play/info — the server's decision for this

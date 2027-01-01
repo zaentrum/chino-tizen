@@ -111,6 +111,15 @@ import {
   type PassSource,
 } from '@/lib/playPass';
 import { fromDevice, PLAYER_WORDS } from '@/lib/playerWords';
+import {
+  audioPickOf,
+  findAudio,
+  findSubtitle,
+  subtitlePickOf,
+  type AudioPick,
+  type SubtitlePick,
+  type TrackPicks,
+} from '@/lib/resumePicks';
 import { audioNames, fullReport, obeyAsk, partOf, subtitleName, type AskedControls } from '@/lib/deviceAsks';
 import { holdAskedFrom, noPlayer, takeAskedFrom, takeAsks } from '@/lib/devicePlayers';
 import { serverFeatures } from '@/state/contributions';
@@ -566,6 +575,9 @@ interface KeptChoices {
    *  to its end, whatever an answer of the server's changes meanwhile. */
   tracks: { audio?: string; subtitle?: string };
   subtitle: SubtitleChoice;
+  /** The picks saved with the position, the stored ones still to be found
+   *  among the tracks, and whether the server's have been read (11.C56). */
+  picks: { held: TrackPicks; audio: AudioPick | null; subtitle: SubtitlePick | null; read: boolean };
   quality: string;
   /** The new pass in place of a refused one: the start asks for none. */
   pass?: string;
@@ -700,6 +712,21 @@ function Player({
   // engine loads — a quality switch reloads a master that starts on its
   // DEFAULT audio.
   const audioWantRef = useRef<AudioWant | null>(null);
+  // The picks saved with every position (11.C56): those the viewer made in
+  // this play, and the server's - sent back as stored, also where the title
+  // has no such track here - never what the settings or the file chose. A
+  // stored one waits to be applied until the tracks it is among are known.
+  // The viewer's go before anything read later.
+  const picksRef = useRef<TrackPicks>(kept?.picks?.held ?? {});
+  const restoreAudioRef = useRef<AudioPick | null>(kept?.picks?.audio ?? null);
+  const restoreSubtitleRef = useRef<SubtitlePick | null>(kept?.picks?.subtitle ?? null);
+  const picksReadRef = useRef(kept?.picks?.read ?? false);
+  const keptPicks = (): KeptChoices['picks'] => ({
+    held: picksRef.current,
+    audio: restoreAudioRef.current,
+    subtitle: restoreSubtitleRef.current,
+    read: picksReadRef.current,
+  });
   // Subtitles: chino-api's tracks, as chino-web offers them (@/lib/subtitles),
   // the listed one on (null = Off) and the one on screen: that one, else the
   // foreign-language parts in the audio's language. Text tracks are drawn by
@@ -893,7 +920,7 @@ function Player({
     const pos = guardRef.current?.position() ?? null;
     if (!itemId || pos == null) return;
     const dur = Math.floor(durationRef.current);
-    void api.postProgress(itemId, pos, dur > 0 ? dur : 0).catch(() => undefined);
+    void api.postProgress(itemId, pos, dur > 0 ? dur : 0, picksRef.current).catch(() => undefined);
   }, [itemId, plan]);
 
   /* ── Mount: fetch item + play info + stream token in parallel, build the
@@ -954,7 +981,21 @@ function Player({
     // preferred language, or the track picked before a quality switch, by
     // its name — and the menu lists them.
     const listAudio = () => withPlayInfo(player.audioTracks(), playInfoRef.current?.audio_tracks);
+    // The stored audio pick, once the tracks are known: where the title has
+    // it, it goes on; else the settings stay. Without play info the kinds are
+    // not known: a start that goes on looks again.
+    const restoreAudio = () => {
+      const pick = restoreAudioRef.current;
+      const tracks = listAudio();
+      if (!pick || tracks.length === 0) return;
+      const place = findAudio(tracks, pick, playInfoRef.current?.audio_tracks);
+      if (place >= 0 || playInfoRef.current) restoreAudioRef.current = null;
+      if (place < 0) return;
+      const { lang, name, label } = tracks[place];
+      audioWantRef.current = { lang, name, label, place };
+    };
     const offTracks = player.on('tracks', () => {
+      restoreAudio();
       const id = audioTrackFor(listAudio(), audioWantRef.current);
       if (id) player.setAudioTrack(id);
       const tracks = listAudio();
@@ -1139,11 +1180,11 @@ function Player({
       try {
         // The saved position comes from GET /items/{id}/progress — the item
         // payload carries none. null = it could not be read.
-        const [loadedItem, info, token, savedSec, sidecars] = await Promise.all([
+        const [loadedItem, info, token, saved, sidecars] = await Promise.all([
           api.getItem(itemId),
           plan.playInfo ? api.playInfo(itemId, caps, passRef.current ?? undefined).catch(() => null) : null,
           passRef.current ?? kept?.pass ?? playPass(PASS_SOURCE),
-          plan.progress ? api.getProgress(itemId).catch(() => null) : null,
+          plan.progress ? api.getResume(itemId).catch(() => null) : null,
           plan.subtitles ? api.subtitles(itemId).catch(() => null) : null,
         ]);
         if (cancelled) return;
@@ -1163,6 +1204,26 @@ function Player({
           return;
         }
         setExtra(found);
+        const savedSec = saved ? saved.positionSec : null;
+
+        // The pick stored with the resume point goes over the settings where
+        // the title starts at its saved place, or over (11.C56). Not where
+        // Zap hands it on: that is the preview's second, no resume.
+        if (saved && !picksReadRef.current) {
+          picksReadRef.current = true;
+          const at =
+            resumeAt ??
+            resumeStartSec({
+              savedSec,
+              durationSec: (info?.duration_ms || loadedItem.duration_ms || 0) / 1000,
+            });
+          if (!resumeFromQuery && (startover || at > 0)) {
+            const mine = picksRef.current;
+            restoreAudioRef.current = mine.audio ? null : (saved.picks.audio ?? null);
+            restoreSubtitleRef.current = mine.subtitle ? null : (saved.picks.subtitle ?? null);
+            picksRef.current = { ...saved.picks, ...mine };
+          }
+        }
 
         // Subtitles: the sidecars + the embedded text streams, labelled by
         // language. Off by default unless the audio is not in the preferred
@@ -1190,13 +1251,23 @@ function Player({
           if (drawsPgs) (player as ChinoPlayer & SubtitleCapableEngine).setSubtitles(tracks);
           // The subtitle the viewer picked (Off as well) stays; the rules'
           // choice is made again, for the audio.
-          audioLangRef.current = playingAudioLanguage(info?.audio_tracks, audioWantRef.current?.lang);
+          audioLangRef.current = playingAudioLanguage(
+            info?.audio_tracks,
+            restoreAudioRef.current?.language ?? audioWantRef.current?.lang,
+          );
+          const stored = restoreSubtitleRef.current;
+          const restored = stored ? findSubtitle(tracks, stored) : undefined;
+          // Not among them, and a list is missing: a start that goes on looks
+          // again.
+          if (restored !== undefined || (sidecars && info)) restoreSubtitleRef.current = null;
           // A new list on this engine: the track is handed to it again.
           onScreenRef.current = null;
           showSubtitle(
-            kept?.subtitle.picked
-              ? kept.subtitle
-              : {
+            restored !== undefined
+              ? { id: restored, picked: true }
+              : kept?.subtitle.picked
+                ? kept.subtitle
+                : {
                   id: pickDefaultSubtitle(tracks, {
                     audioLang: audioLangRef.current,
                     preferredLang: tracksRef.current.subtitle,
@@ -1361,6 +1432,7 @@ function Player({
       audio: keptAudio(),
       tracks: tracksRef.current,
       subtitle: subtitleRef.current,
+      picks: keptPicks(),
       quality: qualityRef.current,
       pass: renewed?.pass,
       paused: renewed?.paused,
@@ -1480,6 +1552,7 @@ function Player({
           audio: keptAudio(),
           tracks: tracksRef.current,
           subtitle: subtitleRef.current,
+          picks: keptPicks(),
           quality: qualityRef.current,
           // A play that stopped on a failure is not one the viewer paused.
           paused: !failureRef.current && held(),
@@ -1746,9 +1819,17 @@ function Player({
     setAudioTracks(withPlayInfo(p.audioTracks(), playInfo?.audio_tracks));
     // Another language: the subtitle the rules put on goes with it.
     followAudio(picked);
+    restoreAudioRef.current = null;
+    picksRef.current = { ...picksRef.current, audio: audioPickOf(audioTracks, id, playInfo?.audio_tracks) };
+    postProgressNow();
   };
   // The viewer's: it stays for the session, Off as well, whatever audio plays.
-  const pickSubtitle = (id: string | null): void => showSubtitle({ id, picked: true });
+  const pickSubtitle = (id: string | null): void => {
+    showSubtitle({ id, picked: true });
+    restoreSubtitleRef.current = null;
+    picksRef.current = { ...picksRef.current, subtitle: subtitlePickOf(subtitlesRef.current, id) };
+    postProgressNow();
+  };
 
   /* ── What another of the person's devices asks (@/lib/deviceAsks): done as
      the keys above do it. ── */

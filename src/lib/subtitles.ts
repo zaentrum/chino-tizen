@@ -287,6 +287,23 @@ export function saysForced(label: string | null | undefined): boolean {
   return false;
 }
 
+// What a label may say of a subtitle's kind: the same words for SDH in every
+// app.
+const SDH_WORDS = /(^|[^A-Za-z])(SDH|CC|HoH|closed[ -]captions?|hearing[ -]impaired|hard[ -]of[ -]hearing|deaf)([^A-Za-z]|$)/i;
+const COMMENTARY_WORDS = /commentar|commentaire|comentario|kommentar/i;
+
+/** A track's kind beyond forced and the variant of its language, each set
+ *  only where the label or the tag says so. */
+function kindOf(label: string, lang: string | undefined): { sdh?: true; commentary?: true; tag?: string } {
+  const tag = (lang ?? '').trim();
+  return {
+    // The tag whole, where it names a script or a region ("zh-Hant").
+    ...(/[-_]/.test(tag) ? { tag } : {}),
+    ...(SDH_WORDS.test(label) ? { sdh: true as const } : {}),
+    ...(COMMENTARY_WORDS.test(label) ? { commentary: true as const } : {}),
+  };
+}
+
 /** A subtitle stream /play/info lists in subtitle_tracks. ffprobe's rows for
  *  a source file carry the stream index the extractor addresses; a packaged
  *  title's rows carry none — its subtitles are the sidecars. */
@@ -343,6 +360,7 @@ export function buildSubtitleTracks(o: {
       format,
       default: !!s.default,
       forced: !!s.forced || saysForced(s.label),
+      ...kindOf(s.label ?? '', s.lang),
     });
   }
   for (const t of o.embedded) {
@@ -356,6 +374,7 @@ export function buildSubtitleTracks(o: {
       format: 'webvtt',
       default: !!t.default,
       forced: !!t.forced || saysForced(t.title) || saysForced(t.name),
+      ...kindOf(`${t.title ?? ''} ${t.name ?? ''}`, t.language),
     });
   }
   // The listed tracks and the foreign-language parts are named apart, so that
